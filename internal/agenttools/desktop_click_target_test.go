@@ -250,3 +250,72 @@ func TestClickTargetForwardsSource(t *testing.T) {
 		t.Fatalf("OCR_UNAVAILABLE must surface as an error: %#v", failed)
 	}
 }
+
+// 真机实测（todo 42/43）：客户端已经把 source/requested_source/nearby_* 都回了，
+// 但 Go 侧没解析，MCP 调用方看不到——"参数没生效"和"没命中没线索"都出在这里。
+func TestClickTargetForwardsSourceAndNearbyFindings(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	// 客户端回一个"已点击 + 带现场"的成功信封。
+	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(`{"captured":true,"screenshot_id":"aabbccddee11",` +
+			`"width":2560,"height":1600,"screen_left":0,"screen_top":0,"screen_width":2560,"screen_height":1600,` +
+			`"matches":[{"bbox":[100,200,180,240],"center":[140,220],"score":1.0,"source":"ocr",` +
+			`"text":"收藏","control_type":""}],` +
+			`"picked":{"index":1,"bbox":[100,200,180,240],"center":[140,220],"score":1.0,"source":"ocr",` +
+			`"text":"收藏","control_type":""},` +
+			`"candidate_count":1,"x":140,"y":220,"screen_x":140,"screen_y":220,"source":"ocr",` +
+			`"requested_source":"ocr","nearby_names":["地址和搜索栏"],"nearby_text":["搜索或输入 Web 地址"],` +
+			`"elapsed_ms":120}`), nil
+	}
+	core := NewCore(backend)
+	response := core.Call(context.Background(), ClickTarget, json.RawMessage(
+		`{"session_id":"s1","text":"收藏","source":"ocr"}`))
+	if !response.OK {
+		t.Fatalf("click_target failed: %#v", response)
+	}
+	data, _ := response.Data.(map[string]any)
+	if data == nil {
+		t.Fatalf("click_target returned no data: %#v", response)
+	}
+	if data["source"] != "ocr" {
+		t.Fatalf("source = %v, want ocr", data["source"])
+	}
+	if data["requested_source"] != "ocr" {
+		t.Fatalf("requested_source = %v, want ocr (与 find_on_screen 对齐)", data["requested_source"])
+	}
+	names, _ := data["nearby_names"].([]string)
+	if len(names) != 1 || names[0] != "地址和搜索栏" {
+		t.Fatalf("nearby_names = %v, want [地址和搜索栏]", data["nearby_names"])
+	}
+	texts, _ := data["nearby_text"].([]string)
+	if len(texts) != 1 || texts[0] != "搜索或输入 Web 地址" {
+		t.Fatalf("nearby_text = %v, want [搜索或输入 Web 地址]", data["nearby_text"])
+	}
+}
+
+// 旧客户端不返回这些字段时，返回形状不能变（不能凭空造空数组）。
+func TestClickTargetOmitsNearbyFindingsWhenClientDoesNotSendThem(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {
+		return clickTargetEnvelope(), nil
+	}
+	core := NewCore(backend)
+	response := core.Call(context.Background(), ClickTarget, json.RawMessage(
+		`{"session_id":"s1","text":"收藏"}`))
+	if !response.OK {
+		t.Fatalf("click_target failed: %#v", response)
+	}
+	data, _ := response.Data.(map[string]any)
+	if data == nil {
+		t.Fatalf("click_target returned no data: %#v", response)
+	}
+	if _, ok := data["nearby_names"]; ok {
+		t.Fatalf("nearby_names must be absent for old clients: %#v", data["nearby_names"])
+	}
+	if _, ok := data["nearby_text"]; ok {
+		t.Fatalf("nearby_text must be absent for old clients: %#v", data["nearby_text"])
+	}
+	if data["requested_source"] != "auto" {
+		t.Fatalf("requested_source defaults to auto, got %v", data["requested_source"])
+	}
+}

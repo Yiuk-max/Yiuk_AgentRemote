@@ -218,8 +218,13 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		WaitedMS       int     `json:"waited_ms"`
 		ElapsedMS      int     `json:"elapsed_ms"`
 		Source         string  `json:"source"`
-		OcrLanguage    string  `json:"ocr_language"`
-		OcrNote        string  `json:"ocr_note"`
+		// 与 find_on_screen 对齐：请求的 source 也要原样回传，否则"参数没生效"没法自查。
+		RequestedSource string `json:"requested_source"`
+		// 未命中时的现场：区域里真实存在的可访问名 / 同一帧 OCR 读到的文字。
+		NearbyNames []string `json:"nearby_names"`
+		NearbyText  []string `json:"nearby_text"`
+		OcrLanguage string   `json:"ocr_language"`
+		OcrNote     string   `json:"ocr_note"`
 		// 前台断言的回执：校验点在客户端的"已定位、尚未发 down"。
 		ForegroundVerified *bool  `json:"foreground_verified"`
 		ForegroundAfter    string `json:"foreground_after"`
@@ -274,22 +279,23 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 	// 坐标用设备回显的截图坐标（x/y）与物理坐标（screen_x/y）成对返回：
 	// 前者用于继续跟 screenshot_id 配合，后者用于核对真实落点。
 	data := map[string]any{
-		"session_id":      input.SessionID,
-		"screenshot_id":   result.ScreenshotID,
-		"clicked":         true,
-		"x":               result.X,
-		"y":               result.Y,
-		"screen_x":        result.ScreenX,
-		"screen_y":        result.ScreenY,
-		"button":          input.Button,
-		"double":          result.Double,
-		"picked":          pickedJSON(result.Picked.Index, result.Picked.BBox, result.Picked.Center, result.Picked.Score, result.Picked.Source, result.Picked.Text, result.Picked.ControlType),
-		"matches":         matches,
-		"candidate_count": result.CandidateCount,
-		"source":          firstNonEmpty(result.Source, "uia"),
-		"ocr_language":    result.OcrLanguage,
-		"ocr_note":        result.OcrNote,
-		"elapsed_ms":      result.ElapsedMS,
+		"session_id":       input.SessionID,
+		"screenshot_id":    result.ScreenshotID,
+		"clicked":          true,
+		"x":                result.X,
+		"y":                result.Y,
+		"screen_x":         result.ScreenX,
+		"screen_y":         result.ScreenY,
+		"button":           input.Button,
+		"double":           result.Double,
+		"picked":           pickedJSON(result.Picked.Index, result.Picked.BBox, result.Picked.Center, result.Picked.Score, result.Picked.Source, result.Picked.Text, result.Picked.ControlType),
+		"matches":          matches,
+		"candidate_count":  result.CandidateCount,
+		"source":           firstNonEmpty(result.Source, "uia"),
+		"requested_source": firstNonEmpty(result.RequestedSource, "auto"),
+		"ocr_language":     result.OcrLanguage,
+		"ocr_note":         result.OcrNote,
+		"elapsed_ms":       result.ElapsedMS,
 		// 等待语义的现场：默认不等时 attempts=1，timed_out 恒 false（超时是失败）。
 		"attempts":         result.Attempts,
 		"waited_ms":        result.WaitedMS,
@@ -302,6 +308,13 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		"screen_width":     result.ScreenWidth,
 		"screen_height":    result.ScreenHeight,
 		"input_source":     "native",
+	}
+	// nearby_* 只在客户端真的给了现场时才出现，旧客户端的返回形状保持不变。
+	if len(result.NearbyNames) > 0 {
+		data["nearby_names"] = result.NearbyNames
+	}
+	if len(result.NearbyText) > 0 {
+		data["nearby_text"] = result.NearbyText
 	}
 	// 变化检测的判据与 click / 脚本路径完全一致，避免"设备说变了、MCP 说没变"。
 	if result.DetectChange {

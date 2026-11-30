@@ -568,6 +568,8 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
     detail.insert(QStringLiteral("requested_source"),
                   options.useImage ? QStringLiteral("opencv")
                                    : (wantedSource.isEmpty() ? QStringLiteral("auto") : wantedSource));
+    // 失败现场也要带前台标题：否则调用方看到 NOT_FOUND 时不知道"当时前台是谁"。
+    detail.insert(QStringLiteral("foreground_title"), yiuk::input::foregroundTitle());
     if (!options.useImage && candidates.isEmpty()) {
         // NOT_FOUND 也要给现场：区域里真实存在的可访问名 / OCR 读到的文字。
         // 典型现场：调用方拿占位符当 text，而真实可访问名不一样（todo 43）。
@@ -742,6 +744,10 @@ bool VisionService::matchImage(const QString &sessionId, const QImage &needle, c
     payload.insert(QStringLiteral("visited_nodes"), 0);
     payload.insert(QStringLiteral("elapsed_ms"), 0);
     payload.insert(QStringLiteral("source"), QStringLiteral("opencv"));
+    // 图像/模板分支没有 UIA→OCR 这回事：requested_source 就是 opencv。
+    // 不写的话 Go 侧会用 firstNonEmpty(..., "auto") 补成 auto，
+    // 于是 find_on_screen(template_id) 报 source=opencv / requested_source=auto（自相矛盾）。
+    payload.insert(QStringLiteral("requested_source"), QStringLiteral("opencv"));
     // 零命中也要把现场带回去：最高分与"区域是不是纯色"决定 hint 该说什么。
     payload.insert(QStringLiteral("threshold"), options.threshold);
     payload.insert(QStringLiteral("max_score"), stats.bestScore);
@@ -838,6 +844,7 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
                     detail.insert(QStringLiteral("captured"), true);
                     detail.insert(QStringLiteral("screenshot_id"), ref.id);
                     detail.insert(QStringLiteral("source"), QStringLiteral("ocr"));
+                    detail.insert(QStringLiteral("requested_source"), QStringLiteral("ocr"));
                     detail.insert(QStringLiteral("ocr_hint"), hint);
                     *data = detail;
                 }

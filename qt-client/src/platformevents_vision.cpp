@@ -44,7 +44,9 @@ QJsonObject MainWindow::runVisionFind(const QString &sessionId, const QJsonObjec
         const QString hint = code == QLatin1String("INVALID_ARGUMENT")
                                  ? QStringLiteral("减小模板尺寸，或把搜索范围限制在 region 内")
                                  : yiuk::vision::failureHint(code, data);
-        return NativeOperationDispatcher::envelopeError(code, message, hint);
+        // 失败现场必须跟着错误一起回：以前这里漏了 data，
+        // 于是 find_on_screen 的 NOT_FOUND 到了 MCP 侧就只剩 code，matches/nearby_* 全丢。
+        return NativeOperationDispatcher::envelopeError(code, message, hint, data);
     }
     return NativeOperationDispatcher::envelopeOk(data);
 }
