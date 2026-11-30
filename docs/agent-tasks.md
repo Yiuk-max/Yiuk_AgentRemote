@@ -14,7 +14,7 @@
 
 | 角色 | 任务线 | 编号 | 状态 |
 | --- | --- | --- | --- |
-| **额外 agent** | 输入与前台断言 | `27` → `38` | 待开始 |
+| **额外 agent** | 输入与前台断言 | `27` → `38` | 已提交（`a2be3d5`），待 M4 真机复验 |
 | 本 agent | 工具面契约测试 | `39`（M1） | **已完成**（`internal/mcpadapter/surface.go` + `contract_test.go` + `cmd/mcp-surface`；旧二进制实测报 24 个工具、缺 `click_target`/`save_template`/`find_on_screen` 三字段） |
 | 本 agent | 视觉一致性 | `42` → `43` | 待开始 |
 | 本 agent | 真机验收 runbook | `29`、`40`（M2） | 待开始 |
