@@ -1,6 +1,6 @@
 # P0：视觉定位与鼠标增强的可行性测试
 
-对应目标：[`docs/mcp-vision-mouse-plan.md`](../../docs/mcp-vision-mouse-plan.md) §4 与代码级实施计划 §3 的 P0。
+对应目标：[`docs/archive/vision-mouse-plan.md`](../../docs/archive/vision-mouse-plan.md) §4 与代码级实施计划 §3 的 P0。
 本目录只放**验证代码与测量结果**，不是产品实现；所有结论都能用下面的命令复现。
 
 ```text
@@ -97,7 +97,7 @@ cmake --install spike/vision/third_party/build-opencv
 7. **掩码匹配实测结论与旧印象相反**：OpenCV 4.12 的 `TM_CCOEFF_NORMED` 接受 mask，
    全 255 mask 与不传 mask 结果一致；部分 mask 被接受但数值正确性待 P3 验证（§5.4）。
 
-### 2.1 门禁对照（`docs/mcp-vision-mouse-plan.md` §11）
+### 2.1 门禁对照（`docs/archive/vision-mouse-plan.md` §11）
 
 | 门禁 | 结果 | 说明 |
 | --- | --- | --- |

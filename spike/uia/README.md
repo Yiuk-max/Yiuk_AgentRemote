@@ -1,6 +1,6 @@
 # UIA `find_element` spike 脚本
 
-结论与实现建议记在 [`docs/mcp-tools-improvement-plan.md`](../../docs/mcp-tools-improvement-plan.md) 的 P1 行。
+结论与实现建议记在 [`docs/mcp-tools.md`](../../docs/mcp-tools.md) 的 P1 行。
 
 这里的脚本只做一件事：**测出「按名字定位 + 元素级操作」在真实 Windows 应用上的命中率、成本与限制**。它们走的就是 MCP 工具将来会走的通道（`execute_command` 跑 PowerShell + `UIAutomationClient`），不是另一套 API。
 
@@ -56,4 +56,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Run-Spike.ps1 -ActivateMode 
 
 ## 现状
 
-三个场景的验收结果：exact 定位 92%、模糊 + 打分 92%，`Invoke` / `Value` 端到端可用；不能全树遍历（1.5~4.2 ms/节点）。结论与工具契约见 [docs/mcp-tools-improvement-plan.md](../../docs/mcp-tools-improvement-plan.md)。
+三个场景的验收结果：exact 定位 92%、模糊 + 打分 92%，`Invoke` / `Value` 端到端可用；不能全树遍历（1.5~4.2 ms/节点）。结论与工具契约见 [docs/mcp-tools.md](../../docs/mcp-tools.md)。

@@ -2,7 +2,7 @@
 
 > 写给下一位接手的人：**现在能做什么、代码在哪、怎么验证、哪些坑已经踩过、下一步做什么。**
 >
-> 相关文档：产品口径 [`mcp-vision-mouse-plan.md`](mcp-vision-mouse-plan.md)、阶段清单 [`mcp-vision-mouse-implementation-plan.md`](mcp-vision-mouse-implementation-plan.md)、
+> 相关文档：工具语义与约束 [`mcp-tools.md`](mcp-tools.md)（视觉/鼠标的历史方案与实施计划已归档到 [`archive/`](archive/)）、
 > 不变式与硬上限 [`key-architecture.md`](key-architecture.md)、本机环境与快捷命令 [`local-dev.md`](local-dev.md)、
 > 构建/打包/部署 [`development.md`](development.md)、发布包组件与许可 [`third-party.md`](third-party.md)。
 

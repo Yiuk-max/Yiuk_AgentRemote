@@ -1,6 +1,10 @@
+> **归档（2026-11-30）**：本文的目标已全部落地（`find_on_screen` / `click_target` / `save_template` / `template_id` / ROI 缓存 / 原生通道）。
+> 现行工具语义与约束见 [`../mcp-tools.md`](../mcp-tools.md)，未完成项见 [`../mcp-tools.md`](../mcp-tools.md) §待办 与仓库根 `todo.md`。
+> 保留本文只为追溯当时的验收口径与实施顺序，不要按它改动现状。
+
 # MCP 视觉定位与鼠标增强：代码级实施计划
 
-> 目标来源：[mcp-vision-mouse-plan.md](mcp-vision-mouse-plan.md)。本文依据当前代码制定实施顺序，不代表功能已实现。
+> 目标来源：[vision-mouse-plan.md](vision-mouse-plan.md)。本文依据当前代码制定实施顺序，不代表功能已实现。
 >
 > 状态：完成文档与代码勘察；待执行 P0 技术验证。本文中的新增帧、字段、文件名、配额为实施建议，P0 通过后冻结契约。
 
@@ -25,7 +29,7 @@
 
 勘察时执行 `go test ./...`：通过。没有执行 OpenCV 性能测试、Qt 新模块构建或真机输入验收；默认跳过的桌面测试不算真机通过。
 
-必须保持 [key-architecture.md](key-architecture.md) 的全部不变式，尤其是：已批准会话、绑定操作者连接与设备连接、断线不重放、未知结果不当失败重试、隐私正文不写平台日志。
+必须保持 [key-architecture.md](../key-architecture.md) 的全部不变式，尤其是：已批准会话、绑定操作者连接与设备连接、断线不重放、未知结果不当失败重试、隐私正文不写平台日志。
 
 ## 2. 先冻结的设计决策
 
@@ -318,7 +322,7 @@ Windows 的 UIPI 会静默丢弃非提权进程投递的合成输入——这与
       首次 push 后要看结果再修（本机等价命令：`cmake -DYIUK_BUILD_TESTS=ON` + `ctest`）。
 - [ ] Edge → 抖音收藏夹回归须经设备所有者授权，遇人机验证用 ask_user 请本人在设备上完成。对照 P0 记录误点、调用次数、耗时、三端内存，不依赖外站任务替代 fixture 自动验收。
 - [ ] 更新 `README.md`、`docs/README.md`、工具说明、`docs/development.md`、`mcpSetupPromptText()`（`src/platformlink.cpp`）；更新实际存在的 `catalog_test.go` / `registry_test.go` / `schema_test.go`、`server_test.go` 及 backend 注册检查，不寻找不存在的 tools_test.go。
-- [x] 新建 [`third-party.md`](third-party.md)：发布包里带什么、许可证、版本钉在哪儿；
+- [x] 新建 [`third-party.md`](../third-party.md)：发布包里带什么、许可证、版本钉在哪儿；
       同步 CMake / 安装脚本版本到 **0.1.9**。
 - [x] 绿色包 0.1.9 已重打：`ReleaseYiukDeviceAssist-0.1.9-win64`（82 MB）+ zip（35.7 MB）+ sha256；
       在**不含 Qt/MinGW 的 PATH** 下启动成功（标题 `Yiuk Device Assist 0.1.9`、`data` 就地创建）。

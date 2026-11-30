@@ -37,7 +37,7 @@ Agent: get_command_result(session_id, request_id)
 
 ## 能力
 
-MCP 共 26 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tools-improvement-plan.md)。
+MCP 共 26 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tools.md)。
 
 **授权与会话**
 
@@ -92,7 +92,7 @@ MCP 共 26 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tool
 
 * [文档索引](docs/README.md)
 * [关键技术约束](docs/key-architecture.md)：不能破坏的不变式、硬上限、未修的已知问题
-* [MCP 工具](docs/mcp-tools-improvement-plan.md)：工具清单与使用约束
+* [MCP 工具](docs/mcp-tools.md)：工具清单与使用约束
 * [开发与构建](docs/development.md)
 
 ## 参与

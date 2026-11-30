@@ -1,6 +1,10 @@
-# MCP 工具
+# MCP 工具参考
 
-26 个工具。多数组合工具仍可走「`execute_command` + `get_command_result`」脚本路径（`wait` 纯本地）；
+26 个工具。本文是**工具语义与使用约束的唯一依据**（原 `mcp-tools-improvement-plan.md` 已更名为本文；视觉/鼠标的两份实施计划已归档到 [`archive/`](archive/)）。
+
+客户端缺陷与实现层问题记在仓库根 [`todo.md`](../todo.md)，本文只留工具能力缺口。
+
+多数组合工具仍可走「`execute_command` + `get_command_result`」脚本路径（`wait` 纯本地）；
 抓屏、鼠标与文本定位在设备上报能力时改走原生通道（`execute_native`），旧客户端自动回退脚本。
 
 | 分类 | 工具 |
@@ -78,7 +82,12 @@
 | --- | --- | --- |
 | P1 | UIA `find_element` / `invoke_element` / `set_element_value` | spike 已做，结论：做。实测 exact 定位 92%、模糊 + 打分 92%，`Invoke` / `Value` 端到端可用；不能全树遍历（1.5~4.2 ms/节点）。复现脚本：[`spike/uia/`](../spike/uia/README.md) |
 | P1 | 按键落地验收：`press_keys` / `type_text` 本机测试时前台被子系统通知窗口抢走，需在安静的桌面重跑 | 未验证 |
-| P2 | `take_screenshot` 的 `window` / `region` | 待做 |
+| P2 | `take_screenshot` 的 `window` / `region`（含裁剪放大，便于定位小目标） | 待做（`todo.md` 31） |
+| P2 | 图像模板匹配加掩膜 + 多尺度，消除背景与 DPI 对 NCC 分数的稀释 | 待做（`todo.md` 32/33） |
+| P2 | `list_windows` / `window_at`：应用与控件类目标优先用窗口枚举，而非像素 | 待做（`todo.md` 36/37） |
+| P2 | `drag` 只接受原生通道，脚本路径返回 `UNSUPPORTED_CLIENT`（P4 遗留验收） | 待真机复验 |
+| P3 | 多显示器与混合 DPI：独立 `monitor_id` 参数与互斥规则，不悄悄改变 `region` 语义 | 待做 |
+| P3 | 固定素材入库：约 30 类控件 × 3 DPI × 2 主题 + ≥15 负样本（自建界面，不含真实桌面隐私） | 待做 |
 | P3 | `session_renew` | 待做（审批通过会回传临时密码，可免审批重连） |
 
 `list_dir` / `stat_path` 的符号链接只标注不跟随；`device_name` 多命中目前只有单元测试，没有两台真实设备可测。

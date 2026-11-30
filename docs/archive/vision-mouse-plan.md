@@ -1,8 +1,12 @@
+> **归档（2026-11-30）**：本文的目标已全部落地（`find_on_screen` / `click_target` / `save_template` / `template_id` / ROI 缓存 / 原生通道）。
+> 现行工具语义与约束见 [`../mcp-tools.md`](../mcp-tools.md)，未完成项见 [`../mcp-tools.md`](../mcp-tools.md) §待办 与仓库根 `todo.md`。
+> 保留本文只为追溯当时的验收口径与实施顺序，不要按它改动现状。
+
 # MCP 视觉定位与鼠标增强计划
 
-承接 [`mcp-tools-improvement-plan.md`](mcp-tools-improvement-plan.md)。上一份解决“键盘 / 等待 / 点击可追溯”，本文解决“**按文字或图像找到目标、点准、拖得动**”。本文只定方案与验收，不含代码改动。
+承接 [`../mcp-tools.md`](../mcp-tools.md)。上一份解决“键盘 / 等待 / 点击可追溯”，本文解决“**按文字或图像找到目标、点准、拖得动**”。本文只定方案与验收，不含代码改动。
 
-代码勘察与分阶段执行清单见 [`mcp-vision-mouse-implementation-plan.md`](mcp-vision-mouse-implementation-plan.md)。已查明的通道、抓屏与工具链事实回填在 §8、§14；尚需实测的性能、OCR 与 UIA 超时隔离方案不得视为已完成。
+代码勘察与分阶段执行清单见 [`vision-mouse-implementation-plan.md`](vision-mouse-implementation-plan.md)。已查明的通道、抓屏与工具链事实回填在 §8、§14；尚需实测的性能、OCR 与 UIA 超时隔离方案不得视为已完成。
 
 已定决策：
 
@@ -61,7 +65,7 @@
 - 指标：单次耗时、内存峰值、命中率（用 §10 的素材集）；
 - **达标线**：全屏一次查找 ≤ 300ms（带 ROI 时 ≤ 100ms）、峰值额外内存 ≤ 50MB、安装包体积增量写进发布说明。
 
-**P0 实测结论（2026，见 [`spike/vision/README.md`](../spike/vision/README.md)）**：OpenCV 4.12 只构建
+**P0 实测结论（2026，见 [`spike/vision/README.md`](../../spike/vision/README.md)）**：OpenCV 4.12 只构建
 `core`+`imgproc` 静态库时，基准程序 exe 从 200 KB 增至 5.9 MB（+5.7 MB）；全屏 8 尺度中位 266 ms、
 p95 653 ms；手写 NCC 同条件下中位 1168 ms、p95 5631 ms，慢 4–12 倍。**采用 OpenCV**；
 手写路线不达标，只保留为依赖不可用时的降级/对照。代价：全屏 300 ms 与跨缩放 ≥95% 尚未达标，
@@ -245,7 +249,7 @@ p95 653 ms；手写 NCC 同条件下中位 1168 ms、p95 5631 ms，慢 4–12 �
 1. **已查明通道**：`internal/platform/protocol/protocol.go` + `core/handler.go` 使用按类型分发的 JSON 协议，可新增原生操作帧；现有命令执行本身只有 PowerShell。推荐方案见 §8，协议边界与兼容矩阵仍须 P0 冻结。
 2. **已查明抓屏**：`internal/agenttools/scripts.go` 的 PowerShell 用 `System.Drawing.Graphics.CopyFromScreen`（GDI）；Qt 暂无公共抓屏模块。`screenshot_id`、几何与 500ms 节流在 Go `desktop_state.go`，新客户端必须先统一迁移公共抓屏与快照管理，不能另建互不相通的坐标基准。
 3. **已查明构建**：CMake 直接 `find_package(Qt6)`，未接入 OpenCV/依赖管理器；本机是 Qt 6.11.1 + MinGW 13.1，当前 CI 只有 Linux Go。OpenCV 同 ABI 构建、固定版本依赖与 Windows CI 路线须先验证，不能直接使用 MSVC 预编译库。
-4. **已实测（P0，见 [`spike/vision/README.md`](../spike/vision/README.md)）**：MinGW 13.1 可直连
+4. **已实测（P0，见 [`spike/vision/README.md`](../../spike/vision/README.md)）**：MinGW 13.1 可直连
    `Windows.Media.Ocr`（语言 `en-US` + `zh-Hans-CN`，900×340 识别 29–31ms）与 UIA COM，不需要 MSVC helper；
    OpenCV 4.12 `core`+`imgproc` 静态构建可链接，exe 增量约 +5.7MB。
    附带两个硬约束：MinGW 在 `-O2/-O3` 会把纯虚接口的 WinRT/UIA 虚调用反优化成 `__cxa_pure_virtual`
