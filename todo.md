@@ -1,5 +1,5 @@
 
-<!-- 22 新增用户系统（计划微服务）与数据库持久化，尝试引入邮件验证码
+<!-- 22 新增用户系统（计划微服务）与数据库持久化，尝试引入邮件验证码   先不做
 
 23 客户端版本更新，数据库存储setup安装包，客户端拉取并完成更新 -->先不做
 
@@ -24,3 +24,5 @@
 42 click_target 的 source 参数未生效（传 source=ocr 仍返回 source=uia），且响应缺少 requested_source 字段（find_on_screen 有），两边行为需统一
 43 find_on_screen / click_target 的 NOT_FOUND hint 应附现场候选（附近 UIA 控件的可访问名、OCR 命中列表），避免“占位符≠可访问名”这类瞎试（例：Edge 地址栏的正确可访问名是“地址和搜索栏”）
 44 平台抖动重连后旧会话直接 PERMISSION_DENIED：connection does not own the session，应按 operator 恢复会话所有权或返回明确的 SESSION_ORPHANED；同样场景下 take_screenshot 曾 60s 超时且无部分结果
+45 drag 还没有 expect_window_title / expect_foreground_change：拖动的 down 事件同样会落到错误窗口（断言已做在 input::drag 的投递点，只是 MCP 的工具参数与 catalog 没接线）
+46 press_keys / type_text 仍只有 PowerShell 脚本路径（原生通道只有 input.click / input.move / input.drag）：前台断言只能做在脚本里；若将来要统一到原生，需要在客户端新增 input.keys / input.type 与平台白名单

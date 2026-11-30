@@ -16,6 +16,40 @@ namespace yiuk::input {
 // 当前前台窗口标题；拿不到时返回空字符串。
 QString foregroundTitle();
 
+// 期望标题与真实标题是否匹配：**子串**匹配、大小写不敏感；期望为空表示不校验。
+// 纯函数（不碰系统 API），供单测固定语义，也供投递点与调用方共用同一份判断。
+bool matchesForegroundTitle(const QString &actual, const QString &expected);
+
+// 前台窗口断言（todo 27/38）：调用方（MCP 的 expect_window_title /
+// expect_foreground_change）把"我以为现在的前台窗口"登记到**当前线程**上，
+// 真正的校验发生在最底层的投递点（click / drag 里的 SendInput）之前——
+// 只有那里才能保证"不匹配就一个事件都不发"，也才不会因为等设备门期间
+// 前台被别的会话换掉而误判。
+//
+// 用法：在调用输入 API 的作用域里构造，析构时自动撤销。
+class ForegroundExpectation final {
+public:
+    // expectedTitle 为空且 expectChange 为 false 时什么都不做（不校验）。
+    ForegroundExpectation(const QString &expectedTitle, bool expectChange);
+    ~ForegroundExpectation();
+    ForegroundExpectation(const ForegroundExpectation &) = delete;
+    ForegroundExpectation &operator=(const ForegroundExpectation &) = delete;
+
+    bool active() const;          // 调用方给了 expect_*：断言生效
+    bool expectChange() const;    // 调用方还要看"点完前台有没有变"
+    bool checked() const;         // 投递点真的校验过（没走到投递点时为 false）
+    bool tripped() const;         // 校验失败：一个输入事件都没发
+    QString expectedTitle() const;
+    QString actualTitle() const;  // 校验那一刻的前台标题
+
+private:
+    bool pushed_ = false;
+};
+
+// 投递点（click / drag）在发事件之前调用：断言不匹配就返回 false 并写 error。
+// 没有登记断言时恒返回 true。会记录 checked / actualTitle 供调用方回报。
+bool foregroundAllowsInput(QString *error);
+
 // 一次按下/抬起的安全保证：析构时如果还按着，就补发抬起。
 class ButtonGuard {
 public:
@@ -31,7 +65,8 @@ private:
     bool held_ = true;
 };
 
-// 绝对定位并点击（含双击）；返回 false 表示 SendInput 被系统拒绝（锁屏/安全桌面）。
+// 绝对定位并点击（含双击）；返回 false 表示 SendInput 被系统拒绝（锁屏/安全桌面），
+// 或者当前线程上的前台断言不匹配（此时一个鼠标事件都不会发出）。
 bool click(int screenX, int screenY, const QString &button, int count, const std::atomic_bool *cancelled,
            QString *error);
 

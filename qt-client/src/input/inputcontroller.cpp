@@ -78,6 +78,92 @@ QString foregroundTitle() {
     return QString::fromWCharArray(buffer, length);
 }
 
+bool matchesForegroundTitle(const QString &actual, const QString &expected) {
+    // 空期望 = 不校验；调用方传了期望就只接受"包含"（大小写不敏感）。
+    if (expected.isEmpty()) return true;
+    return actual.contains(expected, Qt::CaseInsensitive);
+}
+
+namespace {
+
+// 当前线程登记的前台断言。原生操作在 worker 线程上是串行的，用栈是为了
+// 万一将来出现嵌套（例如拖拽里再点一下）也不会互相覆盖。
+struct ExpectationState {
+    QString expectedTitle;
+    bool expectChange = false;
+    bool checked = false;
+    bool tripped = false;
+    QString actualTitle;
+};
+
+thread_local QVector<ExpectationState> tlsExpectations;
+
+ExpectationState *currentExpectation() {
+    if (tlsExpectations.isEmpty()) return nullptr;
+    return &tlsExpectations.last();
+}
+
+}  // namespace
+
+ForegroundExpectation::ForegroundExpectation(const QString &expectedTitle, bool expectChange) {
+    if (expectedTitle.isEmpty() && !expectChange) return;
+    ExpectationState state;
+    state.expectedTitle = expectedTitle;
+    state.expectChange = expectChange;
+    tlsExpectations.append(state);
+    pushed_ = true;
+}
+
+ForegroundExpectation::~ForegroundExpectation() {
+    if (pushed_ && !tlsExpectations.isEmpty()) tlsExpectations.removeLast();
+    pushed_ = false;
+}
+
+bool ForegroundExpectation::active() const {
+    const ExpectationState *state = currentExpectation();
+    return pushed_ && state != nullptr;
+}
+
+bool ForegroundExpectation::expectChange() const {
+    const ExpectationState *state = currentExpectation();
+    return pushed_ && state != nullptr && state->expectChange;
+}
+
+bool ForegroundExpectation::checked() const {
+    const ExpectationState *state = currentExpectation();
+    return pushed_ && state != nullptr && state->checked;
+}
+
+bool ForegroundExpectation::tripped() const {
+    const ExpectationState *state = currentExpectation();
+    return pushed_ && state != nullptr && state->tripped;
+}
+
+QString ForegroundExpectation::expectedTitle() const {
+    const ExpectationState *state = currentExpectation();
+    return state != nullptr ? state->expectedTitle : QString();
+}
+
+QString ForegroundExpectation::actualTitle() const {
+    const ExpectationState *state = currentExpectation();
+    return state != nullptr ? state->actualTitle : QString();
+}
+
+bool foregroundAllowsInput(QString *error) {
+    ExpectationState *state = currentExpectation();
+    if (state == nullptr) return true;
+    const QString actual = foregroundTitle();
+    state->checked = true;
+    state->actualTitle = actual;
+    if (matchesForegroundTitle(actual, state->expectedTitle)) return true;
+    state->tripped = true;
+    if (error != nullptr) {
+        *error = QStringLiteral("前台窗口\"%1\"与期望\"%2\"不匹配：没有发送任何输入事件")
+                     .arg(actual, state->expectedTitle);
+    }
+    return false;
+}
+
 ButtonGuard::~ButtonGuard() { release(); }
 
 void ButtonGuard::release() {
@@ -90,6 +176,8 @@ void ButtonGuard::release() {
 bool click(int screenX, int screenY, const QString &button, int count, const std::atomic_bool *cancelled,
            QString *error) {
     const int presses = qMax(1, count);
+    // 前台断言必须在移动鼠标之前：不匹配时连指针都不动（todo 27/38）。
+    if (!foregroundAllowsInput(error)) return false;
     if (!moveTo(screenX, screenY)) {
         if (error) *error = QStringLiteral("无法移动鼠标：桌面可能已锁定或处于安全桌面");
         return false;
@@ -142,6 +230,8 @@ QVector<QPoint> buildPath(int fromX, int fromY, int toX, int toY, int durationMs
 
 bool drag(int fromX, int fromY, int toX, int toY, int durationMs, int holdMs, const std::atomic_bool *cancelled,
           QString *error) {
+    // 拖动同样只向当前前台窗口投递；断言失败时连按下都不发。
+    if (!foregroundAllowsInput(error)) return false;
     if (!moveTo(fromX, fromY)) {
         if (error) *error = QStringLiteral("无法移动鼠标到拖动起点：桌面可能已锁定或处于安全桌面");
         return false;

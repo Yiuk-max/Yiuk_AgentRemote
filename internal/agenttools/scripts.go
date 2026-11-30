@@ -108,6 +108,11 @@ $bitmap.Dispose()
 
 const clickScript = `# Yiuk: click
 ` + desktopPrelude + `$foreground = [YiukDesktop]::ForegroundTitle()
+$expected = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{{EXPECT_BASE64}}'))
+if (($expected -ne '') -and ($foreground.IndexOf($expected, [System.StringComparison]::OrdinalIgnoreCase) -lt 0)) {
+    [pscustomobject]@{ x = {{X}}; y = {{Y}}; clicked = $false; mismatch = $true; foreground = $foreground; foreground_after = $foreground } | ConvertTo-Json -Compress
+    exit 0
+}
 if (-not [YiukDesktop]::SetCursorPos({{X}}, {{Y}})) { throw 'SetCursorPos failed; the desktop may be locked or a secure desktop is active' }
 Start-Sleep -Milliseconds 50
 for ($i = 0; $i -lt {{COUNT}}; $i++) {
@@ -115,7 +120,8 @@ for ($i = 0; $i -lt {{COUNT}}; $i++) {
     [YiukDesktop]::mouse_event({{UP}}, 0, 0, 0, [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 80
 }
-[pscustomobject]@{ x = {{X}}; y = {{Y}}; foreground = $foreground } | ConvertTo-Json -Compress
+$foregroundAfter = [YiukDesktop]::ForegroundTitle()
+[pscustomobject]@{ x = {{X}}; y = {{Y}}; foreground = $foreground; foreground_after = $foregroundAfter } | ConvertTo-Json -Compress
 `
 
 // 文字以 base64 嵌入脚本，任何内容都不会被当作 PowerShell 代码解析。
@@ -129,6 +135,11 @@ $screenTop = [YiukDesktop]::GetSystemMetrics(77)
 $screenWidth = [YiukDesktop]::GetSystemMetrics(78)
 $screenHeight = [YiukDesktop]::GetSystemMetrics(79)
 $foreground = [YiukDesktop]::ForegroundTitle()
+$expected = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{{EXPECT_BASE64}}'))
+if (($expected -ne '') -and ($foreground.IndexOf($expected, [System.StringComparison]::OrdinalIgnoreCase) -lt 0)) {
+    [pscustomobject]@{ x = {{X}}; y = {{Y}}; clicked = $false; mismatch = $true; foreground = $foreground; foreground_after = $foreground; diff_ratio = 0; changed_ratio = 0 } | ConvertTo-Json -Compress
+    exit 0
+}
 # 取点击点周围 192x108 的原分辨率灰度；小图缩放会把“一处文字变了”抹平。
 function Sample([int]$cx, [int]$cy) {
     $w = 192; $h = 108
@@ -157,6 +168,7 @@ for ($i = 0; $i -lt {{COUNT}}; $i++) {
 }
 Start-Sleep -Milliseconds {{SETTLE}}
 $after = Sample {{X}} {{Y}}
+$foregroundAfter = [YiukDesktop]::ForegroundTitle()
 $difference = 0
 $strongPixels = 0
 for ($i = 0; $i -lt $before.Length; $i++) {
@@ -166,11 +178,16 @@ for ($i = 0; $i -lt $before.Length; $i++) {
 }
 $diffRatio = [Math]::Round($difference / ($before.Length * 255.0), 4)
 $changedRatio = [Math]::Round($strongPixels / [double]$before.Length, 4)
-[pscustomobject]@{ x = {{X}}; y = {{Y}}; foreground = $foreground; diff_ratio = $diffRatio; changed_ratio = $changedRatio } | ConvertTo-Json -Compress
+[pscustomobject]@{ x = {{X}}; y = {{Y}}; foreground = $foreground; foreground_after = $foregroundAfter; diff_ratio = $diffRatio; changed_ratio = $changedRatio } | ConvertTo-Json -Compress
 `
 
 const typeTextScript = `# Yiuk: type_text
 ` + desktopPrelude + `$foreground = [YiukDesktop]::ForegroundTitle()
+$expected = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{{EXPECT_BASE64}}'))
+if (($expected -ne '') -and ($foreground.IndexOf($expected, [System.StringComparison]::OrdinalIgnoreCase) -lt 0)) {
+    [pscustomobject]@{ characters = 0; typed = $false; mismatch = $true; foreground = $foreground } | ConvertTo-Json -Compress
+    exit 0
+}
 $text = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{{TEXT_BASE64}}'))
 if ('{{METHOD}}' -eq 'paste') {
     $previous = $null
@@ -191,6 +208,11 @@ if (${{PRESS_ENTER}}) {
 
 const pressKeysScript = `# Yiuk: press_keys
 ` + desktopPrelude + `$foreground = [YiukDesktop]::ForegroundTitle()
+$expected = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{{EXPECT_BASE64}}'))
+if (($expected -ne '') -and ($foreground.IndexOf($expected, [System.StringComparison]::OrdinalIgnoreCase) -lt 0)) {
+    [pscustomobject]@{ sent = $false; mismatch = $true; foreground = $foreground } | ConvertTo-Json -Compress
+    exit 0
+}
 $vks = [int[]]@({{VKS}})
 for ($i = 0; $i -lt {{REPEAT}}; $i++) {
     [YiukDesktop]::PressCombo($vks)

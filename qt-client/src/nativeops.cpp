@@ -1,7 +1,11 @@
 #include "nativeops.h"
 
+#include "input/inputcontroller.h"
+
+#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QRunnable>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimer>
 
@@ -18,6 +22,56 @@ struct PendingOperation {
 
 namespace {
 
+// 前台切换是异步的：点完立刻取标题，常常还能看到旧窗口。给 400ms 反应时间，
+// 一变就立刻返回（正常情况只多花一个 50ms 采样），没变才算“没变”。
+QString foregroundAfterClick(const QString &before, const std::atomic_bool *cancelled) {
+    QElapsedTimer timer;
+    timer.start();
+    QString current = yiuk::input::foregroundTitle();
+    while (current == before && timer.elapsed() < 400) {
+        if (cancelled != nullptr && cancelled->load()) break;
+        QThread::msleep(50);
+        current = yiuk::input::foregroundTitle();
+    }
+    return current;
+}
+
+// 前台窗口断言（todo 27/38）的结果信封：
+//
+//   * 断言在投递点（input::click / input::drag 里的 SendInput）之前校验，
+//     所以 tripped（不匹配）意味着一个鼠标/键盘事件都没发出；
+//   * 成功时给 data 补 foreground_verified=true，以及（要了 expect_foreground_change 时）
+//     foreground_after / foreground_changed —— 调用方不可能把"没校验"当成"校验通过"；
+//   * 处理器根本没走到投递点（例如没定位到目标）时明确给 verified=false，不冒充校验过。
+QJsonObject withForegroundExpectation(const QJsonObject &envelope,
+                                      const yiuk::input::ForegroundExpectation &expectation,
+                                      const std::atomic_bool *cancelled) {
+    if (!expectation.active()) return envelope;
+    if (expectation.tripped()) {
+        // 保留处理器已经算出来的现场（例如 click_target 的候选列表），只补/改前台字段。
+        QJsonObject data = envelope.value(QStringLiteral("data")).toObject();
+        data.insert(QStringLiteral("foreground_title"), expectation.actualTitle());
+        data.insert(QStringLiteral("expect_window_title"), expectation.expectedTitle());
+        data.insert(QStringLiteral("sent"), false);
+        return NativeOperationDispatcher::envelopeError(
+            QStringLiteral("FOREGROUND_MISMATCH"),
+            QStringLiteral("前台窗口\"%1\"与期望\"%2\"不匹配：没有发送任何输入事件")
+                .arg(expectation.actualTitle(), expectation.expectedTitle()),
+            QStringLiteral("先用 wait_for(window_title=…) 或 click 激活目标窗口后重试；本次没有发送按键/鼠标事件"),
+            data);
+    }
+    if (!envelope.value(QStringLiteral("ok")).toBool()) return envelope;
+
+    QJsonObject data = envelope.value(QStringLiteral("data")).toObject();
+    data.insert(QStringLiteral("foreground_verified"), expectation.checked());
+    if (expectation.checked() && expectation.expectChange()) {
+        const QString after = foregroundAfterClick(expectation.actualTitle(), cancelled);
+        data.insert(QStringLiteral("foreground_after"), after);
+        data.insert(QStringLiteral("foreground_changed"), after != expectation.actualTitle());
+    }
+    return NativeOperationDispatcher::envelopeOk(data);
+}
+
 // OperationTask 把一次操作搬到线程池；结果用 QueuedConnection 送回调度器所在线程（主线程）。
 class OperationTask final : public QRunnable {
 public:
@@ -28,6 +82,11 @@ public:
 
     void run() override {
         QJsonObject envelope;
+        // expect_window_title / expect_foreground_change 只对带这些参数的请求生效：
+        // 其它操作连前台标题都不取。登记在当前线程上，由最底层的投递点校验。
+        const yiuk::input::ForegroundExpectation expectation(
+            pending_->arguments.value(QStringLiteral("expect_window_title")).toString(),
+            pending_->arguments.value(QStringLiteral("expect_foreground_change")).toBool(false));
         try {
             envelope = pending_->handler(pending_->sessionId, pending_->arguments, pending_->cancelled.get());
         } catch (const std::exception &error) {
@@ -37,6 +96,7 @@ public:
             envelope = NativeOperationDispatcher::envelopeError(QStringLiteral("NATIVE_OPERATION_FAILED"),
                                                                QStringLiteral("原生操作抛出未知异常"));
         }
+        envelope = withForegroundExpectation(envelope, expectation, pending_->cancelled.get());
         // 超时/取消可能已经先结算过：finishFromWorker 会发现 job 不在表里而丢弃这次结果。
         QMetaObject::invokeMethod(
             dispatcher_,

@@ -64,6 +64,10 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		SettleMS       *int    `json:"settle_ms"`
 		WaitUntilFound bool    `json:"wait_until_found"`
 		TimeoutSeconds int     `json:"timeout_seconds"`
+		// 前台断言（todo 38）：不传 = 不校验。校验点在客户端的"已定位、尚未发 down"，
+		// 因此不匹配时同样一个 down 事件都不发。
+		ExpectWindowTitle      string `json:"expect_window_title"`
+		ExpectForegroundChange bool   `json:"expect_foreground_change"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
@@ -151,6 +155,15 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		arguments["timeout_seconds"] = seconds
 		input.TimeoutSeconds = seconds
 	}
+	// expect_* 只在显式要求时下发：不带这两个参数的请求与旧客户端逐字节一致。
+	input.ExpectWindowTitle = strings.TrimSpace(input.ExpectWindowTitle)
+	expectTitle := input.ExpectWindowTitle
+	if expectTitle != "" {
+		arguments["expect_window_title"] = expectTitle
+	}
+	if input.ExpectForegroundChange {
+		arguments["expect_foreground_change"] = true
+	}
 
 	rawResult, err := c.invokeNative(ctx, input.SessionID, nativeClickTargetOperation, arguments,
 		clickTargetWaitTimeoutSeconds(input.TimeoutSeconds))
@@ -207,6 +220,10 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		Source         string  `json:"source"`
 		OcrLanguage    string  `json:"ocr_language"`
 		OcrNote        string  `json:"ocr_note"`
+		// 前台断言的回执：校验点在客户端的"已定位、尚未发 down"。
+		ForegroundVerified *bool  `json:"foreground_verified"`
+		ForegroundAfter    string `json:"foreground_after"`
+		ForegroundChanged  *bool  `json:"foreground_changed"`
 	}
 	if err := json.Unmarshal(rawResult, &result); err != nil {
 		return nil, &Error{Code: "NATIVE_RESULT_INVALID",
@@ -291,6 +308,25 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		data["changed"] = result.ChangedRatio >= changedPixelRatioThreshold || result.DiffRatio >= changedMeanThreshold
 		data["diff_ratio"] = result.DiffRatio
 		data["changed_ratio"] = result.ChangedRatio
+	}
+	// 前台断言：客户端没回报"校验过"就不能当成校验通过（旧客户端会静默忽略参数）。
+	if expectTitle != "" || input.ExpectForegroundChange {
+		if result.ForegroundVerified == nil || !*result.ForegroundVerified {
+			return nil, foregroundUnverifiedError(ClickTarget, expectTitle, result.Foreground)
+		}
+		data["foreground_verified"] = true
+		data["verified"] = true
+		if expectTitle != "" {
+			data["expect_window_title"] = expectTitle
+		}
+		if input.ExpectForegroundChange {
+			if result.ForegroundChanged == nil {
+				return nil, foregroundUnverifiedError(ClickTarget, expectTitle, result.Foreground)
+			}
+			data["foreground_after"] = result.ForegroundAfter
+			data["foreground_changed"] = *result.ForegroundChanged
+			data["verified"] = *result.ForegroundChanged
+		}
 	}
 	return data, nil
 }

@@ -27,6 +27,11 @@ type nativeInputResult struct {
 	Foreground   string  `json:"foreground_title"`
 	DiffRatio    float64 `json:"diff_ratio"`
 	ChangedRatio float64 `json:"changed_ratio"`
+	// 前台断言的回执（todo 27/38）：客户端在 SendInput 之前校验并回报。
+	// 用指针区分"没这个字段"与"false"——旧客户端不会给这个字段。
+	ForegroundVerified *bool  `json:"foreground_verified"`
+	ForegroundAfter    string `json:"foreground_after"`
+	ForegroundChanged  *bool  `json:"foreground_changed"`
 }
 
 // nativeClickResult 把原生点击的业务信封转换成与脚本路径一致的响应字段。
@@ -55,6 +60,26 @@ func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX,
 		result["diff_ratio"] = clicked.DiffRatio
 		result["changed_ratio"] = clicked.ChangedRatio
 		result["settle_ms"] = input.SettleMS
+	}
+	// expect_* 是新加的契约：设备没有回报"校验过"就不能当成校验通过。
+	// 旧客户端会静默忽略未知参数（照样点了），所以这里必须失败而不是放行。
+	if input.ExpectWindowTitle != "" || input.ExpectForegroundChange {
+		if clicked.ForegroundVerified == nil || !*clicked.ForegroundVerified {
+			return nil, foregroundUnverifiedError(Click, input.ExpectWindowTitle, clicked.Foreground)
+		}
+		result["foreground_verified"] = true
+		result["verified"] = true
+		if input.ExpectWindowTitle != "" {
+			result["expect_window_title"] = input.ExpectWindowTitle
+		}
+		if input.ExpectForegroundChange {
+			if clicked.ForegroundChanged == nil {
+				return nil, foregroundUnverifiedError(Click, input.ExpectWindowTitle, clicked.Foreground)
+			}
+			result["foreground_after"] = clicked.ForegroundAfter
+			result["foreground_changed"] = *clicked.ForegroundChanged
+			result["verified"] = *clicked.ForegroundChanged
+		}
 	}
 	return result, nil
 }

@@ -27,6 +27,9 @@ type clickInput struct {
 	ScreenshotID string `json:"screenshot_id"`
 	DetectChange bool   `json:"detect_change"`
 	SettleMS     int    `json:"settle_ms"`
+	// 前台断言（todo 38）：不传 = 不校验，保持旧行为。
+	ExpectWindowTitle      string `json:"expect_window_title"`
+	ExpectForegroundChange bool   `json:"expect_foreground_change"`
 }
 
 func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -43,6 +46,9 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 	if !input.DetectChange {
 		input.SettleMS = 0
 	}
+	input.ExpectWindowTitle = strings.TrimSpace(input.ExpectWindowTitle)
+	expectTitle := input.ExpectWindowTitle
+	guarded := expectTitle != "" || input.ExpectForegroundChange
 	if err := c.requireFreshScreenshot(input.SessionID, input.ScreenshotID); err != nil {
 		return nil, err
 	}
@@ -62,6 +68,13 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 		"double":        input.Double,
 		"detect_change": input.DetectChange,
 		"settle_ms":     input.SettleMS,
+	}
+	// expect_* 只在显式要求时下发：不带这两个参数的请求与旧客户端逐字节一致。
+	if expectTitle != "" {
+		arguments["expect_window_title"] = expectTitle
+	}
+	if input.ExpectForegroundChange {
+		arguments["expect_foreground_change"] = true
 	}
 	if nativeRaw, nativeErr := c.invokeNative(ctx, input.SessionID, nativeClickOperation, arguments,
 		nativeInputTimeoutSeconds); nativeErr == nil {
@@ -88,14 +101,20 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 		"{{X}}", strconv.Itoa(screenX), "{{Y}}", strconv.Itoa(screenY), "{{COUNT}}", strconv.Itoa(count),
 		"{{DOWN}}", strconv.Itoa(flags[0]), "{{UP}}", strconv.Itoa(flags[1]),
 		"{{SETTLE}}", strconv.Itoa(input.SettleMS),
+		"{{EXPECT_BASE64}}", base64.StdEncoding.EncodeToString([]byte(expectTitle)),
 	).Replace(template)
 	var clicked struct {
-		Foreground   string  `json:"foreground"`
-		DiffRatio    float64 `json:"diff_ratio"`
-		ChangedRatio float64 `json:"changed_ratio"`
+		Foreground      string  `json:"foreground"`
+		ForegroundAfter string  `json:"foreground_after"`
+		Mismatch        bool    `json:"mismatch"`
+		DiffRatio       float64 `json:"diff_ratio"`
+		ChangedRatio    float64 `json:"changed_ratio"`
 	}
 	if err := c.runDesktopJSON(ctx, input.SessionID, script, clickTimeoutSeconds, &clicked); err != nil {
 		return nil, err
+	}
+	if clicked.Mismatch {
+		return nil, foregroundMismatchError(Click, expectTitle, clicked.Foreground)
 	}
 	result := map[string]any{
 		"session_id":       input.SessionID,
@@ -117,15 +136,31 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 		result["changed_ratio"] = clicked.ChangedRatio
 		result["settle_ms"] = input.SettleMS
 	}
+	if guarded {
+		// 断言就在脚本里：这里能拿到结果，就说明校验过程了。
+		result["foreground_verified"] = true
+		result["verified"] = true
+		if expectTitle != "" {
+			result["expect_window_title"] = expectTitle
+		}
+		if input.ExpectForegroundChange {
+			changed := clicked.ForegroundAfter != clicked.Foreground
+			result["foreground_after"] = clicked.ForegroundAfter
+			// “前台变了”是另一件事，不能复用 detect_change 的 changed 字段。
+			result["foreground_changed"] = changed
+			result["verified"] = changed
+		}
+	}
 	return result, nil
 }
 
 func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
 	var input struct {
-		SessionID  string `json:"session_id"`
-		Text       string `json:"text"`
-		Method     string `json:"method"`
-		PressEnter bool   `json:"press_enter"`
+		SessionID         string `json:"session_id"`
+		Text              string `json:"text"`
+		Method            string `json:"method"`
+		PressEnter        bool   `json:"press_enter"`
+		ExpectWindowTitle string `json:"expect_window_title"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
@@ -133,22 +168,33 @@ func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
 	if input.Method == "" {
 		input.Method = "type"
 	}
+	expectTitle := strings.TrimSpace(input.ExpectWindowTitle)
 	script := strings.NewReplacer(
 		"{{TEXT_BASE64}}", base64.StdEncoding.EncodeToString([]byte(input.Text)),
 		"{{METHOD}}", input.Method,
 		"{{PRESS_ENTER}}", strconv.FormatBool(input.PressEnter),
+		"{{EXPECT_BASE64}}", base64.StdEncoding.EncodeToString([]byte(expectTitle)),
 	).Replace(typeTextScript)
 	var typed struct {
 		Foreground string `json:"foreground"`
+		Mismatch   bool   `json:"mismatch"`
 	}
 	if err := c.runDesktopJSON(ctx, input.SessionID, script, typeTextTimeoutSeconds, &typed); err != nil {
 		return nil, err
 	}
-	return map[string]any{
+	if typed.Mismatch {
+		return nil, foregroundMismatchError(TypeText, expectTitle, typed.Foreground)
+	}
+	result := map[string]any{
 		"session_id":       input.SessionID,
 		"characters":       utf8.RuneCountInString(input.Text),
 		"method":           input.Method,
 		"press_enter":      input.PressEnter,
 		"foreground_title": typed.Foreground,
-	}, nil
+	}
+	if expectTitle != "" {
+		result["expect_window_title"] = expectTitle
+		result["foreground_verified"] = true
+	}
+	return result, nil
 }

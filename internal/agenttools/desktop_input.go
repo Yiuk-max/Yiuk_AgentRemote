@@ -2,6 +2,7 @@ package agenttools
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -82,6 +83,43 @@ func keyCode(name string) (uint16, bool) {
 	return 0, false
 }
 
+// 前台窗口断言（todo 27/38）：press_keys / type_text / click / click_target 共用。
+//
+// 语义：expect_window_title 与真实标题做子串匹配、大小写不敏感；空值 = 不校验。
+// 校验必须发生在**投递点之前**（脚本里的"读标题→发按键"，客户端里的
+// SendInput 之前），否则"不匹配就不发按键"只是句口号。
+
+// foregroundMismatchError 是「前台窗口不是调用方以为的那个」的唯一构造点。
+// 能走到这里说明校验已经在投递点上做过，所以 sent=false 是确定的，不是推测。
+func foregroundMismatchError(tool, expected, actual string) *Error {
+	return &Error{
+		Code:    "FOREGROUND_MISMATCH",
+		Message: fmt.Sprintf("%s: 前台窗口 %q 与 expect_window_title %q 不匹配；没有发送任何输入事件", tool, actual, expected),
+		Hint:    "先用 wait_for(window_title=…) 或 click 激活目标窗口再重试；本次没有发送按键/鼠标事件",
+		Data: map[string]any{
+			"foreground_title":    actual,
+			"expect_window_title": expected,
+			"sent":                false,
+		},
+	}
+}
+
+// foregroundUnverifiedError：调用方要求了校验，但设备没有确认校验过。
+// 必须失败，不能当成"通过"：旧客户端会静默忽略 expect_* 参数，
+// 把"没校验"回报成"已校验"正是 11-30 那次事故的同一种危险。
+func foregroundUnverifiedError(tool, expected, actual string) *Error {
+	return &Error{
+		Code:    "FOREGROUND_UNVERIFIED",
+		Message: tool + ": 设备没有确认前台窗口断言，不能当作已校验",
+		Hint:    "设备端客户端可能过旧（不认识 expect_window_title）；先 take_screenshot 核对当前画面，升级客户端后再重试",
+		Data: map[string]any{
+			"foreground_title":    actual,
+			"expect_window_title": expected,
+			"verified":            false,
+		},
+	}
+}
+
 // screenPoint 把「最近一次截图」的像素坐标换算成物理屏幕坐标，click 与 move_mouse 共用。
 func (c *Core) screenPoint(sessionID string, x, y int) (int, int, screenGeometry, error) {
 	ref, ok := c.desktop.latest(sessionID)
@@ -99,10 +137,11 @@ func (c *Core) screenPoint(sessionID string, x, y int) (int, int, screenGeometry
 
 func (c *Core) pressKeys(ctx context.Context, raw json.RawMessage) (any, error) {
 	var input struct {
-		SessionID  string `json:"session_id"`
-		Keys       string `json:"keys"`
-		Repeat     int    `json:"repeat"`
-		IntervalMS int    `json:"interval_ms"`
+		SessionID         string `json:"session_id"`
+		Keys              string `json:"keys"`
+		Repeat            int    `json:"repeat"`
+		IntervalMS        int    `json:"interval_ms"`
+		ExpectWindowTitle string `json:"expect_window_title"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
@@ -117,28 +156,40 @@ func (c *Core) pressKeys(ctx context.Context, raw json.RawMessage) (any, error) 
 	if err != nil {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: err.Error()}
 	}
+	expectTitle := strings.TrimSpace(input.ExpectWindowTitle)
 	parts := make([]string, len(codes))
 	for i, code := range codes {
 		parts[i] = fmt.Sprintf("0x%02X", code)
 	}
+	// 期望标题同样走 base64：标题里可能有引号、反引号或中文，不能被当成代码。
 	script := strings.NewReplacer(
 		"{{VKS}}", strings.Join(parts, ","),
 		"{{REPEAT}}", strconv.Itoa(input.Repeat),
 		"{{INTERVAL}}", strconv.Itoa(input.IntervalMS),
+		"{{EXPECT_BASE64}}", base64.StdEncoding.EncodeToString([]byte(expectTitle)),
 	).Replace(pressKeysScript)
 	var pressed struct {
 		Foreground string `json:"foreground"`
+		Mismatch   bool   `json:"mismatch"`
 	}
 	if err := c.runDesktopJSON(ctx, input.SessionID, script, pressKeysTimeoutSeconds, &pressed); err != nil {
 		return nil, err
 	}
-	return map[string]any{
+	if pressed.Mismatch {
+		return nil, foregroundMismatchError(PressKeys, expectTitle, pressed.Foreground)
+	}
+	result := map[string]any{
 		"session_id":       input.SessionID,
 		"keys":             input.Keys,
 		"repeat":           input.Repeat,
 		"sent":             true,
 		"foreground_title": pressed.Foreground,
-	}, nil
+	}
+	if expectTitle != "" {
+		result["expect_window_title"] = expectTitle
+		result["foreground_verified"] = true
+	}
+	return result, nil
 }
 
 // moveMouseInput 单独命名：原生分支与脚本分支都要把它传给结果构造函数。

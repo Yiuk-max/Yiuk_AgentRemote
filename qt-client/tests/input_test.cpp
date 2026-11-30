@@ -8,6 +8,8 @@
 #include <QCoreApplication>
 #include <QVector>
 
+#include <windows.h>
+
 #include <algorithm>
 #include <cstdio>
 
@@ -119,6 +121,69 @@ void testSamplingAndTitle() {
     check(title.size() <= 4096, QStringLiteral("foreground title is bounded"));
 }
 
+void testForegroundExpectation() {
+    check(yiuk::input::matchesForegroundTitle(QStringLiteral("未命名 - 记事本"), QStringLiteral("记事本")),
+          QStringLiteral("matchesForegroundTitle matches a substring"));
+    check(yiuk::input::matchesForegroundTitle(QStringLiteral("Untitled - Notepad"), QStringLiteral("notepad")),
+          QStringLiteral("matchesForegroundTitle is case-insensitive"));
+    check(!yiuk::input::matchesForegroundTitle(QStringLiteral("Windows PowerShell"), QStringLiteral("记事本")),
+          QStringLiteral("matchesForegroundTitle rejects a different window"));
+    check(yiuk::input::matchesForegroundTitle(QStringLiteral("anything"), QString()),
+          QStringLiteral("empty expectation means no check"));
+
+    {
+        // 这只验证断言本身的记账：click() 会真的动鼠标，真机验收负责“一个事件都没发”。
+        yiuk::input::ForegroundExpectation expectation(QStringLiteral("yiuk-foreground-guard-probe-9f3a"), true);
+        check(expectation.active() && expectation.expectChange(),
+              QStringLiteral("an expectation is active while it is in scope"));
+        check(!expectation.checked(), QStringLiteral("nothing is verified before the delivery point"));
+        QString error;
+        const bool allowed = yiuk::input::foregroundAllowsInput(&error);
+        // 真实前台窗口不可能是这个探针标题，所以必然是拒绝。
+        check(!allowed, QStringLiteral("an unmatched foreground refuses the input"));
+        check(expectation.tripped(), QStringLiteral("the refusal is visible to the caller"));
+        check(expectation.checked(), QStringLiteral("the delivery point records that it checked"));
+        check(!error.isEmpty(), QStringLiteral("the refusal carries an explanation"));
+        if (expectation.actualTitle() != yiuk::input::foregroundTitle()) {
+            std::printf("WARN foreground changed while checking (recorded \"%s\")\n",
+                        qPrintable(expectation.actualTitle()));
+        }
+    }
+    {
+        yiuk::input::ForegroundExpectation none(QString(), false);
+        check(!none.active(), QStringLiteral("no expectation means the guard stays out of the way"));
+        QString error;
+        check(yiuk::input::foregroundAllowsInput(&error),
+              QStringLiteral("without an expectation input is never blocked"));
+    }
+    QString error;
+    check(yiuk::input::foregroundAllowsInput(&error),
+          QStringLiteral("the expectation is cleared when it leaves scope"));
+}
+
+// 红线：断言不匹配时一个鼠标事件都不能发。这里用“必然不匹配”的探针标题调真的
+// click()：它会在 moveTo 之前被拦下，所以指针位置必须原封不动（真机验收的另一半）。
+void testForegroundGuardBlocksDelivery() {
+    POINT before{};
+    GetCursorPos(&before);
+    QString error;
+    bool clicked = true;
+    {
+        yiuk::input::ForegroundExpectation guard(QStringLiteral("yiuk-foreground-guard-probe-9f3a"), false);
+        // 目标点离当前指针只有 40px：真被投递了也只是回到“刚才那一片”，不至于乱点。
+        clicked = yiuk::input::click(before.x, before.y + 40, QStringLiteral("left"), 1, nullptr, &error);
+        check(!clicked, QStringLiteral("click is refused when the foreground does not match"));
+        check(guard.tripped(), QStringLiteral("the refusal is reported as tripped"));
+        check(guard.checked(), QStringLiteral("the delivery point evaluated the guard"));
+    }
+    POINT after{};
+    GetCursorPos(&after);
+    check(after.x == before.x && after.y == before.y,
+          QStringLiteral("the pointer did not move when the foreground did not match"));
+    check(error.contains(QStringLiteral("yiuk-foreground-guard-probe-9f3a")),
+          QStringLiteral("the refusal names the expected window"));
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -126,6 +191,8 @@ int main(int argc, char **argv) {
     testPath();
     testChangeMetrics();
     testSamplingAndTitle();
+    testForegroundExpectation();
+    testForegroundGuardBlocksDelivery();
     std::printf(failures == 0 ? "INPUT OK\n" : "INPUT FAILED (%d)\n", failures);
     return failures == 0 ? 0 : 1;
 }
