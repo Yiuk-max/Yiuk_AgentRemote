@@ -15,17 +15,25 @@
 | 角色 | 任务线 | 编号 | 状态 |
 | --- | --- | --- | --- |
 | **额外 agent** | 输入与前台断言 | `27` → `38` | 已提交（`a2be3d5`），待 M4 真机复验 |
+| **额外 agent** | 会话生命周期 + 上传幂等 | `24` → `44` → `41` → `26` | **已派发**（[prompts/for-other-agent-2.md](prompts/for-other-agent-2.md)） |
 | 本 agent | 工具面契约测试 | `39`（M1） | **已完成**（`internal/mcpadapter/surface.go` + `contract_test.go` + `cmd/mcp-surface`；旧二进制实测报 24 个工具、缺 `click_target`/`save_template`/`find_on_screen` 三字段） |
-| 本 agent | 视觉一致性 | `42` → `43` | 待开始 |
+| 本 agent | 视觉一致性 | `42` → `43` | 实现完成（source 语义 + nearby 现场），待提交与真机复验 |
 | 本 agent | 真机验收 runbook | `29`、`40`（M2） | 待开始 |
 | 本 agent | dock 点击排查 | `28`（M3） | 待开始 |
 | 本 agent | 对外交付复验 | `24`、`27`、`42`（M4） | 待开始（等对方交付后） |
-| 两人之后 | 会话生命周期 | `24` → `44` → `41` → `26` | 排队 |
-| 两人之后 | 精简与 E2E | `C1`/`C2`/`C3`/`C4`、`40` | 排队（必须最后） |
+| 额外 agent（第三批） | 精简与 E2E | `C1`/`C2`/`C3`/`C4`、`40` | 排队：等本 agent 的 `42→43` 合入后再开始 |
 
-**为什么这样切**：`27/38` 只碰 `qt-client/src/input/*` + `desktop_input.go` + `desktop_click.go`；
-`42/43` 只碰 `qt-client/src/vision/*` + `desktop_vision.go` + `platformevents_vision.cpp`。
-两条线的文件集不相交，可以同时改、各自提交，不需要 rebase。
+**为什么这样切**：三条线按"改哪一批文件"切开，互不重叠，可以同时改、各自提交、不用 rebase：
+
+| 线 | 文件集 |
+| --- | --- |
+| 输入（已交付） | `qt-client/src/input/*`、`desktop_input.go`、`desktop_click.go` |
+| 视觉（本 agent 在做） | `qt-client/src/vision/*`、`desktop_vision.go`、`desktop_screenshot.go`、`desktop_template.go` |
+| 会话/上传（已派发） | `internal/platformclient/*`、`platform/core/handler*.go`、`sessionflow.cpp`、`activitypanel.cpp` |
+
+提示词版本：[第一批 for-other-agent.md](prompts/for-other-agent.md)、
+[第二批 for-other-agent-2.md](prompts/for-other-agent-2.md)、
+[本 agent for-me.md](prompts/for-me.md)。
 
 ## 2. 文件归属（硬边界，越界前先问）
 
