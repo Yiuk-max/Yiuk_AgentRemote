@@ -150,16 +150,17 @@ jobs:
 
       # 视觉模板匹配是可选的（没有 OpenCV 就退化成 UNSUPPORTED_OPERATION），
       # 所以这里必须确认它真的被编进来了，否则 CI 会“全绿但少一半功能”。
+      # OpenCV_DIR 在 CMakeLists 里是普通变量、不进 cache，`cmake -LA -N` 看不到；
+      # 可靠信号是 configure 打出的那行 STATUS。
       - name: Configure
         shell: pwsh
         run: |
-          cmake -S qt-client -B qt-client/build-ci -G Ninja `
+          $out = cmake -S qt-client -B qt-client/build-ci -G Ninja `
             -DCMAKE_BUILD_TYPE=Release -DYIUK_BUILD_TESTS=ON `
-            "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+            "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" 2>&1
+          $out | Write-Host
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $opencv = cmake -LA -N qt-client/build-ci | Select-String '^OpenCV_DIR'
-          if (-not $opencv) { throw "OpenCV was not picked up by the configure step" }
-          Write-Host $opencv.Line
+          if (-not ($out -match 'yiuk-vision: OpenCV')) { throw "OpenCV was not picked up by the configure step" }
 
       - name: Build (client, panel, MCP helper and the tests)
         run: cmake --build qt-client/build-ci --parallel
