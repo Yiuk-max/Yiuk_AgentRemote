@@ -96,7 +96,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      QT_VERSION: 6.11.1
+      # 不能用 6.11.x：Qt 6.11 把仓库拆成 qt6_6111_mingw / qt6_6111_msvc2022_64
+      # 按架构分目录，而 aqtinstall 3.3.0（当前最新）还不会拼这个路径，
+      # 报 “Failed to locate XML data for Qt version '6.11.1'”。6.10.x 仍是
+      # 旧版单目录布局（qt6_6100/qt6_6100），aqt 3.3.0 能装，且 ≥ 项目要求的 6.4。
+      QT_VERSION: 6.10.3
       OPENCV_VERSION: 4.12.0
     steps:
       - name: Checkout
@@ -108,33 +112,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # 不用 install-qt-action：它把 `python -m aqt` 交给 PATH 解析，runner 上是
-      # 预装的 Python 3.15（aqt/py7zr 还不支持，首跑就死在那一步）。这里显式用
-      # setup-python 给的解释器，并把 Qt/工具链位置写进后续步骤的环境变量。
-      - name: Set up Python (aqtinstall)
-        uses: actions/setup-python@v5
+      - name: Install Qt (MinGW) and the matching toolchain
+        uses: jurplel/install-qt-action@v4
         with:
-          python-version: "3.12"
-
-      - name: Install Qt (aqtinstall) and the matching MinGW
-        shell: pwsh
-        run: |
-          $py = "$env:pythonLocation\python.exe"
-          $root = "$env:RUNNER_TEMP\Qt"
-          & $py -m pip install --disable-pip-version-check "aqtinstall==3.3.*" py7zr
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $py -m aqt install-qt windows desktop $env:QT_VERSION win64_mingw --outputdir $root
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $py -m aqt install-tool windows desktop tools_mingw1310 --outputdir $root
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $qtRoot = "$root\$env:QT_VERSION\mingw_64"
-          # 工具的目录名（mingw1310_64）由 aqt 决定，不写死。
-          $toolBin = (Get-ChildItem "$root\Tools" -Recurse -Filter g++.exe | Select-Object -First 1).DirectoryName
-          if (-not (Test-Path "$qtRoot\bin\qmake.exe")) { throw "aqt did not install Qt into $qtRoot" }
-          if (-not $toolBin) { throw "aqt did not install the MinGW toolchain" }
-          "$qtRoot\bin", $toolBin >> $env:GITHUB_PATH
-          "QT_ROOT_DIR=$qtRoot" >> $env:GITHUB_ENV
-          Write-Host "qmake: $qtRoot\bin\qmake.exe`ng++:   $toolBin"
+          version: ${{ env.QT_VERSION }}
+          arch: win64_mingw
+          tools: tools_mingw1310
+          cache: true
 
       - name: Cache the static OpenCV build
         uses: actions/cache@v4
