@@ -1071,6 +1071,32 @@ void testFailureHints() {
     check(ocrNote.contains(QStringLiteral("OCR")) && ocrNote.contains(QStringLiteral("没有可用的 OCR 引擎")),
           QStringLiteral("the hint carries the OCR reason when both locators missed"));
 
+    // NOT_FOUND 带回"区域里真实存在的可访问名"：这是可见文字≠可访问名的唯一解（todo 43）。
+    const QString named = failureHint(
+        QStringLiteral("NOT_FOUND"),
+        QJsonObject{{QStringLiteral("nearby_names"),
+                     QJsonArray{QStringLiteral("地址和搜索栏"), QStringLiteral("后退")}}});
+    check(named.contains(QStringLiteral("地址和搜索栏")) && named.contains(QStringLiteral("可访问名")),
+          QStringLiteral("the hint lists the accessible names that actually exist in the region"));
+    check(!named.contains(QStringLiteral("没有命中")),
+          QStringLiteral("the accessible-name hint replaces the generic fallback"));
+
+    // 只有 OCR 读到文字时（UIA 没名字可用），把读到的文本回给 Agent。
+    const QString readText = failureHint(
+        QStringLiteral("NOT_FOUND"),
+        QJsonObject{{QStringLiteral("nearby_text"), QJsonArray{QStringLiteral("地址和搜索栏")}}});
+    check(readText.contains(QStringLiteral("OCR")) && readText.contains(QStringLiteral("地址和搜索栏")),
+          QStringLiteral("the hint quotes what OCR actually read in the region"));
+
+    // 可访问名优先于 ocr_note：现场信息比“为什么 OCR 没用”更有用。
+    const QString bothHints = failureHint(
+        QStringLiteral("NOT_FOUND"),
+        QJsonObject{{QStringLiteral("nearby_names"), QJsonArray{QStringLiteral("地址和搜索栏")}},
+                    {QStringLiteral("ocr_note"), QStringLiteral("没有可用的 OCR 引擎")}});
+    check(bothHints.contains(QStringLiteral("地址和搜索栏")) &&
+              !bothHints.contains(QStringLiteral("没有可用的 OCR 引擎")),
+          QStringLiteral("nearby accessible names win over the OCR note"));
+
     // 歧义：给候选数与操作方式，且不包含“已点击”这种谎话。
     const QString ambiguous = failureHint(QStringLiteral("AMBIGUOUS_TARGET"),
                                           QJsonObject{{QStringLiteral("candidate_count"), 3}});

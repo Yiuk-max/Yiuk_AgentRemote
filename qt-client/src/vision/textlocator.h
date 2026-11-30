@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QRect>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 namespace yiuk::vision {
@@ -50,6 +51,16 @@ QString normalizeText(const QString &value);
 QString controlTypeName(int controlTypeId);
 // 名称 -> 控件类型 id；未知返回 0。
 int controlTypeId(const QString &name);
+
+// 前台窗口里"附近可用的名字"：给 NOT_FOUND 的现场用。
+//
+// 场景：调用方用占位符/可见文字当 text，而真实的可访问名不一样（实测 Edge 地址栏的
+// 可访问名是「地址和搜索栏」，占位符是「搜索或输入 Web 地址」），这时把区域里实际存在的
+// 可访问名回给 Agent，它就能换对参数重试，而不是盲猜。
+//
+// region 为物理屏幕坐标（空 = 全屏）；返回最多 maxNames 个去重后的名字，
+// 有 region 时按到其中心的距离排序。UIA 不可用时返回空列表（不报错，现场信息本来就是尽力而为）。
+QStringList nearbyAccessibleNames(const QRect &region, int maxNames = 5);
 
 // 在前台窗口的控件树里按文本查找（UIA，控制视图）。
 // 失败写 code：INVALID_ARGUMENT / UIA_UNAVAILABLE（锁屏、无前台窗口、COM 不可用）。

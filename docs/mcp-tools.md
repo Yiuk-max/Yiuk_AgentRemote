@@ -48,6 +48,15 @@
   没命中再对同一帧做 Windows OCR）/ `uia` / `ocr`。OCR 命中的 `matches[].source` 是 `ocr`，词框已
   去掉中文的字间空格；缺语言包时 `source=ocr` 返回 `OCR_UNAVAILABLE`（带安装 hint），`auto` 只把原因
   放进 `ocr_note`，不改变结果。OCR 读不到控件类型，`control_type` 只作用于 UIA。
+- **`source` 与 `requested_source` 都回报，且都可信**。`requested_source` 是调用方要的那个
+  （`auto` / `uia` / `ocr` / `opencv`）；`source` 是**实际跑过的那一个**：`source=ocr` 即使没命中
+  也报 `ocr`（不再谎报 `uia`），`auto` 下只要真的进了 OCR 兜底就报 `ocr`。排查"参数没生效"时
+  先比这两个字段，而不是猜。
+- **`NOT_FOUND` 带现场**。文案定位失败时，错误 `data` 里会给
+  `nearby_names`（该区域里真实存在的可访问名，≤5，按到 region 中心的距离排序）与
+  `nearby_text`（同一帧 OCR 实际读到的文字，≤5），`hint` 会直接引用它们。
+  典型场景：可见占位符 ≠ 可访问名（Edge 地址栏可见的是「搜索或输入 Web 地址」，
+  可访问名却是「地址和搜索栏」），把手上的名字换进 `text` 重试即可。
 - **图像模板匹配用 OpenCV**。`text` / `image_path` / `image_b64` 三选一：`image_path` 是**设备端**
   路径（先用 `upload_file` 传模板），`image_b64` 是 PNG/JPEG（解码后 ≤64 KiB、尺寸 ≤2048x2048）。
   实现是灰度 `TM_CCOEFF_NORMED` + IoU 0.3 去重，`threshold` 默认 0.88；`matches[].source` 为
@@ -58,6 +67,7 @@
   歧义判据是"第一名与**另一个视觉目标**的最强对手得分差 < 0.03"（同框的 UIA 父子节点、
   NMS 残留不算竞争）：命中多个则返回 `AMBIGUOUS_TARGET`，没命中返回 `NOT_FOUND`，
   **两种情况都不发 down 事件**，错误 `data` 里带 `matches` / `top_score` / `threshold`。
+  错误 `data` 里还有 `source` / `requested_source`（见上文）与 `foreground_title`。
   它没有脚本回退：旧客户端返回 `UNSUPPORTED_CLIENT`，需要升级客户端。
 - **`find_on_screen` 与 `click_target` 都支持等目标出现**。`wait_until_found: true` 加
   `timeout_seconds`：`find_on_screen` 1–25 秒（默认 10），轮询在 MCP 侧，每 500ms 一个独立原生调用

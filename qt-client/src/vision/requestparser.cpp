@@ -172,6 +172,17 @@ bool buildClickTargetOptions(const QJsonObject &arguments, ClickTargetOptions *o
     return true;
 }
 
+// 把 ["A","B"] 拼成 "A / B"（最多 limit 条），空项跳过。
+QString joinJsonStrings(const QJsonArray &values, int limit) {
+    QStringList parts;
+    for (const QJsonValue &value : values) {
+        if (parts.size() >= limit) break;
+        const QString text = value.toString().trimmed();
+        if (!text.isEmpty()) parts.append(text);
+    }
+    return parts.join(QStringLiteral(" / "));
+}
+
 QString failureHint(const QString &code, const QJsonObject &data) {
     const QString thresholdText = data.contains(QStringLiteral("threshold"))
                                       ? QString::number(data.value(QStringLiteral("threshold")).toDouble(), 'g', 2)
@@ -190,6 +201,19 @@ QString failureHint(const QString &code, const QJsonObject &data) {
             return QStringLiteral("目标可能不在画面上或被遮挡：先 take_screenshot 看一下，"
                                   "必要时缩小 region 或换 text 定位");
         }
+        // 现场优先：区域里真实存在的可访问名 / OCR 读到的文字。
+        // 实测算不到的典型原因是"可见文字 ≠ 可访问名"（Edge 地址栏的可见占位符是
+        // 「搜索或输入 Web 地址」，可访问名却是「地址和搜索栏」），把名字回给 Agent 最有用。
+        const QString nearbyNames = joinJsonStrings(data.value(QStringLiteral("nearby_names")).toArray(), 5);
+        if (!nearbyNames.isEmpty())
+            return QStringLiteral("该区域里实际可用的可访问名是：%1 —— 可访问名不等于可见文字/占位符，"
+                                  "任选一个当 text 重试（或用 source=ocr 直接读屏）")
+                .arg(nearbyNames);
+        const QString nearbyText = joinJsonStrings(data.value(QStringLiteral("nearby_text")).toArray(), 5);
+        if (!nearbyText.isEmpty())
+            return QStringLiteral("OCR 在该区域读到：%1 —— 用其中之一作为 text，或检查全半角/空白"
+                                  "（匹配前已归一化）")
+                .arg(nearbyText);
         if (!data.value(QStringLiteral("ocr_note")).toString().isEmpty())
             return QStringLiteral("UIA 与 OCR 都没有命中：确认目标窗口在前台、没有被弹窗遮挡；"
                                   "OCR：%1")

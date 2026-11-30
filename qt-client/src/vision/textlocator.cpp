@@ -1,8 +1,10 @@
 #include "textlocator.h"
 
 #include <QElapsedTimer>
+#include <QSet>
 
 #include <algorithm>
+#include <functional>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -123,23 +125,26 @@ int controlTypeId(const QString &name) {
     return 0;
 }
 
-bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code, QString *message) {
+
+// 在前台窗口的控制视图里遍历"可见、有名字、落在 region 内"的元素，把每个元素交给 accept。
+// accept 返回 false 表示丢掉这个元素（继续遍历）。
+//
+// 返回 false 表示遍历本身失败（COM/UIA 不可用、没有前台窗口、FindAll 失败），code/message 已写好；
+// 节点/时间预算用尽时正常返回，并把 truncated 置真。
+//
+// 抽出来的理由：findText 与 nearbyAccessibleNames（NOT_FOUND 时的现场候选）看的是同一棵树、
+// 同一套预算；各写一份 UIA 样板只是等着两边漂移。
+namespace {
+
+using ControlVisitor = std::function<bool(const QString &name, const QRect &bounds, int typeId)>;
+
+bool forSelectedControls(const QRect &region, int maxNodes, int timeBudgetMs, const ControlVisitor &accept,
+                         int *visitedOut, bool *truncatedOut, int *elapsedMsOut, QString *code, QString *message) {
     auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
         if (code) *code = failureCode;
         if (message) *message = failureMessage;
         return false;
     };
-    if (outcome == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("outcome 为空"));
-    *outcome = TextSearchOutcome{};
-
-    const QString needle = normalizeText(query.text);
-    if (needle.isEmpty())
-        return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("text 不能为空（归一化后没有内容）"));
-    const bool exact = query.match.compare(QLatin1String("exact"), Qt::CaseInsensitive) == 0;
-    const int wantedControlType = controlTypeId(query.controlType);
-    if (!query.controlType.isEmpty() && wantedControlType == 0)
-        return fail(QStringLiteral("INVALID_ARGUMENT"),
-                    QStringLiteral("未知的 control_type：%1").arg(query.controlType));
 
     ComScope com;
     if (!com.usable())
@@ -164,13 +169,12 @@ bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code,
         releaseAutomation();
         return fail(QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("没有前台窗口（桌面可能已锁定）"));
     }
-    const QString windowTitle = foregroundTitle();
 
     IUIAutomationElement *root = nullptr;
     if (FAILED(automation->ElementFromHandle(foreground, &root)) || root == nullptr) {
         releaseAutomation();
         return fail(QStringLiteral("UIA_UNAVAILABLE"),
-                    QStringLiteral("无法读取前台窗口 %1 的控件树").arg(windowTitle));
+                    QStringLiteral("无法读取前台窗口 %1 的控件树").arg(foregroundTitle()));
     }
 
     // 控制视图：比原始树小得多（P0 实测 Edge 746 节点），仍足够覆盖常见控件。
@@ -194,13 +198,10 @@ bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code,
 
     int length = 0;
     array->get_Length(&length);
-    const int budgetNodes = std::max(1, query.maxNodes);
-    const int budgetMs = std::max(1, query.timeBudgetMs);
-    const int limit = std::max(1, query.limit);
-
-    QVector<TextMatch> hits;
-    bool truncated = false;
+    const int budgetNodes = std::max(1, maxNodes);
+    const int budgetMs = std::max(1, timeBudgetMs);
     int visited = 0;
+    bool truncated = false;
     for (int i = 0; i < length; ++i) {
         if (visited >= budgetNodes || timer.elapsed() > budgetMs) {
             truncated = true;
@@ -220,41 +221,118 @@ bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code,
         BSTR name = nullptr;
         element->get_CurrentName(&name);
         const QString elementName = takeBstr(name);
-        if (elementName.isEmpty()) {
-            element->Release();
-            continue;
-        }
-        const QString normalized = normalizeText(elementName);
-        const bool matched = exact ? normalized == needle : normalized.contains(needle);
-        if (!matched) {
-            element->Release();
-            continue;
-        }
-
         CONTROLTYPEID typeId = 0;
         element->get_CurrentControlType(&typeId);
-        if (wantedControlType != 0 && static_cast<int>(typeId) != wantedControlType) {
-            element->Release();
-            continue;
-        }
-
         RECT rect{};
         element->get_CurrentBoundingRectangle(&rect);
         element->Release();
+        if (elementName.isEmpty()) continue;
+
         const QRect bounds(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
         if (bounds.width() <= 0 || bounds.height() <= 0) continue;
-        if (!query.region.isNull() && !query.region.intersects(bounds)) continue;
+        if (!region.isNull() && !region.intersects(bounds)) continue;
 
-        TextMatch hit;
-        hit.rect = bounds;
-        hit.name = elementName;
-        hit.controlType = controlTypeName(static_cast<int>(typeId));
-        // 文本匹配质量：完全相同 1.0，包含但长度不同 0.9（不伪装成图像置信度）。
-        hit.score = normalized == needle ? 1.0 : 0.9;
-        hits.append(hit);
+        accept(elementName, bounds, static_cast<int>(typeId));
     }
     array->Release();
     releaseAutomation();
+
+    if (visitedOut) *visitedOut = visited;
+    if (truncatedOut) *truncatedOut = truncated;
+    if (elapsedMsOut) *elapsedMsOut = static_cast<int>(timer.elapsed());
+    return true;
+}
+
+
+
+}  // namespace
+
+QStringList nearbyAccessibleNames(const QRect &region, int maxNames) {
+    QStringList names;
+    if (maxNames <= 0) return names;
+
+    struct Entry {
+        QString name;
+        QRect bounds;
+    };
+    QVector<Entry> entries;
+    QSet<QString> seen;
+
+    int visited = 0;
+    bool truncated = false;
+    int elapsedMs = 0;
+    QString code;
+    QString message;
+    // 预算比正常查找大一点（遍历要看完才有"附近"的概念），但仍然有界。
+    const bool walked = forSelectedControls(region, 1500, 250,
+                                            [&](const QString &name, const QRect &bounds, int) {
+                                                const QString key = normalizeText(name);
+                                                if (key.isEmpty() || seen.contains(key)) return false;
+                                                seen.insert(key);
+                                                entries.append(Entry{name, bounds});
+                                                return true;
+                                            },
+                                            &visited, &truncated, &elapsedMs, &code, &message);
+    if (!walked || entries.isEmpty()) return names;
+
+    // 有 region 就按到 region 中心的距离排；没有就用遍历顺序（阅读顺序≈树顺序）。
+    if (!region.isNull()) {
+        const QPoint center = region.center();
+        std::stable_sort(entries.begin(), entries.end(), [&center](const Entry &a, const Entry &b) {
+            const auto distance = [&center](const QRect &rect) {
+                const QPoint delta = rect.center() - center;
+                return delta.x() * delta.x() + delta.y() * delta.y();
+            };
+            return distance(a.bounds) < distance(b.bounds);
+        });
+    }
+    for (const Entry &entry : entries) {
+        if (names.size() >= maxNames) break;
+        names.append(entry.name);
+    }
+    return names;
+}
+
+bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code, QString *message) {
+    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
+        if (code) *code = failureCode;
+        if (message) *message = failureMessage;
+        return false;
+    };
+    if (outcome == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("outcome 为空"));
+    *outcome = TextSearchOutcome{};
+
+    const QString needle = normalizeText(query.text);
+    if (needle.isEmpty())
+        return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("text 不能为空（归一化后没有内容）"));
+    const bool exact = query.match.compare(QLatin1String("exact"), Qt::CaseInsensitive) == 0;
+    const int limit = std::max(1, query.limit);
+    const int wantedControlType = controlTypeId(query.controlType);
+    if (!query.controlType.isEmpty() && wantedControlType == 0)
+        return fail(QStringLiteral("INVALID_ARGUMENT"),
+                    QStringLiteral("未知的 control_type：%1").arg(query.controlType));
+
+    int visited = 0;
+    bool truncated = false;
+    int elapsedMs = 0;
+    QVector<TextMatch> hits;
+    const bool walked = forSelectedControls(query.region, query.maxNodes, query.timeBudgetMs,
+                                           [&](const QString &name, const QRect &bounds, int typeId) {
+                                               const QString normalized = normalizeText(name);
+                                               const bool matched = exact ? normalized == needle : normalized.contains(needle);
+                                               if (!matched) return false;
+                                               if (wantedControlType != 0 && typeId != wantedControlType) return false;
+                                               TextMatch hit;
+                                               hit.rect = bounds;
+                                               hit.name = name;
+                                               hit.controlType = controlTypeName(typeId);
+                                               // 文本匹配质量：完全相同 1.0，包含但长度不同 0.9（不伪装成图像置信度）。
+                                               hit.score = normalized == needle ? 1.0 : 0.9;
+                                               hits.append(hit);
+                                               return true;
+                                           },
+                                           &visited, &truncated, &elapsedMs, code, message);
+    if (!walked) return false;
 
     // 阅读顺序：先上后下、再左到右；截断前必须先把歧义判完。
     std::stable_sort(hits.begin(), hits.end(), [](const TextMatch &a, const TextMatch &b) {
@@ -269,7 +347,7 @@ bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code,
     outcome->matches = hits;
     outcome->truncated = truncated;
     outcome->visitedNodes = visited;
-    outcome->elapsedMs = static_cast<int>(timer.elapsed());
+    outcome->elapsedMs = elapsedMs;
     return true;
 }
 

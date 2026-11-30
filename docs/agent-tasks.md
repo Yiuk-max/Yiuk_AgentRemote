@@ -17,7 +17,7 @@
 | **额外 agent** | 输入与前台断言 | `27` → `38` | 已提交（`a2be3d5`），待 M4 真机复验 |
 | **额外 agent** | 会话生命周期 + 上传幂等 | `24` → `44` → `41` → `26` | **已派发**（[prompts/for-other-agent-2.md](prompts/for-other-agent-2.md)） |
 | 本 agent | 工具面契约测试 | `39`（M1） | **已完成**（`internal/mcpadapter/surface.go` + `contract_test.go` + `cmd/mcp-surface`；旧二进制实测报 24 个工具、缺 `click_target`/`save_template`/`find_on_screen` 三字段） |
-| 本 agent | 视觉一致性 | `42` → `43` | 实现完成（source 语义 + nearby 现场），待提交与真机复验 |
+| 本 agent | 视觉一致性 | `42` → `43` | 已提交（`b8a8633` 之后一笔），单测全绿；真机复验待 M4。注：`yiuk-click-target-test` 的等待用例偶发失败（前台被抢），需在安静桌面重跑 |
 | 本 agent | 真机验收 runbook | `29`、`40`（M2） | 待开始 |
 | 本 agent | dock 点击排查 | `28`（M3） | 待开始 |
 | 本 agent | 对外交付复验 | `24`、`27`、`42`（M4） | 待开始（等对方交付后） |

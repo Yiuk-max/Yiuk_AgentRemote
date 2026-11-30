@@ -453,6 +453,11 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
         wantedSource != QLatin1String("ocr"))
         return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("source 只能是 auto / uia / ocr"));
     QString source = options.useImage ? QStringLiteral("opencv") : QStringLiteral("uia");
+    // OCR 是否真的跑过：决定 source 报 uia 还是 ocr。
+    // 以前只有"OCR 有候选"时才把 source 改成 ocr，于是 wanted=ocr 但没命中时会谎报 uia，
+    // 让调用方以为参数没生效（实测 todo 42）。
+    bool ocrAttempted = false;
+    QStringList ocrSamples;  // 没命中时回给 hint 的现场：OCR 在那片区域实际读到的文字
     bool truncated = false;
     int visitedNodes = 0;
     int locateMs = 0;
@@ -506,6 +511,7 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
         // OCR 兜底：UIA 没有候选（或调用方直接要 ocr）时，在**同一帧**上识别。
         // 同一帧很关键：定位与点击共用这一帧，OCR 的框不需要再换一次坐标基准。
         if (candidates.isEmpty() && wantedSource != QLatin1String("uia")) {
+            ocrAttempted = true;
             OcrOutcome ocr;
             QString ocrCode;
             QString ocrMessage;
@@ -532,9 +538,22 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
                     candidate.source = QStringLiteral("ocr");
                     candidates.append(candidate);
                 }
-                if (!candidates.isEmpty()) source = QStringLiteral("ocr");
+                if (candidates.isEmpty()) {
+                    for (const OcrLine &line : ocr.lines) {
+                        const QString text = line.text.trimmed();
+                        if (!text.isEmpty() && !ocrSamples.contains(text)) ocrSamples.append(text);
+                    }
+                }
             }
         }
+
+        // source 报"实际用/实际尝试的那一个"：只要 OCR 真的跑过且没被 uia 锁死，就报 ocr。
+        // auto 模式下 UIA 有候选时不会进 OCR 分支，仍然报 uia。
+        if (wantedSource == QLatin1String("ocr") ||
+            (wantedSource != QLatin1String("uia") && ocrAttempted))
+            source = QStringLiteral("ocr");
+        else
+            source = QStringLiteral("uia");
     }
 
     // 3. 选择。未命中 / 歧义都在这里收口，保证不发任何 down 事件。
@@ -545,6 +564,21 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
     detail.insert(QStringLiteral("matches"), candidatesToJson(candidates));
     detail.insert(QStringLiteral("candidate_count"), candidates.size());
     detail.insert(QStringLiteral("source"), source);
+    // 与 find_on_screen 对齐：请求的 source 与实际使用的 source 都要能被调用方核对。
+    detail.insert(QStringLiteral("requested_source"),
+                  options.useImage ? QStringLiteral("opencv")
+                                   : (wantedSource.isEmpty() ? QStringLiteral("auto") : wantedSource));
+    if (!options.useImage && candidates.isEmpty()) {
+        // NOT_FOUND 也要给现场：区域里真实存在的可访问名 / OCR 读到的文字。
+        // 典型现场：调用方拿占位符当 text，而真实可访问名不一样（todo 43）。
+        const QStringList nearby = nearbyAccessibleNames(options.text.region, 5);
+        if (!nearby.isEmpty())
+            detail.insert(QStringLiteral("nearby_names"), QJsonArray::fromStringList(nearby));
+        if (!ocrSamples.isEmpty()) {
+            QStringList capped = ocrSamples.mid(0, 5);
+            detail.insert(QStringLiteral("nearby_text"), QJsonArray::fromStringList(capped));
+        }
+    }
     detail.insert(QStringLiteral("pick"), pick);
     detail.insert(QStringLiteral("truncated"), truncated);
     detail.insert(QStringLiteral("visited_nodes"), visitedNodes);
@@ -768,7 +802,9 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
         }
     }
 
-    QString usedSource = hits.isEmpty() ? QStringLiteral("uia") : QStringLiteral("uia");
+    // OCR 是否真的跑过：决定 source 报 uia 还是 ocr（没命中时也不能谎报 uia，todo 42）。
+    bool ocrAttempted = false;
+    QStringList ocrSamples;
     QString ocrLanguage;
     QString ocrNote;
     int ocrMs = 0;
@@ -784,6 +820,7 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
         if (!latestScreenshot(sessionId, &ref))
             return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("无法建立坐标基准"));
 
+        ocrAttempted = true;
         OcrOutcome ocr;
         QString ocrCode;
         QString ocrMessage;
@@ -822,10 +859,20 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
                     continue;
                 hits.append(screenMatch);
             }
-            if (!hits.isEmpty()) usedSource = QStringLiteral("ocr");
+            if (hits.isEmpty()) {
+                for (const OcrLine &line : ocr.lines) {
+                    const QString text = line.text.trimmed();
+                    if (!text.isEmpty() && !ocrSamples.contains(text)) ocrSamples.append(text);
+                }
+            }
             elapsedMs += ocrMs;
         }
     }
+
+    const QString usedSource = (wanted == QLatin1String("ocr") ||
+                                (wanted != QLatin1String("uia") && ocrAttempted))
+                                   ? QStringLiteral("ocr")
+                                   : QStringLiteral("uia");
 
     QJsonArray matches;
     int emitted = 0;
@@ -860,6 +907,15 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
     payload.insert(QStringLiteral("elapsed_ms"), elapsedMs);
     payload.insert(QStringLiteral("source"), usedSource);
     payload.insert(QStringLiteral("requested_source"), wanted.isEmpty() ? QStringLiteral("auto") : wanted);
+    if (hits.isEmpty()) {
+        // NOT_FOUND 的现场：区域里真实存在的可访问名 / OCR 读到的文字（todo 43）。
+        const QStringList nearby = nearbyAccessibleNames(query.region, 5);
+        if (!nearby.isEmpty())
+            payload.insert(QStringLiteral("nearby_names"), QJsonArray::fromStringList(nearby));
+        if (!ocrSamples.isEmpty())
+            payload.insert(QStringLiteral("nearby_text"),
+                           QJsonArray::fromStringList(ocrSamples.mid(0, 5)));
+    }
     if (!ocrLanguage.isEmpty()) payload.insert(QStringLiteral("ocr_language"), ocrLanguage);
     if (!ocrNote.isEmpty()) payload.insert(QStringLiteral("ocr_note"), ocrNote);
     *data = payload;

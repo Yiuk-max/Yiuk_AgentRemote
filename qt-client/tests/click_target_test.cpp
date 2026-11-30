@@ -303,6 +303,9 @@ int main(int argc, char **argv) {
         if (!ocrOk && ocrCode == QLatin1String("OCR_UNAVAILABLE")) {
             std::printf("WARN OCR is unavailable on this machine: %s\n", qPrintable(ocrMessage));
         } else {
+            if (!ocrOk)
+                std::printf("     OCR case failed: code=%s message=%s\n",
+                            qPrintable(ocrCode), qPrintable(ocrMessage));
             check(ocrOk, QStringLiteral("source=ocr locates and clicks a CJK label"));
             if (ocrOk) {
                 check(ocrData.value(QStringLiteral("source")).toString() == QStringLiteral("ocr"),
