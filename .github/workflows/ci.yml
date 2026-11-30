@@ -96,10 +96,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      # 不能用 6.11.x：Qt 6.11 把仓库拆成 qt6_6111_mingw / qt6_6111_msvc2022_64
-      # 按架构分目录，而 aqtinstall 3.3.0（当前最新）还不会拼这个路径，
-      # 报 “Failed to locate XML data for Qt version '6.11.1'”。6.10.x 仍是
-      # 旧版单目录布局（qt6_6100/qt6_6100），aqt 3.3.0 能装，且 ≥ 项目要求的 6.4。
+      # aqt 3.3 不支持 Qt 6.11 的按架构分目录布局；CI 使用兼容的 6.10.3。
       QT_VERSION: 6.10.3
       OPENCV_VERSION: 4.12.0
     steps:
@@ -126,8 +123,7 @@ jobs:
           path: spike/vision/third_party/install-opencv
           key: opencv-${{ env.OPENCV_VERSION }}-mingw1310-staticlist-core-imgproc-v1
 
-      # OpenCV 的安装前缀必须显式给：默认前缀是 C:\Program Files\opencv，
-      # runner 上没有写权限，而且 CMakeLists 只认 spike/vision/third_party/install-opencv。
+      # 安装位置与 CMakeLists 的默认查找目录一致。
       - name: Build OpenCV (cache miss only)
         shell: pwsh
         run: |
@@ -139,28 +135,24 @@ jobs:
             exit 0
           }
           git clone --depth 1 --branch $env:OPENCV_VERSION https://github.com/opencv/opencv.git spike/vision/third_party/opencv-src
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake -S spike/vision/third_party/opencv-src -B spike/vision/third_party/build-opencv -G Ninja `
             -DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=$prefix" `
             "-DBUILD_LIST=core,imgproc" -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF `
             -DBUILD_EXAMPLES=OFF -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_JPEG=OFF -DWITH_PNG=OFF `
             -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_PROTOBUF=OFF -DWITH_ADE=OFF -DCPU_DISPATCH=
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build spike/vision/third_party/build-opencv --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --install spike/vision/third_party/build-opencv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path $config)) { throw "OpenCV install did not land in $config" }
 
-      # 视觉模板匹配是可选的（没有 OpenCV 就退化成 UNSUPPORTED_OPERATION），
-      # 所以这里必须确认它真的被编进来了，否则 CI 会“全绿但少一半功能”。
-      # OpenCV_DIR 在 CMakeLists 里是普通变量、不进 cache，`cmake -LA -N` 看不到；
-      # 可靠信号是 configure 打出的那行 STATUS。
       - name: Configure
-        shell: pwsh
-        run: |
-          $out = cmake -S qt-client -B qt-client/build-ci -G Ninja `
-            -DCMAKE_BUILD_TYPE=Release -DYIUK_BUILD_TESTS=ON `
-            "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" 2>&1
-          $out | Write-Host
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not ($out -match 'yiuk-vision: OpenCV')) { throw "OpenCV was not picked up by the configure step" }
+        run: >-
+          cmake -S qt-client -B qt-client/build-ci -G Ninja
+          -DCMAKE_BUILD_TYPE=Release -DYIUK_BUILD_TESTS=ON -DYIUK_REQUIRE_OPENCV=ON
+          "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
 
       - name: Build (client, panel, MCP helper and the tests)
         run: cmake --build qt-client/build-ci --parallel
@@ -169,6 +161,25 @@ jobs:
         timeout-minutes: 15
         working-directory: qt-client/build-ci
         run: ctest --output-on-failure
+
+      - name: Package ZIP and installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Runner is missing Inno Setup: $iscc" }
+          ./qt-client/package.ps1 -BuildDir qt-client/build-ci -QtBin "$env:QT_ROOT_DIR\bin" -Iscc $iscc
+
+      - name: Upload Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: agentremote-windows-x64
+          path: |
+            Release/delivery/*.zip
+            Release/delivery/*.sha256
+            Release/delivery/setup/*.exe
+            Release/delivery/setup/*.sha256
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload test logs on failure
         if: failure()

@@ -9,10 +9,8 @@
 ; 注意：MyAppVersion 必须与 qt-client/CMakeLists.txt 里 project(... VERSION ...) 一致，
 ; 否则安装包显示的版本和客户端窗口标题（Yiuk Device Assist <version>）会对不上。
 ;
-; 客户端配置不放在安装目录：普通安装以当前用户运行时数据落在
-; %LOCALAPPDATA%\Yiuk\DeviceAssist，卸载**不会**删除它——里面的 identity.json
-; 保存了设备码与 DPAPI 保护的临时密码，保留后重装能沿用同一台设备身份。
-; 需要彻底清除时由用户手动删除该目录。
+; 数据优先写入 {app}\data；安装目录不可写时回退用户目录。
+; 卸载保留运行期数据（含设备身份），不使用 UninstallDelete 清除它。
 
 #define MyAppName "Yiuk Device Assist"
 #define MyAppVersion "0.1.9"
@@ -21,7 +19,12 @@
 
 ; 源目录与输出目录都相对本脚本计算，换机器 / CI 不用改绝对路径
 #define RepoRoot AddBackslash(SourcePath) + "..\.."
-#define SourceDir AddBackslash(RepoRoot) + "Release\YiukDeviceAssist-" + MyAppVersion + "-win64"
+#ifndef SourceDir
+  #define SourceDir AddBackslash(RepoRoot) + "Release\YiukDeviceAssist-" + MyAppVersion + "-win64"
+#endif
+#if GetFileVersion(AddBackslash(SourceDir) + MyAppExeName) != MyAppVersion + ".0"
+  #error Installer version must match the packaged client
+#endif
 #define OutputDir AddBackslash(RepoRoot) + "Release\setup"
 
 [Setup]
@@ -51,7 +54,7 @@ CloseApplications=yes
 OutputDir={#OutputDir}
 OutputBaseFilename=YiukDeviceAssist-{#MyAppVersion}-setup
 SolidCompression=yes
-WizardStyle=modern dynamic
+WizardStyle=modern
 ; 未做代码签名（下载后 SmartScreen 可能提示）。以后要签名就在这里加 SignTool 与
 ; SignedUninstaller，并对 Release 目录里的 exe 一并签名。
 

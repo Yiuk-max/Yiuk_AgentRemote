@@ -1,0 +1,40 @@
+Yiuk Device Assist — Windows x64 绿色版
+======================================
+
+使用
+----
+1. 将整个 ZIP 解压到一个可写目录，不要直接在压缩包内运行。
+2. 双击 yiuk-device-assist.exe；无需预装 Qt、Go 或 MinGW。
+3. 在客户端设置中配置你的平台地址与证书，然后将设备码和临时密码
+   仅交给可信的协助者。设备码不是凭据，临时密码才是凭据。
+4. 操作者使用标准 MCP stdio：
+   {"mcpServers":{"yiuk":{"command":"C:/你的解压目录/yiuk-mcp.exe","args":[]}}}
+   也可以直接复制客户端「设置 → Agent 集成」生成的配置。
+
+数据与安全
+----------
+配置、身份、截图、模板等运行数据优先保存在程序旁的 data 目录。
+目录不可写时回退到 %LOCALAPPDATA%\Yiuk\DeviceAssist。
+首次运行可能复制旧用户目录里的身份和配置；本包不预置任何凭据。
+删除程序前请备份 data；不要把自己使用过的 data 目录转发给别人。
+客户端以当前用户权限运行，不会自动提升权限。
+关闭窗口可能仍在托盘常驻，请从托盘退出结束程序。
+
+文件
+----
+yiuk-device-assist.exe   设备端客户端
+yiuk-activity-panel.exe  只读活动面板
+yiuk-mcp.exe             操作者 MCP 适配器
+licenses/                第三方许可与源代码地址
+build-info.txt           构建与文件校验信息
+
+限制
+----
+支持 Windows 10/11 x64；本包未做代码签名。
+需要 Windows 桌面会话。OCR 依赖系统安装的语言包。
+多屏/混合 DPI 与 Qt/WPF UIA 坐标仍有已知限制。
+平台联机协议有既有验收记录，但本次打包未重新进行平台端到端验收。
+Qt 运行库版本和源代码状态见 build-info.txt。
+本机冒烟与 CI 验证记录见项目 docs/handoff.md；请勿将单项通过视为完整端到端验收。
+
+项目：https://github.com/Yiuk-max/Yiuk_AgentRemote

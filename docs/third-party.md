@@ -4,7 +4,9 @@
 
 ## 1. 发布包里带的
 
-Windows 绿色包（`Release\YiukDeviceAssist-<version>-win64`）里只有三个 exe + Qt 运行库：
+Windows 绿色包包含三个 exe、Qt 运行库、使用说明、构建信息与 `licenses\`。
+许可文本来源保存在 `qt-client/resources/third-party/`，由 `qt-client/package.ps1` 复制到包中；
+更新 Qt、MinGW、OpenCV 或 Go 依赖时，应同步核对许可和源代码地址（不替代正式合规审查）。
 
 | 组件 | 版本 | 许可证 | 怎么进来的 |
 | --- | --- | --- | --- |

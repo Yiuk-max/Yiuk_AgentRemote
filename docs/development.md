@@ -193,20 +193,20 @@ go run ./cmd/device-sim -addr host:29564 -password '<player-password>' \
 
 ## 5. 打包发布
 
-只有一个 Windows x64 绿色目录（无安装器），目录里放三个 exe 与 Qt 运行库，再压 zip：
+Windows x64 绿色包用 `qt-client/package.ps1` 生成，版本读取 CMakeLists.txt。
+脚本只复制本次构建的三个 exe、部署运行库，附使用说明、许可、构建信息与 ZIP SHA-256，
+不复制运行期 `data\`，已有输出时拒绝覆盖。
 
-```sh
-VERSION=0.1.9
-BUILD=qt-client/build-qt
-OUT=release/YiukDeviceAssist-$VERSION-win64
-
-cmake --build $BUILD                       # 三个 exe 都在 $BUILD 里
-mkdir -p $OUT                              # PowerShell: New-Item -ItemType Directory -Force $OUT
-cp $BUILD/yiuk-device-assist.exe $OUT
-cp $BUILD/yiuk-activity-panel.exe $OUT
-cp $BUILD/yiuk-mcp.exe $OUT
-windeployqt --release --no-translations $OUT/yiuk-device-assist.exe
+```powershell
+cmake --build qt-client/build-ci --parallel 4
+pwsh -File qt-client/package.ps1 -BuildDir qt-client/build-ci -QtBin D:/QT/6.11.1/mingw_64/bin
+# 默认产物：Release/delivery/YiukDeviceAssist-<version>-win64.zip（另有 .sha256）
+# 已有产物时选新目录：-OutputRoot Release/delivery-next
 ```
+
+同一脚本加 `-Iscc 'D:/Inno Setup 7/ISCC.exe'` 可同时生成 setup 和 SHA-256，
+安装器输出到所选 `OutputRoot/setup/`，不会执行安装。使用本机已有编译器，不自动下载安装。
+Windows CI 测试通过后复用此脚本，上传 ZIP、setup 与校验文件。
 
 - 只对主客户端跑 `windeployqt`：`yiuk-activity-panel.exe` 只依赖系统 DLL，`yiuk-mcp.exe` 是纯 Go 静态产物。
 - `windeployqt` 会一并带上 `opengl32sw.dll`、`D3Dcompiler_47.dll` 与 MinGW 运行库。
@@ -214,13 +214,10 @@ windeployqt --release --no-translations $OUT/yiuk-device-assist.exe
 - 打包后检查：目录里同时有 `Qt6Core/Gui/Widgets/Network.dll`、`platforms/qwindows.dll` 与三个 exe；在**不把 Qt 加进 `PATH`** 的情况下双击 `yiuk-device-assist.exe` 能启动，窗口标题版本号正确。
 - 再验一次面板：启动客户端后从托盘菜单打开活动面板（或直接向 `yiuk-activity-panel.exe` 的 stdin 馈协议行，见[本机开发环境](local-dev.md)）。
 
-压缩与校验（PowerShell）：
-
-```powershell
-Compress-Archive -Path $OUT -DestinationPath "release/YiukDeviceAssist-$VERSION-win64.zip" -Force
-(Get-FileHash "release/YiukDeviceAssist-$VERSION-win64.zip" -Algorithm SHA256).Hash.ToLower() +
-  "  YiukDeviceAssist-$VERSION-win64.zip" | Set-Content "release/YiukDeviceAssist-$VERSION-win64.zip.sha256"
-```
+交付前从 ZIP 解压到临时目录，在不含 Qt/MinGW 的 PATH 下做启动冒烟；
+临时设置 `LOCALAPPDATA` / `APPDATA`，避免迁移真实用户身份。结束测试进程后删除临时目录。
+校验 ZIP 内无 `data\`、身份、配置、截图和日志；包内 `build-info.txt` 带 exe 哈希与源代码状态。
+构建有工作区修改时会明确标注，不能把 HEAD 当作精确的干净源码版本。
 
 可选安装包（绿色 zip 之外），脚本在 `qt-client/installer/YiukDeviceAssist.iss`：
 
@@ -228,10 +225,10 @@ Compress-Archive -Path $OUT -DestinationPath "release/YiukDeviceAssist-$VERSION-
 # 源目录会自动拼成 Release\YiukDeviceAssist-<MyAppVersion>-win64，
 # 产物落在 Release\setup\YiukDeviceAssist-<version>-setup.exe
 ISCC.exe qt-client\installer\YiukDeviceAssist.iss
-ISCC.exe /O"E:\缓存\setup" qt-client\installer\YiukDeviceAssist.iss   # 换个输出位置
+ISCC.exe /DSourceDir="E:\干净发布目录" /O"E:\缓存\setup" qt-client\installer\YiukDeviceAssist.iss
 ```
 
-- 改版本时同时改 `qt-client/CMakeLists.txt` 的 `project(... VERSION ...)` 和脚本里的 `MyAppVersion`。
+- 改版本时同时改 `qt-client/CMakeLists.txt` 的 `project(... VERSION ...)` 和脚本里的 `MyAppVersion`；安装器预处理会检查主客户端文件版本，不一致拒绝编译。
 - 安装包只在绿色目录已经生成后才能编译；卸载**不删** `%LOCALAPPDATA%\Yiuk\DeviceAssist`，重装沿用同一台设备身份。
 - 未做代码签名，下载后 SmartScreen 可能提示。
 

@@ -34,6 +34,7 @@ device.json
 # Ad-hoc debugging scratch files (never commit these)
 tmp-*
 *.ps1
+!qt-client/package.ps1
 !deploy/*.sh
 # 例外：spike 脚本是仓库资产，不是临时调试文件。列表要逐个点名，.gitignore
 # 的例外不能重新包含被目录级规则排除的内容。
