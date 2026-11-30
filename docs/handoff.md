@@ -8,7 +8,7 @@
 
 ## 1. 一句话状态
 
-**P0–P4 完成，P5 只剩多显示器/混合 DPI，P6 只剩 CI 首跑与安装器。** 26 个 MCP 工具、8 个原生操作、两套客户端内核都有真机证据。
+**P0–P4 完成，P5 只剩多显示器/混合 DPI，P6 的安装器已重打并做过安装/卸载回归，只剩把 CI 推上去跑绿。** 26 个 MCP 工具、8 个原生操作、两套客户端内核都有真机证据。
 
 - 客户端：`yiuk-vision`（GDI 抓屏 / 快照 / 节流 / 设备门 / UIA / Windows OCR / OpenCV）+ `yiuk-input`（SendInput / 确定性轨迹 / 按键守卫 / 灰度变化检测）
 - 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）
@@ -174,6 +174,8 @@ Start-Process cmd.exe -Verb RunAs -ArgumentList '/c','set "PATH=D:\QT\6.11.1\min
 | 模板（真实抓屏） | 160×80 裁剪 → `template_id` 12 位 hex、读回同尺寸；旧 id → `STALE_SCREENSHOT`；越界/超大 → `INVALID_ARGUMENT`/`TEMPLATE_TOO_LARGE`；`../../windows/win.ini` → `INVALID_ARGUMENT`；损坏文件 → `TEMPLATE_CORRUPTED`；索引写满 → `TEMPLATE_QUOTA_EXCEEDED` |
 | ROI 缓存 | 同模板连查两次：第二次 `roi_cached=true`、搜索面积 < 整屏 ½、落点与全屏命中一致 `(877,549)` |
 | 互操作 | `INTEROP EXIT=0`，平台审计 6 条 `native_submitted` |
+| Windows CI 首跑 | `build-and-test` 挂在 `userconfig`（Linux 上旧位置走 `XDG_CONFIG_HOME`，用例只认 `APPDATA`）；`windows-qt` 挂在 Install Qt（runner 的 Python 3.15 跑 aqtinstall 退出码 1）。两处已修，另修 OpenCV 未指定安装前缀与 ROI 用例在动态桌面上的假失败。**等下一次 push 确认** |
+| 安装器 0.1.9 | `Release\setup\YiukDeviceAssist-0.1.9-setup.exe`（28.5 MB）；`/CURRENTUSER` 静默装到临时目录：26 个文件、不带 `data\`、标题 0.1.9、首次启动就地生成 `data\`；卸载后除运行期 `data\`（设备身份）外全清 |
 | 发布包 0.1.9 | 目录 82 MB / 24 个文件；zip 34.1 MB，sha256 `fdecd723…073a`；在**不含 Qt/MinGW 的 PATH** 下启动成功（标题 0.1.9），`data\` 就地创建 |
 | 绿色化 | `data\` 内出现配置/身份/`screenshots\`/`templates\`/`tmp\`；C 盘旧目录不再写入 |
 
@@ -202,15 +204,15 @@ Start-Process cmd.exe -Verb RunAs -ArgumentList '/c','set "PATH=D:\QT\6.11.1\min
 | 多显示器 / 混合 DPI（100/150%、负原点、热插拔）+ `monitor_id` | 未做；本机单屏 2560×1600@125%，**无法在本机验证** |
 | OCR 的 ROI 裁剪 | 未做；现在每次整帧识别（整屏耗时**未测**；900×340 实测 29 ms）。ROI 缓存模块是通用的，扩展时要处理裁剪偏移 |
 | 非原生 Win32 目标（Qt/WPF）的 UIA 坐标 | 已验证 Qt 上报逻辑像素（§7.12），未做修正 |
-| Windows CI | 已加 `windows-qt` job（Qt 6.11.1 + MinGW 13.1 + OpenCV 4.12 缓存 + ctest），**还没在 GitHub 上跑绿过** |
-| 安装器（ISCC）重打 / 安装卸载回归 | 未做（绿色 zip 已重打） |
+| Windows CI | `windows-qt` 与 `build-and-test` 的失败已定位并修（Python 3.12、OpenCV 安装前缀、两个用例），**还没在 GitHub 上跑绿过** |
+| 安装器（ISCC）重打 / 安装卸载回归 | 已做（见 §6）；安装包仍未签名 |
 | Edge → 抖音收藏夹回归 | 未做；需设备所有者授权，遇人机验证用 `ask_user` 请本人完成 |
 | UIA 命中率三场景实测 | 未做（只测了遍历耗时；空文档 0 节点约 320 ms） |
 | 平台已知薄弱点 #3/#4/#5/#7/#8/#11 | 未修，见 [`key-architecture.md`](key-architecture.md) §4 |
 
 ## 9. 下一步（按顺序）
 
-1. **P6 收尾**：`windows-qt` CI 第一次跑绿（失败先看 Qt/工具链缓存的那两步）；`ISCC` 安装器重打 + 安装/卸载回归。
+1. **P6 收尾**：把当前改动推上去，确认 `build-and-test` 与 `windows-qt` 首跑绿（失败先看 Qt/OpenCV 的缓存两步）。
 2. **多显示器 / 混合 DPI**：`monitor_id` 限定搜索范围 + 与 `region` 的互斥规则；在有多屏的机器上按 100/125/150% 与负原点各测一遍。
 3. **OCR ROI 裁剪**：把 ROI 缓存扩展到 OCR（裁剪 + 偏移回写），目标是把 400 ms 降到 60 ms 级。
 4. 平台薄弱点 #3/#4/#5/#7/#8/#11。

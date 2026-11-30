@@ -9,9 +9,10 @@
 ; 注意：MyAppVersion 必须与 qt-client/CMakeLists.txt 里 project(... VERSION ...) 一致，
 ; 否则安装包显示的版本和客户端窗口标题（Yiuk Device Assist <version>）会对不上。
 ;
-; 客户端配置不放在安装目录：卸载**不会**删除 %LOCALAPPDATA%\Yiuk\DeviceAssist，
-; 因为里面的 identity.json 保存了设备码与 DPAPI 保护的临时密码，保留后重装能沿用
-; 同一台设备身份。需要彻底清除时由用户手动删除该目录。
+; 客户端配置不放在安装目录：普通安装以当前用户运行时数据落在
+; %LOCALAPPDATA%\Yiuk\DeviceAssist，卸载**不会**删除它——里面的 identity.json
+; 保存了设备码与 DPAPI 保护的临时密码，保留后重装能沿用同一台设备身份。
+; 需要彻底清除时由用户手动删除该目录。
 
 #define MyAppName "Yiuk Device Assist"
 #define MyAppVersion "0.1.9"
@@ -66,7 +67,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 ; 一条通配即可覆盖三个 exe、Qt 运行库与 plugins 子目录（platforms/tls/styles/...）
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; data\ 是客户端的运行时目录（身份、截图、模板），决不从发布目录里带进安装包：
+; 打 zip 前在 Release 目录里跑过客户端就会留下它。
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "data\*,data"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; 不要对共享系统 DLL 使用 ignoreversion
 
 [Icons]

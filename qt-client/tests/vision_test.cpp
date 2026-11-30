@@ -1165,16 +1165,25 @@ void testRoiCache() {
         const QJsonArray firstMatches = first.value(QStringLiteral("matches")).toArray();
         check(matches.size() == 1, QStringLiteral("the ROI hit is a real match on the current frame"));
         if (!matches.isEmpty() && !firstMatches.isEmpty()) {
-            // 缓存必须保持"同一次匹配的落点"：与第一次全屏命中的中心一致（±2px 像素取整）。
+            // 与屏幕内容无关的硬不变式：ROI 命中必须落在"缓存位置 + 边距"那块搜索区里。
+            // 不比较两次落点是否同一点——每次 matchImage 都会重新抓屏，桌面本来就在动
+            // （光标、时钟、活动面板），全屏 argmax 与 ROI argmax 可以差几像素；
+            // 但如果缓存偏移算错，落点会跑到 ROI 之外（甚至是 ROI 内坐标），这里能抓住。
+            const QJsonArray firstBbox = firstMatches.at(0).toObject().value(QStringLiteral("bbox")).toArray();
             const QJsonArray center = matches.at(0).toObject().value(QStringLiteral("center")).toArray();
-            const QJsonArray firstCenter = firstMatches.at(0).toObject().value(QStringLiteral("center")).toArray();
-            const bool sameSpot =
-                center.size() == 2 && firstCenter.size() == 2 &&
-                std::abs(center.at(0).toInt() - firstCenter.at(0).toInt()) <= 2 &&
-                std::abs(center.at(1).toInt() - firstCenter.at(1).toInt()) <= 2;
-            std::printf("     roi hit %d,%d vs full hit %d,%d\n", center.at(0).toInt(),
-                        center.at(1).toInt(), firstCenter.at(0).toInt(), firstCenter.at(1).toInt());
-            check(sameSpot, QStringLiteral("the ROI hit lands on the same target as the full search"));
+            if (firstBbox.size() == 4 && center.size() == 2) {
+                const QRect cached(firstBbox.at(0).toInt(), firstBbox.at(1).toInt(),
+                                   firstBbox.at(2).toInt() - firstBbox.at(0).toInt(),
+                                   firstBbox.at(3).toInt() - firstBbox.at(1).toInt());
+                const QRect roi = RoiCache::expand(cached, RoiCache::kMarginPx,
+                                                   QRect(0, 0, shot.image.width(), shot.image.height()));
+                const QPoint hit(center.at(0).toInt(), center.at(1).toInt());
+                std::printf("     full hit %d,%d -> roi %d,%d %dx%d, roi hit %d,%d\n", cached.x(), cached.y(),
+                            roi.x(), roi.y(), roi.width(), roi.height(), hit.x(), hit.y());
+                check(roi.contains(hit), QStringLiteral("the ROI hit stays inside the cached search area"));
+            } else {
+                check(false, QStringLiteral("the ROI result carries geometry"));
+            }
         }
     } else {
         check(false, QStringLiteral("a repeated lookup still succeeds"));

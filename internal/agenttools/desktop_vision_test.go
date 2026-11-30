@@ -233,8 +233,10 @@ func TestFindOnScreenTimesOutWithExistingCandidates(t *testing.T) {
 
 // 没有 wait_until_found 时 timeout_seconds 不生效：一次查完就返回，不睡。
 func TestFindOnScreenWithoutWaitDoesNotSleep(t *testing.T) {
+	// 间隔故意设得很大：只要不睡就一定在 1 s 内返回，而慢 runner 上的
+	// GC/调度抖动不会把这个上界撞破（原来 200ms 间隔 + 150ms 上界会偶发失败）。
 	old := findPollInterval
-	findPollInterval = 200 * time.Millisecond
+	findPollInterval = 3 * time.Second
 	defer func() { findPollInterval = old }()
 
 	backend := nativeBackendWithImage(t)
@@ -254,7 +256,7 @@ func TestFindOnScreenWithoutWaitDoesNotSleep(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("without wait_until_found the device must be queried once, got %d", calls)
 	}
-	if elapsed := time.Since(started); elapsed > 150*time.Millisecond {
+	if elapsed := time.Since(started); elapsed > time.Second {
 		t.Fatalf("without wait_until_found there must be no sleep, took %v", elapsed)
 	}
 	data, _ := response.Data.(map[string]any)

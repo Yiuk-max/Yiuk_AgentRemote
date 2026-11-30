@@ -108,6 +108,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # install-qt-action 用 runner 上的 Python 跑 aqtinstall。2026-11 的首跑就死在
+      # 工具缓存里的 Python 3.15（进程退出码 1），所以固定一个 aqt 支持得的版本。
+      - name: Set up Python (aqtinstall)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install Qt (MinGW) and the matching toolchain
         uses: jurplel/install-qt-action@v4
         with:
@@ -122,24 +129,40 @@ jobs:
           path: spike/vision/third_party/install-opencv
           key: opencv-${{ env.OPENCV_VERSION }}-mingw1310-staticlist-core-imgproc-v1
 
+      # OpenCV 的安装前缀必须显式给：默认前缀是 C:\Program Files\opencv，
+      # runner 上没有写权限，而且 CMakeLists 只认 spike/vision/third_party/install-opencv。
       - name: Build OpenCV (cache miss only)
         shell: pwsh
         run: |
-          if (Test-Path "spike/vision/third_party/install-opencv/x64/mingw/staticlib/OpenCVConfig.cmake") {
-            Write-Host "OpenCV static build restored from cache"
+          $ErrorActionPreference = 'Stop'
+          $prefix = "spike/vision/third_party/install-opencv"
+          $config = "$prefix/x64/mingw/staticlib/OpenCVConfig.cmake"
+          if (Test-Path $config) {
+            Write-Host "OpenCV static build restored from cache ($config)"
             exit 0
           }
           git clone --depth 1 --branch $env:OPENCV_VERSION https://github.com/opencv/opencv.git spike/vision/third_party/opencv-src
           cmake -S spike/vision/third_party/opencv-src -B spike/vision/third_party/build-opencv -G Ninja `
-            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=$prefix" `
             -DBUILD_LIST=core,imgproc -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF `
             -DBUILD_EXAMPLES=OFF -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_JPEG=OFF -DWITH_PNG=OFF `
             -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_PROTOBUF=OFF -DWITH_ADE=OFF -DCPU_DISPATCH=
           cmake --build spike/vision/third_party/build-opencv --parallel
           cmake --install spike/vision/third_party/build-opencv
+          if (-not (Test-Path $config)) { throw "OpenCV install did not land in $config" }
 
+      # 视觉模板匹配是可选的（没有 OpenCV 就退化成 UNSUPPORTED_OPERATION），
+      # 所以这里必须确认它真的被编进来了，否则 CI 会“全绿但少一半功能”。
       - name: Configure
-        run: cmake -S qt-client -B qt-client/build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DYIUK_BUILD_TESTS=ON
+        shell: pwsh
+        run: |
+          cmake -S qt-client -B qt-client/build-ci -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release -DYIUK_BUILD_TESTS=ON `
+            "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $opencv = cmake -LA -N qt-client/build-ci | Select-String '^OpenCV_DIR'
+          if (-not $opencv) { throw "OpenCV was not picked up by the configure step" }
+          Write-Host $opencv.Line
 
       - name: Build (client, panel, MCP helper and the tests)
         run: cmake --build qt-client/build-ci --parallel
