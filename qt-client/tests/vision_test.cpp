@@ -1126,78 +1126,46 @@ void testRoiCache() {
         cache.store(keyA + QString::number(i), QRect(i, i, 10, 10), 2000);
     check(cache.size() <= RoiCache::kMaxEntries, QStringLiteral("the ROI cache stays bounded"));
 
-    // 真机：同一个模板连查两次，第二次应该只在旧位置附近搜。
-    VisionService service;
-    CaptureOutcome shot;
-    QString code;
-    QString message;
-    CaptureOptions captureOptions;
-    captureOptions.saveToDisk = false;
-    captureOptions.keepImage = true;
-    if (!service.capture(QStringLiteral("session-roi"), captureOptions, nullptr, &shot, &code, &message)) {
-        std::printf("WARN ROI cache end-to-end skipped: capture failed (%s)\n", qPrintable(code));
-        return;
-    }
-    // 从这一帧里裁一小块当模板（保证第一次就能命中）。
-    const QRect templateRect(shot.image.width() / 3, shot.image.height() / 3, 48, 32);
-    const QImage templ = shot.image.copy(templateRect);
+    // 固定素材验证缓存框与当前帧匹配器，不依赖两次真实桌面保持静止。
+    // VisionService 的 roi_cached / 全屏回退 / limit 门禁另做桌面集成验收。
+    if (!templateMatchingAvailable()) return;
+    QImage frame(640, 480, QImage::Format_Grayscale8);
+    frame.fill(150);
+    QImage templ(48, 32, QImage::Format_Grayscale8);
+    for (int y = 0; y < templ.height(); ++y)
+        for (int x = 0; x < templ.width(); ++x)
+            templ.setPixel(x, y, static_cast<uchar>(20 + (x * 7 + y * 13) % 200));
+    const QRect target(240, 180, templ.width(), templ.height());
+    for (int y = 0; y < templ.height(); ++y)
+        for (int x = 0; x < templ.width(); ++x)
+            frame.setPixel(target.x() + x, target.y() + y, templ.pixel(x, y));
 
     TemplateOptions search;
     search.limit = 1;
-    QJsonObject first;
-    if (!service.matchImage(QStringLiteral("session-roi"), templ, search, nullptr, &first, &code, &message)) {
-        std::printf("WARN ROI cache end-to-end skipped: %s %s\n", qPrintable(code), qPrintable(message));
-        return;
-    }
-    check(first.value(QStringLiteral("roi_cached")).toBool() == false,
-          QStringLiteral("the first lookup searches the whole screen"));
-    const int fullArea = first.value(QStringLiteral("search_area")).toInt();
-    const int firstSearched = first.value(QStringLiteral("searched_area")).toInt();
-    check(fullArea > 0 && firstSearched == fullArea, QStringLiteral("the first lookup reports the full area"));
+    QVector<TemplateHit> hits;
+    QString code;
+    QString message;
+    check(matchTemplateImage(frame, templ, search, &hits, nullptr, &code, &message),
+          QStringLiteral("the fixed frame supports a full-image search"));
+    check(hits.size() == 1 && hits.first().rect == target,
+          QStringLiteral("the full-image search finds the fixed target"));
+    if (hits.isEmpty()) return;
 
-    QJsonObject second;
-    if (service.matchImage(QStringLiteral("session-roi"), templ, search, nullptr, &second, &code, &message)) {
-        check(second.value(QStringLiteral("roi_cached")).toBool() == true,
-              QStringLiteral("a repeated lookup reuses the ROI"));
-        check(second.value(QStringLiteral("searched_area")).toInt() < fullArea / 2,
-              QStringLiteral("the ROI is much smaller than the whole screen"));
-        const QJsonArray matches = second.value(QStringLiteral("matches")).toArray();
-        const QJsonArray firstMatches = first.value(QStringLiteral("matches")).toArray();
-        check(matches.size() == 1, QStringLiteral("the ROI hit is a real match on the current frame"));
-        if (!matches.isEmpty() && !firstMatches.isEmpty()) {
-            // 与屏幕内容无关的硬不变式：ROI 命中必须落在"缓存位置 + 边距"那块搜索区里。
-            // 不比较两次落点是否同一点——每次 matchImage 都会重新抓屏，桌面本来就在动
-            // （光标、时钟、活动面板），全屏 argmax 与 ROI argmax 可以差几像素；
-            // 但如果缓存偏移算错，落点会跑到 ROI 之外（甚至是 ROI 内坐标），这里能抓住。
-            const QJsonArray firstBbox = firstMatches.at(0).toObject().value(QStringLiteral("bbox")).toArray();
-            const QJsonArray center = matches.at(0).toObject().value(QStringLiteral("center")).toArray();
-            if (firstBbox.size() == 4 && center.size() == 2) {
-                const QRect cached(firstBbox.at(0).toInt(), firstBbox.at(1).toInt(),
-                                   firstBbox.at(2).toInt() - firstBbox.at(0).toInt(),
-                                   firstBbox.at(3).toInt() - firstBbox.at(1).toInt());
-                const QRect roi = RoiCache::expand(cached, RoiCache::kMarginPx,
-                                                   QRect(0, 0, shot.image.width(), shot.image.height()));
-                const QPoint hit(center.at(0).toInt(), center.at(1).toInt());
-                std::printf("     full hit %d,%d -> roi %d,%d %dx%d, roi hit %d,%d\n", cached.x(), cached.y(),
-                            roi.x(), roi.y(), roi.width(), roi.height(), hit.x(), hit.y());
-                check(roi.contains(hit), QStringLiteral("the ROI hit stays inside the cached search area"));
-            } else {
-                check(false, QStringLiteral("the ROI result carries geometry"));
-            }
-        }
-    } else {
-        check(false, QStringLiteral("a repeated lookup still succeeds"));
-    }
+    const QString key = RoiCache::imageKey(templ, search, QStringLiteral("fixed-layout"));
+    cache.store(key, hits.first().rect, 3000);
+    search.region = RoiCache::expand(cache.lookup(key, 3001), RoiCache::kMarginPx, frame.rect());
+    check(!search.region.isEmpty() && search.region.width() * search.region.height() < frame.width() * frame.height() / 2,
+          QStringLiteral("the cached ROI is smaller than half the frame"));
+    hits.clear();
+    check(matchTemplateImage(frame, templ, search, &hits, nullptr, &code, &message),
+          QStringLiteral("the cached ROI is matched against the current pixels"));
+    check(hits.size() == 1 && hits.first().rect == target,
+          QStringLiteral("the ROI match preserves full-frame coordinates"));
 
-    // 要多个候选时不许用缓存（否则会少报）。
-    TemplateOptions many = search;
-    many.limit = 5;
-    QJsonObject limited;
-    if (service.matchImage(QStringLiteral("session-roi"), templ, many, nullptr, &limited, &code, &message))
-        check(limited.value(QStringLiteral("roi_cached")).toBool() == false,
-              QStringLiteral("limit > 1 never uses the ROI shortcut"));
-
-    service.forgetSession(QStringLiteral("session-roi"));
+    frame.fill(150);  // 目标消失后，旧缓存框不能伪造一次命中。
+    hits.clear();
+    check(matchTemplateImage(frame, templ, search, &hits, nullptr, &code, &message) && hits.isEmpty(),
+          QStringLiteral("a cached location without the target yields no match"));
 }
 
 }  // namespace

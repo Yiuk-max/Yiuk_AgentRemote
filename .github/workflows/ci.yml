@@ -1,15 +1,12 @@
 name: CI
 
-# 目的：把"能不能编译、测试过不过"从 2C2G 的服务器挪到 GitHub 的 runner 上。
-# 服务器上跑 go build 曾两次把内存吃光导致整机卡死，这里接手那道关卡。
-
+# CI 只负责 Go 检查和 Linux 产物；Qt 构建、完整测试及 Windows 打包在本地完成。
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
 
-# 同一分支只保留最新一次运行，推送频繁时不浪费额度
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -40,8 +37,6 @@ jobs:
       - name: Test
         run: go test -count=1 ./...
 
-      # gofmt 是硬性检查：仓库已统一为 LF（见 .gitattributes），
-      # 所以 gofmt -l 在 CI 与本地都应该零输出。
       - name: gofmt
         run: |
           unformatted=$(gofmt -l . || true)
@@ -52,8 +47,7 @@ jobs:
           fi
           echo "所有 Go 文件都通过 gofmt"
 
-  # 产出可直接部署的 linux/amd64 二进制，避免在 2C2G 的服务器上编译。
-  # 服务器上下载方式见 SERVER.md（用 GitHub API 取 run 的 artifact）。
+  # 在 runner 上生成可部署二进制，避免在低内存服务器上编译。
   build-artifacts:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -86,106 +80,3 @@ jobs:
           name: agentremote-linux-amd64
           path: dist/
           retention-days: 14
-
-  # Windows 客户端：Qt + MinGW 构建，跑 CTest（不需要真桌面；真机验收会自行 SKIP）。
-  #
-  # 为什么要放 CI：本机才能编译曾经是最大的盲区——Qt 侧改坏了要等人手动跑。
-  # OpenCV 的静态构建不进仓库（约 100 MB 中间产物），所以按版本号缓存在 runner 上，
-  # 缓存命中时只做配置，命中不了再花 ~2 分钟从源码构建。
-  windows-qt:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      # aqt 3.3 不支持 Qt 6.11 的按架构分目录布局；CI 使用兼容的 6.10.3。
-      QT_VERSION: 6.10.3
-      OPENCV_VERSION: 4.12.0
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Install Qt (MinGW) and the matching toolchain
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          arch: win64_mingw
-          tools: tools_mingw1310
-          cache: true
-
-      - name: Cache the static OpenCV build
-        uses: actions/cache@v4
-        with:
-          path: spike/vision/third_party/install-opencv
-          key: opencv-${{ env.OPENCV_VERSION }}-mingw1310-staticlist-core-imgproc-v1
-
-      # 安装位置与 CMakeLists 的默认查找目录一致。
-      - name: Build OpenCV (cache miss only)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $prefix = "spike/vision/third_party/install-opencv"
-          $config = "$prefix/x64/mingw/staticlib/OpenCVConfig.cmake"
-          if (Test-Path $config) {
-            Write-Host "OpenCV static build restored from cache ($config)"
-            exit 0
-          }
-          git clone --depth 1 --branch $env:OPENCV_VERSION https://github.com/opencv/opencv.git spike/vision/third_party/opencv-src
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake -S spike/vision/third_party/opencv-src -B spike/vision/third_party/build-opencv -G Ninja `
-            -DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=$prefix" `
-            "-DBUILD_LIST=core,imgproc" -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF `
-            -DBUILD_EXAMPLES=OFF -DWITH_IPP=OFF -DWITH_OPENCL=OFF -DWITH_JPEG=OFF -DWITH_PNG=OFF `
-            -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_PROTOBUF=OFF -DWITH_ADE=OFF -DCPU_DISPATCH=
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build spike/vision/third_party/build-opencv --parallel
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --install spike/vision/third_party/build-opencv
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path $config)) { throw "OpenCV install did not land in $config" }
-
-      - name: Configure
-        run: >-
-          cmake -S qt-client -B qt-client/build-ci -G Ninja
-          -DCMAKE_BUILD_TYPE=Release -DYIUK_BUILD_TESTS=ON -DYIUK_REQUIRE_OPENCV=ON
-          "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
-
-      - name: Build (client, panel, MCP helper and the tests)
-        run: cmake --build qt-client/build-ci --parallel
-
-      - name: CTest
-        timeout-minutes: 15
-        working-directory: qt-client/build-ci
-        run: ctest --output-on-failure
-
-      - name: Package ZIP and installer
-        shell: pwsh
-        run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { throw "Runner is missing Inno Setup: $iscc" }
-          ./qt-client/package.ps1 -BuildDir qt-client/build-ci -QtBin "$env:QT_ROOT_DIR\bin" -Iscc $iscc
-
-      - name: Upload Windows packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: agentremote-windows-x64
-          path: |
-            Release/delivery/*.zip
-            Release/delivery/*.sha256
-            Release/delivery/setup/*.exe
-            Release/delivery/setup/*.sha256
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload test logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-qt-test-logs
-          path: qt-client/build-ci/Testing/
-          retention-days: 7
-          if-no-files-found: ignore

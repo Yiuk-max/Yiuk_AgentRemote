@@ -8,7 +8,7 @@
 
 ## 1. 一句话状态
 
-**P0–P4 完成，P5 只剩多显示器/混合 DPI，P6 的安装器已重打并做过安装/卸载回归，只剩把 CI 推上去跑绿。** 26 个 MCP 工具、8 个原生操作、两套客户端内核都有真机证据。
+**P0–P4 完成，P5 仍有多显示器/混合 DPI，P6 改为本地 Qt 构建/测试/打包，CI 仅负责 Go 与 Linux 产物。** 新安装包已生成；本轮本地 5 项 CTest 分批全部通过，交付 ZIP 客户端启动与本机桥鉴权冒烟通过，新安装包安装/卸载仍需另行验收。
 
 - 客户端：`yiuk-vision`（GDI 抓屏 / 快照 / 节流 / 设备门 / UIA / Windows OCR / OpenCV）+ `yiuk-input`（SendInput / 确定性轨迹 / 按键守卫 / 灰度变化检测）
 - 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）
@@ -111,7 +111,7 @@ go test ./... -count=1
 go test -race ./internal/agenttools/ ./internal/platformclient/ ./internal/localbridge/ ./internal/platform/gateway/ -count=1
 ```
 
-### 5.2 Qt（不需要平台，CI 也跑这一套）
+### 5.2 Qt（本地执行，不进入 CI）
 
 ```powershell
 & "D:\QT\Tools\Ninja\ninja.exe" -C qt-client\build-qt
@@ -174,7 +174,8 @@ Start-Process cmd.exe -Verb RunAs -ArgumentList '/c','set "PATH=D:\QT\6.11.1\min
 | 模板（真实抓屏） | 160×80 裁剪 → `template_id` 12 位 hex、读回同尺寸；旧 id → `STALE_SCREENSHOT`；越界/超大 → `INVALID_ARGUMENT`/`TEMPLATE_TOO_LARGE`；`../../windows/win.ini` → `INVALID_ARGUMENT`；损坏文件 → `TEMPLATE_CORRUPTED`；索引写满 → `TEMPLATE_QUOTA_EXCEEDED` |
 | ROI 缓存 | 同模板连查两次：第二次 `roi_cached=true`、搜索面积 < 整屏 ½、落点与全屏命中一致 `(877,549)` |
 | 互操作 | `INTEROP EXIT=0`，平台审计 6 条 `native_submitted` |
-| Windows CI | Go job 已通过；Qt 6.10.3 安装与 OpenCV 构建已通过，最近失败在 Configure。旧检查误将普通 `OpenCV_DIR` 变量当成 cache 项；本地重改为 `YIUK_REQUIRE_OPENCV=ON`，直接由 CMake 检查 `OpenCV_FOUND`。已验证依赖存在通过、缺失失败、默认可降级三种配置，并用现有测试二进制通过 4 项非鼠标注入 CTest；尚未在 CI 验证。之前归因 Python 版本缺乏证据；已确认 aqt 3.3 不支持 Qt 6.11 的仓库布局 |
+| 最新客户端冒烟 | 获使用者许可后，将 `Release\delivery-setup\YiukDeviceAssist-0.1.9-win64.zip` 解压到临时目录，隔离 APPDATA/LOCALAPPDATA、PATH 不含 Qt/MinGW；三个 exe 与当前构建哈希一致，窗口标题 0.1.9；带 token 的 loopback `list_devices` 成功，无 token 返回 HTTP 401。测试进程已结束、临时目录已删除；未连接平台或执行输入 |
+| 构建与测试分工 | 已移除整个 `windows-qt` job（含 Qt/OpenCV 下载构建、Windows 打包上传）。CI 仅保留 Go build/vet/test/gofmt 与 Linux 产物；Qt 使用本地 Qt 6.11.1 + MinGW 13.1 构建和验收 |
 | 安装器 0.1.9 | 新包在 `Release\delivery-setup\setup\YiukDeviceAssist-0.1.9-setup.exe`，使用本机已有 Inno Setup 7 编译，含许可与构建信息，附 SHA-256；文件版本 0.1.9.0。新包仅编译与校验，**未执行安装**；早期包有临时目录安装/卸载回归记录，不能替代本次安装验收 |
 | 本地交付包 0.1.9 | `Release\delivery\YiukDeviceAssist-0.1.9-win64.zip`，35.04 MiB / 45 个文件（含说明、许可与构建信息）；sha256 `c1c461f5…3ed1f`。已验证 ZIP CRC/哈希、三个 exe 与当前构建一致、无 `data\` 或凭据；解压到临时目录、隔离用户配置，在**不含 Qt/MinGW 的 PATH** 下启动成功（标题 0.1.9），临时目录已清理。包内 MCP 初始化与 26 个工具清单通过；Go 全量测试、vet、Qt 4 项非鼠标注入测试通过。完整 CI、平台端到端与鼠标注入测试本次未重验 |
 | 绿色化 | `data\` 内出现配置/身份/`screenshots\`/`templates\`/`tmp\`；C 盘旧目录不再写入 |
@@ -204,7 +205,7 @@ Start-Process cmd.exe -Verb RunAs -ArgumentList '/c','set "PATH=D:\QT\6.11.1\min
 | 多显示器 / 混合 DPI（100/150%、负原点、热插拔）+ `monitor_id` | 未做；本机单屏 2560×1600@125%，**无法在本机验证** |
 | OCR 的 ROI 裁剪 | 未做；现在每次整帧识别（整屏耗时**未测**；900×340 实测 29 ms）。ROI 缓存模块是通用的，扩展时要处理裁剪偏移 |
 | 非原生 Win32 目标（Qt/WPF）的 UIA 坐标 | 已验证 Qt 上报逻辑像素（§7.12），未做修正 |
-| Windows CI | 历史运行中 Go 已绿、Qt 安装与 OpenCV 构建已通过。Configure 改为 CMake 原生依赖检查；新增测试后生成 ZIP/setup 与 artifact 上传，**新流水线完整结果尚待验证** |
+| Qt 本地完整测试 | Go 全量测试与 vet 通过；Qt 构建通过，4 项非鼠标注入 CTest 通过（7.45 s）。ROI 单元测试已改固定图像，避免播放视频时误报；生产逻辑未改。获使用者许可后单独运行点击 fixture，通过（5.92 s），未修改点击测试或生产逻辑；此前计数断言失败的原因仍未确认。5 项 CTest 分批全部通过，VisionService ROI 门禁/回退集成验收仍需另行完成 |
 | 安装器（ISCC）重打 / 安装卸载回归 | 已做（见 §6）；安装包仍未签名 |
 | Edge → 抖音收藏夹回归 | 未做；需设备所有者授权，遇人机验证用 `ask_user` 请本人完成 |
 | UIA 命中率三场景实测 | 未做（只测了遍历耗时；空文档 0 节点约 320 ms） |
@@ -212,7 +213,7 @@ Start-Process cmd.exe -Verb RunAs -ArgumentList '/c','set "PATH=D:\QT\6.11.1\min
 
 ## 9. 下一步（按顺序）
 
-1. **P6 收尾**：把当前改动推上去，确认 `build-and-test` 与 `windows-qt` 首跑绿（失败先看 Qt/OpenCV 的缓存两步）。
+1. **P6 收尾**：先申请桌面测试窗口期，再完成本地点击 fixture、客户端冒烟及新安装包安装/卸载回归（仅临时目录）；CI 不再承担 Qt 构建。
 2. **多显示器 / 混合 DPI**：`monitor_id` 限定搜索范围 + 与 `region` 的互斥规则；在有多屏的机器上按 100/125/150% 与负原点各测一遍。
 3. **OCR ROI 裁剪**：把 ROI 缓存扩展到 OCR（裁剪 + 偏移回写），目标是把 400 ms 降到 60 ms 级。
 4. 平台薄弱点 #3/#4/#5/#7/#8/#11。

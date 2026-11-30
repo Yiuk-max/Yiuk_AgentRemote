@@ -153,16 +153,21 @@ fixture 打印 `FIXTURE OK clicks=1 hover=1 ...` 才算通过。加 `YIUK_INTERO
 （fixture 用 `--expect-clicks 4`）再验证 `detect_change` 的真机判定。
 完整命令见[本机开发环境](local-dev.md) §5.4；`click_target` 的独立验收见 §5.5。
 
-一次跑完全部 Qt 测试（CI 用的就是这条）：
+Qt 在本地构建和完整测试，不进入 CI。完整 CTest 会弹出 fixture 并真实操作鼠标，必须先向设备使用者说明并获准：
 
 ```sh
 cd qt-client/build-qt && ctest --output-on-failure
 ```
 
-GitHub Actions 的 `windows-qt` job 会装 Qt 6.11.1（MinGW 13.1 工具链）、按版本号缓存
-OpenCV 4.12.0 的静态构建，然后 `cmake -DYIUK_BUILD_TESTS=ON` + `ctest`。
-真机项（`yiuk-click-target-test`）在 runner 上没有前台窗口，会打印 `SKIP` 并返回 2，
-CTest 里记为 SKIP 而不是失败。
+不启动客户端、不弹 fixture 或注入键鼠的日常检查：
+
+```sh
+ctest --test-dir qt-client/build-ci --output-on-failure -E yiuk-click-target-test
+```
+
+其余 4 项仍包含真实抓屏/UIA 读取，不抢前台。ROI 缓存单元测试使用固定图像，
+不要求用户停止播放视频。完整验收还需经许可运行点击测试；`SKIP` 不代表实际通过。
+平台互操作需要单独启动服务与客户端，应另行申请，不能将 CTest 通过等同于端到端通过。
 
 `take_screenshot` 有两条实现路径：设备客户端上报 `screen.capture` 能力时走原生
 （客户端抓屏 + 落盘，MCP 用既有 `download_file` 取图，结果里 `capture_source=native`），
@@ -206,7 +211,7 @@ pwsh -File qt-client/package.ps1 -BuildDir qt-client/build-ci -QtBin D:/QT/6.11.
 
 同一脚本加 `-Iscc 'D:/Inno Setup 7/ISCC.exe'` 可同时生成 setup 和 SHA-256，
 安装器输出到所选 `OutputRoot/setup/`，不会执行安装。使用本机已有编译器，不自动下载安装。
-Windows CI 测试通过后复用此脚本，上传 ZIP、setup 与校验文件。
+本地完整测试与发布包冒烟通过后交付 ZIP/setup；CI 只保留 Go 检查及 Linux 产物，不构建 Qt 或 Windows 安装包。
 
 - 只对主客户端跑 `windeployqt`：`yiuk-activity-panel.exe` 只依赖系统 DLL，`yiuk-mcp.exe` 是纯 Go 静态产物。
 - `windeployqt` 会一并带上 `opengl32sw.dll`、`D3Dcompiler_47.dll` 与 MinGW 运行库。
