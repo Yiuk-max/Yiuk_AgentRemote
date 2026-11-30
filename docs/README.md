@@ -12,5 +12,6 @@
 | [第三方组件](third-party.md) | 发布包里带了什么、许可证、版本钉在哪儿 |
 | [本机开发环境](local-dev.md) | 这台机器上的路径、快捷命令、已知坑 |
 | [归档](archive/) | 已完成的历史方案（视觉/鼠标目标与实施计划），仅供追溯 |
-| [任务分工](agent-tasks.md) | 两人分工、文件归属硬边界、验收门禁、提交与汇报格式；提示词在 [prompts/](prompts/) |
+| [任务分工](agent-tasks.md) | 分工总表、文件归属硬边界、验收门禁、提交与汇报格式 |
+| [多角色协作协议](collab/protocol.md) | 指挥/Worker/Tester 的角色、任务状态机、收件箱与通知循环、锁与升级规则；看板 [board.md](collab/board.md)，角色提示词 [prompts/](prompts/) |
 | [README](../README.md) | 产品定位与能力清单 |
