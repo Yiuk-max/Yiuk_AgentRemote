@@ -416,7 +416,16 @@ git diff --cached | grep -nE "password|token|secret|PRIVATE KEY" || true
 gofmt -l .            # 必须零输出；行尾由 .gitattributes 统一为 LF
 go vet ./...
 go test ./...
+
+# 工具面契約：校验实际二进制的 26 个工具与关键入参字段（防"代码有、装的是旧二进制"）
+go build -o bin/yiuk-mcp.exe ./cmd/yiuk-mcp
+go run ./cmd/mcp-surface            # 默认校 bin/yiuk-mcp.exe；不一致退出码 1
 ```
+
+`cmd/mcp-surface` 用独立硬编码的契约表（`internal/mcpadapter/surface.go`）比对
+`initialize` + `tools/list` 的结果：工具名集合、以及 `find_on_screen` / `click_target` /
+`save_template` 这类关键工具的必需字段。装了新 MCP 二进制却没看到 `save_template`
+或 `template_id` 时，先跑它，不要先怀疑设备。
 
 密码已进入提交时，轮换密码并用 `git filter-repo` 重写历史。
 

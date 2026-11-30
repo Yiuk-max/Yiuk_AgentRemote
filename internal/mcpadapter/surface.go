@@ -1,0 +1,120 @@
+package mcpadapter
+
+// 本文件：MCP 工具面的"契约"——工具名集合与关键工具的必需入参字段。
+//
+// 为什么要有它：2026-11-30 真机测试时，本机安装的 yiuk-mcp.exe 是旧构建，
+// 缺少代码里早已实现的 save_template / click_target / template_id / pick /
+// source / wait_until_found，整条视觉链路被误判成"设备不支持"。
+// 代码对、装的是旧二进制，这种事只能靠"把工具面钉死"来发现。
+//
+// 这里的清单是**独立于 catalog 的硬编码**（故意不从未自 catalog 生成，
+// 否则两边一起漂移就永远不会报错）：
+//   - 单测（contract_test.go）拿它校验代码；
+//   - cmd/mcp-surface 拿它校验任意一个已构建的二进制。
+
+// ToolSurface 描述一个工具的必需入参字段。
+type ToolSurface struct {
+	Name           string
+	RequiredFields []string // 必须出现在 inputSchema.properties 里的字段
+}
+
+// ExpectedToolSurface 是当前 26 个工具及其关键字段的期望值。
+// 新增/删除工具、或给关键工具加/改参数时，必须同步本表与 docs/mcp-tools.md。
+var ExpectedToolSurface = []ToolSurface{
+	// 设备与会话
+	{Name: "list_devices"},
+	{Name: "get_device_status"},
+	{Name: "request_connection", RequiredFields: []string{"purpose"}},
+	{Name: "get_session_status", RequiredFields: []string{"session_id"}},
+	{Name: "close_session", RequiredFields: []string{"session_id"}},
+
+	// 命令
+	{Name: "run_command", RequiredFields: []string{"command"}},
+	{Name: "execute_command", RequiredFields: []string{"session_id", "command"}},
+	{Name: "get_command_result", RequiredFields: []string{"session_id", "request_id"}},
+	{Name: "cancel_command", RequiredFields: []string{"session_id", "request_id"}},
+
+	// 文件
+	{Name: "download_file", RequiredFields: []string{"session_id", "remote_path"}},
+	{Name: "upload_file", RequiredFields: []string{"session_id", "local_path"}},
+	{Name: "list_dir", RequiredFields: []string{"session_id", "path"}},
+	{Name: "stat_path", RequiredFields: []string{"session_id", "path"}},
+
+	// 桌面
+	{Name: "take_screenshot", RequiredFields: []string{"session_id"}},
+	{Name: "click", RequiredFields: []string{"session_id", "x", "y"}},
+	{Name: "move_mouse", RequiredFields: []string{"session_id", "x", "y"}},
+	{Name: "drag", RequiredFields: []string{"session_id", "from", "to"}},
+	{Name: "press_keys", RequiredFields: []string{"session_id", "keys"}},
+	{Name: "type_text", RequiredFields: []string{"session_id", "text"}},
+
+	// 视觉：这一组是历史事故的重灾区，字段必须齐全
+	{Name: "find_on_screen", RequiredFields: []string{
+		"session_id", "template_id", "source", "wait_until_found", "threshold", "region",
+	}},
+	{Name: "click_target", RequiredFields: []string{
+		"session_id", "template_id", "pick", "detect_change", "settle_ms", "source",
+	}},
+	{Name: "save_template", RequiredFields: []string{"session_id", "region", "screenshot_id"}},
+
+	// 等待
+	{Name: "wait", RequiredFields: []string{"ms"}},
+	{Name: "wait_for", RequiredFields: []string{"session_id", "condition", "value"}},
+
+	// 交互
+	{Name: "ask_user", RequiredFields: []string{"session_id", "question"}},
+	{Name: "get_user_reply", RequiredFields: []string{"session_id", "request_id"}},
+}
+
+// ExpectedToolCount 便于在报告里直接引用。
+func ExpectedToolCount() int { return len(ExpectedToolSurface) }
+
+// SurfaceReport 描述一次工具面比对的结果。
+type SurfaceReport struct {
+	ActualCount   int
+	Missing       []string // 期望有、实际没有
+	Unexpected    []string // 实际有、期望没有
+	MissingFields map[string][]string
+}
+
+// OK 表示工具面与期望完全一致。
+func (r SurfaceReport) OK() bool {
+	return len(r.Missing) == 0 && len(r.Unexpected) == 0 && len(r.MissingFields) == 0
+}
+
+// CompareSurface 把"实际工具名 → inputSchema.properties 的键"与期望表比对。
+func CompareSurface(actual map[string][]string) SurfaceReport {
+	report := SurfaceReport{
+		ActualCount:   len(actual),
+		MissingFields: map[string][]string{},
+	}
+	expected := make(map[string]ToolSurface, len(ExpectedToolSurface))
+	for _, want := range ExpectedToolSurface {
+		expected[want.Name] = want
+		if _, ok := actual[want.Name]; !ok {
+			report.Missing = append(report.Missing, want.Name)
+		}
+	}
+	for name := range actual {
+		if _, ok := expected[name]; !ok {
+			report.Unexpected = append(report.Unexpected, name)
+		}
+	}
+	// 按期望表顺序输出缺失字段，报告更稳定。
+	for _, want := range ExpectedToolSurface {
+		properties, ok := actual[want.Name]
+		if !ok {
+			continue
+		}
+		have := make(map[string]bool, len(properties))
+		for _, p := range properties {
+			have[p] = true
+		}
+		for _, field := range want.RequiredFields {
+			if !have[field] {
+				report.MissingFields[want.Name] = append(report.MissingFields[want.Name], field)
+			}
+		}
+	}
+	return report
+}
