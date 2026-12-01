@@ -7,17 +7,17 @@
 
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
 - 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
-- 当前阶段：**T-45 R1 已交付 `5814ea8`，PM 已核对并暂存，待 Tester 新候选复验；Tester 当前继续固定 `f88971f` 验 T-24，不中途切版本。M0 完成；T-24 尚无独立验收结论。**
+- 当前阶段：**T-24 M1 在 `f88971f` 离线通过（报告 `a688462`）；已冻结组合候选 `0ccf965` 并派 Tester 先做 T-45 R1 复验，通过后在同一候选上开展 M2，同时补强 T24 证据。M2/M3/M4 尚未通过。**
 - 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
-- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。候选：未生成；主线合入：无。
+- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前冻结候选：`0ccf965c844d34dcb2c232c50413640d04ecb111`；主线生产代码合入：无。
 - 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
 
 | 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 / 阶段 |
 | --- | --- | --- | --- | --- |
-| worker-a | T-24 会话过期错误明确化 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 待验收 / 冻结交付 `64db790`；工作树 clean，未派下一任务 |
+| worker-a | T-24 会话过期错误明确化 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 待验收 / M1 离线通过，等待最新候选 M2；冻结 `64db790`，未派下一任务 |
 | worker-b | T-45 drag 前台断言参数接线 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 待验收 / R1 `5814ea8` 已冻结；两文件范围合规，未派下一任务 |
-| tester | T-24 M1 独立验收（T-45 已出打回报告） | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / 已派候选 `f88971f`，不等待 B 修复 |
-| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / R1 集成暂存 `136f557`；Tester 当前被测仍 `f88971f`，未合入 main |
+| tester | T-45 R1 复验 → M2 集成回归 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / 已派候选 `0ccf965`；R1 通过才运行 M2 |
+| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 最新冻结 `0ccf965` 含全部交付与报告；未合入 main |
 
 派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
 
@@ -27,14 +27,16 @@
 - Worker B 自测上报：agenttools/mcpadapter 的 test/vet、改动文件 gofmt、新构建 MCP surface（26 工具、缺字段为空）通过；此为自测，不是 Tester 结论。Qt/真机均未验证。
 - M1-T45 精确候选：`5908e3aee55446af1c116e5d289d61e2295a30d1`，包含 M0 历史与 B 交付，integration clean。Tester 按 ff-only 同步，禁止 reset。
 - PM 已指出待独立核验风险：guarded drag success 未回传已解析的 `foreground_title`，与文档 change 契约可能不一致；由 Tester 独立断言裁定，不由 PM 代修。
-- Tester M1 可写仅 `pm_b01_drag_acceptance_test.go`、`pm_b01_surface_acceptance_test.go`（各自包目录）和 `reports/b01-m1-t45.md`；M1 未完成。
+- T45 首次 M1 的两份独立测试与 `reports/b01-m1-t45.md` 已交付并保留，后续不得削弱失败断言。
 - A 交付：`64db79048f6a8ce0ac888f31ed4a5ae9abd09595`，7 文件均在获准范围，工作树 clean、diff --check 干净；PM 已核对全部生产 diff 与新增测试。owner 优先及 janitor 清理机会保留。
 - Worker A 上报 gofmt/vet/build、session/core/gateway/platformclient 的 test、session/platformclient 的 race 通过；真实时间等待约 10–12s 的 harness 有调度抖动风险，由 Tester 独立评估，不靠重复成功掩盖失败。真机/Qt 未验证。
 - A+B 集成暂存 `ec88278873d16b9944a73a044ccbf6a2f017b7b3` 已进一步合入 Tester 的 `cba85273e26fd01e67b922b6fc14e8f278fd33c7`（只含获准两份独立测试和 T45 报告，clean/diff-check 干净），形成 T24 M1 候选 `f88971f51843dc3675f6ce6a84539c8fb017b040`；M2 未启动。
 - T45 M1 结论：**打回**，报告 `reports/b01-m1-t45.md` 绑定 `5908e3a`。独立测试 `TestPMDragGuardedChangeReportsForegroundTitle` 的 changed/unchanged 均缺操作前标题，其他列明离线断言通过；M3 未授权。失败测试保留，不删除/削弱。
 - B R1：base `cba8527`，修复 `5814ea8faa6fa6147284b3e16a36712a27d8dba5` 已核对实际完整 diff，仅两获准文件；显式 change 成功路径补 `foreground_title=result.ForegroundTitle`，Worker 单测覆盖 changed/unchanged 与 legacy 无字段。独立测试/报告未改，工作树 clean、diff-check 干净。
 - B 上报 R1 的原独立失败测试及两相关包 test/vet/gofmt、新构建 MCP surface 全部通过；仍只是自测，不替代 Tester 复验。PM 已合入集成暂存 `136f5574a9e8ecb3bb7278ce63aabd0cf0a06cb5`，并通知 Tester 不更改当前 T24 被测版本。
-- T24 M1：已派 Tester ff-only 同步 `f88971f`，只写 session/platformclient 的 `pm_b01_expiry_acceptance_test.go` 和 `reports/b01-m1-t24.md`，执行四相关包 test/vet、session/platformclient race。当前候选含已知 T45 失败，不把全量失败混作 T24 新缺陷。
+- T24 M1：报告/独立测试提交 `a6884624bb4afb945564fc60678bc4e331dea1c7`，PM 已核对实际三文件、完整报告与测试，clean/diff-check 干净；Tester 对 `f88971f` 的 A1-A5 判定离线通过，四包 test/vet 与两包 race 通过。当前证据局限：active TTL 未直接独立覆盖，NoReplay 仅检查两次显式调用仍 expired；已在下一阶段派补精确计数/状态断言，不扩张旧报告结论。
+- 最新候选 `0ccf965c844d34dcb2c232c50413640d04ecb111` 已合入 A688462 的报告/测试和 B R1，integration clean。Tester 已获 ff-only 同步命令：先 T45 R1 独立复验，再同版本全量 M2（gofmt/build/vet/test/race/new MCP surface）。新补充测试提交纳入后仍需最终候选复验。
+- 此阶段仅准 Tester 修改两份独立 expiry 测试并新增 `reports/b01-m1-t45-r1.md`、`reports/b01-m2.md`；不改生产/Worker测试/既有报告。无真实桌面或实际平台许可，所有 Qt opt-in SKIP 必须单列，不计真机通过。
 
 ### 范围 / 集成约束
 

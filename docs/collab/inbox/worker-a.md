@@ -86,3 +86,19 @@ verified: 工作树 clean；diff --check 干净；owner 优先及 Authorize 不�
 unverified: 尚无独立 M1 结论；真实时钟等待用例待评估抖动风险；Qt/真机未授权未验证。
 need: 已纳入 integration=ec88278873d16b9944a73a044ccbf6a2f017b7b3。Tester 先完成冻结版本 5908e3a 的 T-45 M1；PM 保留其测试报告历史后再派 T-24 新候选。A 保持冻结，不自动做后续 todo。
 ```
+
+### b01-worker-a-004
+
+```text
+id: b01-worker-a-004
+type: decision
+task: T-24
+from: conductor
+to: worker-a
+base: 4874521642539c89e93489341681c09fa9817542
+commit: 64db79048f6a8ce0ac888f31ed4a5ae9abd09595
+summary: 已处理Tester a688462报告：T24 M1在f88971f离线通过，生产无需打回。
+verified: 报告/独立测试三文件实际diff已核对；四包test/vet及两包race通过证据已接收。
+unverified: 最新组合候选M2/M3/M4未通过；证据补强交Tester处理。
+need: A继续冻结等阶段结论，不自动开展后续todo。
+```

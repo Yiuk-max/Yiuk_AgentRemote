@@ -142,3 +142,22 @@ verified: git范围/status/diff-check及报告内容已核对；已通过Agent�
 unverified: T24 M1 未出结论，T45 R1 未交付，M2未开始，M3未授权。
 need: 仅范围内工作，精确提交与证据交付，不自行合入main。
 ```
+
+### b01-tester-008
+
+```text
+id: b01-tester-008
+type: review-request
+task: T-45 R1 M1 / T-24证据补强 / M2
+from: conductor
+to: tester
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-tester
+branch: test/b01/tester
+base: 0ccf965c844d34dcb2c232c50413640d04ecb111
+commit: 0ccf965c844d34dcb2c232c50413640d04ecb111
+summary: 已处理T24 M1 a688462通过报告并核对实际三文件；纳入后冻结本候选，已resume先验T45 R1，通过才M2。
+verified: T24报告/test实际内容、范围、clean与diff-check；integration完整保留报告历史。
+unverified: R1复验/M2尚无结果，M3未授权；T24 active TTL/无隐式重放精确计数待补强。
+need: 测试树clean HEAD=a688462后ff-only本候选。仅改两份Tester expiry独立测试与新建reports/b01-m1-t45-r1.md、b01-m2.md；drag独立测试只读。补active边界、janitor前后owner优先、业务单次发送/无隐式request_connection、INVALID_SESSION_STATE不误标。R1复验后同候选gofmt/build/vet/test全量、platform全包和platformclient race、新构建surface。清空Qt opt-in，记录SKIP，禁止真机/真实平台/生产修改。完整细则已通过Agent送达。新测试提交纳入后须再验最终候选，不自宣M4。
+```
