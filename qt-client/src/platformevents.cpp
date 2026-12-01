@@ -811,51 +811,8 @@ void MainWindow::setupNativeOperations() {
     // vision.save_template：从最近一张快照保留的像素裁剪模板（find 可以按 template_id 引用）。
     nativeOps->registerOperation(
         QStringLiteral("vision.save_template"),
-        [this](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *) {
-            const auto envelopeError = [](const QString &code, const QString &message,
-                                          const QString &hint = QString()) {
-                return NativeOperationDispatcher::envelopeError(code, message, hint);
-            };
-            const QJsonArray regionArray = arguments.value(QStringLiteral("region")).toArray();
-            if (regionArray.size() != 4)
-                return envelopeError(QStringLiteral("INVALID_ARGUMENT"),
-                                     QStringLiteral("region 必须是 [left,top,right,bottom] 四个整数"));
-            const QRect region(regionArray.at(0).toInt(), regionArray.at(1).toInt(),
-                               regionArray.at(2).toInt() - regionArray.at(0).toInt(),
-                               regionArray.at(3).toInt() - regionArray.at(1).toInt());
-            if (region.width() <= 0 || region.height() <= 0)
-                return envelopeError(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须有正面积"));
-
-            yiuk::vision::TemplateOutcome outcome;
-            QString code;
-            QString message;
-            const bool autoTighten = arguments.value(QStringLiteral("auto_tighten")).toBool(false);
-            if (!vision->saveTemplate(sessionId, arguments.value(QStringLiteral("screenshot_id")).toString(), region,
-                                      autoTighten, &outcome, &code, &message)) {
-                QString hint;
-                if (code == QLatin1String("STALE_SCREENSHOT"))
-                    hint = QStringLiteral("重新 take_screenshot，模板只能从最近一帧裁剪");
-                else if (code == QLatin1String("TEMPLATE_QUOTA_EXCEEDED"))
-                    hint = QStringLiteral("清理设备上的 data\templates 目录后重试");
-                return NativeOperationDispatcher::envelopeError(code, message, hint);
-            }
-
-            QJsonObject data{
-                {QStringLiteral("template_id"), outcome.templateId},
-                {QStringLiteral("width"), outcome.width},
-                {QStringLiteral("height"), outcome.height},
-                {QStringLiteral("size_bytes"), static_cast<double>(outcome.sizeBytes)},
-                {QStringLiteral("region"),
-                 QJsonArray{outcome.region.left(), outcome.region.top(),
-                            outcome.region.left() + outcome.region.width(),
-                            outcome.region.top() + outcome.region.height()}},
-                {QStringLiteral("original_region"),
-                 QJsonArray{outcome.originalRegion.left(), outcome.originalRegion.top(),
-                            outcome.originalRegion.left() + outcome.originalRegion.width(),
-                            outcome.originalRegion.top() + outcome.originalRegion.height()}},
-                {QStringLiteral("tightened"), outcome.tightened},
-            };
-            return NativeOperationDispatcher::envelopeOk(data);
+        [this](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
+            return runVisionSaveTemplate(sessionId, arguments, cancelled);
         });
 
     // input.drag：按住左键沿确定性路径拖动（窗口、滑块、拖拽排序）。
