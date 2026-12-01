@@ -12,6 +12,6 @@
 | [第三方组件](third-party.md) | 发布包里带了什么、许可证、版本钉在哪儿 |
 | [本机开发环境](local-dev.md) | 这台机器上的路径、快捷命令、已知坑 |
 | [归档](archive/) | 已完成的历史方案（视觉/鼠标目标与实施计划），仅供追溯 |
-| [任务分工](agent-tasks.md) | 分工总表、文件归属硬边界、验收门禁、提交与汇报格式 |
-| [多角色协作协议](collab/protocol.md) | 指挥/Worker/Tester 的角色、任务状态机、收件箱与通知循环、锁与升级规则；看板 [board.md](collab/board.md)，角色提示词 [prompts/](prompts/) |
+| [角色分工与执行计划](agent-tasks.md) | 项目经理 + 两个 DeepSeek Worker + 一个 DeepSeek Tester；分支/工作树、文件归属、M0–M4 阶段门禁 |
+| [多角色协作协议](collab/protocol.md) | 任务派发与状态机、主工作树共享控制面、Agent 通知、资源锁、验收报告与升级规则；唯一动态看板 [board.md](collab/board.md)，角色提示词 [prompts/](prompts/) |
 | [README](../README.md) | 产品定位与能力清单 |
