@@ -7,7 +7,7 @@
 
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
 - 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
-- 当前阶段：**A/B 并行开发；Tester 的 M0 计划及 5 项修订已由 PM 核对接收，M0 完成。尚无生产代码交付 SHA、被测候选或验收结果。**
+- 当前阶段：**A 开发中；B 的 T-45 已提交并经 PM 核对实际 diff，冻结首个 M1 候选 `5908e3a`，Tester 已收到独立验收指令。M0 完成，尚无 M1 验收结论。**
 - 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
 - 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。候选：未生成；主线合入：无。
 - 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
@@ -15,11 +15,19 @@
 | 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 / 阶段 |
 | --- | --- | --- | --- | --- |
 | worker-a | T-24 会话过期错误明确化 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 进行中 / 已批准编码；agent `f99b6e52-2ea7-4a9` |
-| worker-b | T-45 drag 前台断言参数接线 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 进行中 / 已批准编码；agent `ff132bd0-d1a5-4ed` |
-| tester | T-24/T-45 M0 检查表 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 完成 / M0 修订 `7dde7eb` 已接收；等待首个可验收 SHA 后派 M1，非代码验收通过 |
-| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 已 ff 纳入 M0 修订 `7dde7eb`；无生产候选 |
+| worker-b | T-45 drag 前台断言参数接线 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 待验收 / 冻结交付 `f390a3a`；工作树 clean，未派下一任务 |
+| tester | T-45 M1 独立验收（M0 已完成） | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / 已派候选 `5908e3a`；agent `662250e1-a2e3-4db` |
+| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / M1-T45 候选 `5908e3a`；未合入 main |
 
 派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
+
+### 已冻结版本与证据
+
+- B 交付：`f390a3af6c92c2145386c614a6aab5d90828dd1d`，6 文件均在获准范围，`git diff --check` 干净；PM 已核对全部实际 diff 与测试文件。
+- Worker B 自测上报：agenttools/mcpadapter 的 test/vet、改动文件 gofmt、新构建 MCP surface（26 工具、缺字段为空）通过；此为自测，不是 Tester 结论。Qt/真机均未验证。
+- M1-T45 精确候选：`5908e3aee55446af1c116e5d289d61e2295a30d1`，包含 M0 历史与 B 交付，integration clean。Tester 按 ff-only 同步，禁止 reset。
+- PM 已指出待独立核验风险：guarded drag success 未回传已解析的 `foreground_title`，与文档 change 契约可能不一致；由 Tester 独立断言裁定，不由 PM 代修。
+- Tester M1 可写仅 `pm_b01_drag_acceptance_test.go`、`pm_b01_surface_acceptance_test.go`（各自包目录）和 `reports/b01-m1-t45.md`；M1 未完成。
 
 ### 范围 / 集成约束
 
