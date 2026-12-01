@@ -116,12 +116,22 @@ QWidget *MainWindow::createSettingsPage() {
     connect(platformConnectButton, &QPushButton::clicked, this, [this] {
         if (!platform) return;
         savePlatformConfig();
+        // 判定与文案同源：连接/连接中 → 断开，否则连接。
         const QString state = platform->state();
-        if (platform->isConnected() || state == "connecting" || state == "authenticating")
+        const bool connected = platform->isConnected();
+        const bool connecting = state == "connecting" || state == "authenticating";
+        // state() 与 isConnected() 互相矛盾时，以“能断开就断开，否则连接”为序：
+        // isConnected() 为真一定走断开；否则即便 state() 自称 connected 也走连接。
+        const bool contradictory = (connected && state != "connected") || (!connected && state == "connected");
+        if (connected || connecting) {
+            showStatusMessage(contradictory ? "平台状态异常，正在断开平台连接…" : "正在断开平台连接…", 3000);
             platform->disconnectFromPlatform();
-        else
+        } else {
+            showStatusMessage(contradictory ? "平台状态异常，正在连接平台…" : "正在连接平台…", 3000);
             platform->connectToPlatform();
-        updatePlatformState(platform->state());
+        }
+        // 无条件刷新：无论走哪个分支都重算一遍界面文案，杜绝“点了没反应”。
+        refreshPlatformUi();
     });
     connect(platformAddress, &QLineEdit::editingFinished, this, [this] {
         if (platform && platformAddress) {
