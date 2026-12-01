@@ -7,14 +7,14 @@
 
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
 - 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
-- 当前阶段：**用户明确要求大量清理测试代码。Qt R2 `d644b75` 已核对纳入，暂不启动新真机；B 正合并拖动/surface重复测试，A 只读清点会话重复测试以准备派工。清理后统一定向验收，不再扩设施或反复跑全量。M3/M4 未通过。**
+- 当前阶段：**用户明确要求大量清理测试代码。Qt R2 `d644b75` 已核对纳入，暂不启动新真机；B 正合并拖动/surface重复测试，A 清点已完成并获派会话测试去重。清理后统一定向验收，不再扩设施或反复跑全量。M3/M4 未通过。**
 - 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
 - 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前集成版本：`0480513849eb6e721645234b51659700a6166597`（含 Qt R2 与测试准备，清理前基线，非放行候选）；主线生产代码合入：无。
 - 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
 
 | 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 / 阶段 |
 | --- | --- | --- | --- | --- |
-| worker-a | 会话测试去重清点 → T-CLEAN-A | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 进行中 / 当前只读 integration 清点，不编码 |
+| worker-a | T-CLEAN-A 会话测试去重 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 进行中 / base `0480513`，仅5测试路径，迁独有断言后删两pm副本 |
 | worker-b | T-CLEAN-B 拖动与工具面测试去重 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 进行中 / base `0480513`，仅4个测试路径，不改生产/Qt |
 | tester | 真机准备完成，等清理候选 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 待办 / 不新增测试设施，不启动输入，清理后统一定向验收 |
 | PM | 清理范围、断言保留与集成 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 当前 `0480513`，未合入 main |
@@ -43,7 +43,9 @@
 - 清理前本轮新增约 2080 行测试（含真机设施，Qt R2 又增39行）；主要浪费是 Worker 与批次验收文件重复。目标显著削减，争取本轮新增部分40%–60%，不以硬指标删关键覆盖。
 - 永久测试按模块归档，不再按 PM/批次另存整套。保留 git/report 的独立验收历史，迁移关键断言后删除重复文件，不靠删红用例变绿。
 - B T-CLEAN-B 已派：仅 `desktop_drag_test.go`、`pm_b01_drag_acceptance_test.go`（迁独有断言后删除）、`contract_test.go`、`pm_b01_surface_acceptance_test.go`（迁后删除）。目标净减300+行；保留schema/零backend、payload兼容、错误数据、nil/false回执、前后标题、release、stale/无能力、坐标时长与surface负例。只跑两包test/vet，不Qt/Go全量。
-- A 先只读清点 session/client 重复用例与保留映射，不自行扩大修改；PM核对后明确派可写范围。
+- A 清点完成，证实4组Worker/Tester高度重复；仅删除副本预计减约552行，不足以达到显著减量，故PM明确表驱动合并与去除跨层重复等待。
+- A T-CLEAN-A 已派（base同0480513）：仅 session 的manager_test.go/pm独立expiry、platformclient的session_expiry_test.go/pm独立expiry、core/errors_session_expiry_test.go。TTL状态机归manager_test；客户端错误/Hint与无隐式重放归一套计数mock；真实janitor与四操作拒绝仍由现有gateway一条覆盖，不在client再等12秒。迁独有断言后删两份pm副本，目标净减300+行，保留安全边界。只跑三包test/vet与两包race，不全量/Qt。
+- 清点建议并非最终实现：永久目录采用常规模块文件，而非原样保留更长pm超集；不清理无关历史测试，真机fixture属于不同层级暂保留以闭环真实缺陷。
 - Qt R2 `d644b758ae9a59d9b4a4d87e1e8cd70f3895020b` 已核对：生产仅1行实际检查点标题，nativeops回归39行；工作树clean、diff-check干净，编译成功但未运行（设备锁归Tester）。已合入清理基线 `0480513849eb6e721645234b51659700a6166597`。真机最终复验待清理合并后一次执行。
 
 ### M3 打回与快速修复

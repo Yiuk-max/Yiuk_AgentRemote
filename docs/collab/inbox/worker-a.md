@@ -102,3 +102,22 @@ verified: 报告/独立测试三文件实际diff已核对；四包test/vet及两
 unverified: 最新组合候选M2/M3/M4未通过；证据补强交Tester处理。
 need: A继续冻结等阶段结论，不自动开展后续todo。
 ```
+
+### b01-worker-a-005
+
+```text
+id: b01-worker-a-005
+type: assign
+task: T-CLEAN-A
+from: conductor
+to: worker-a
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-a
+branch: work/b01/worker-a
+base: 0480513849eb6e721645234b51659700a6166597
+commit: none
+summary: 清点已处理，正式派会话测试大幅合并；PM已ff同步独立树至本base。仅session manager_test/pm expiry、platformclient session_expiry/pm expiry、core errors_session_expiry五路径可写。
+verified: 四组重复已确认；仅删角色副本不足，须表驱动合并而非保留更长超集。
+unverified: 清理未交付；M3最终仍未通过。
+need: manager保留approved/active边界/owner/终态/清凭据；client一套紧凑计数mock保留code/Hint/no-replay，去固定12s与重复平台，真实janitor/四操作仍gateway负责。迁完独有断言删两pm副本；目标净减300+，不压缩可读性/丢断言。仅三包test/vet、session/client race，Qt opt-in清空。不改production/Qt/gateway/报告；具体断言、命令已Agent送达，精确SHA/LOC/映射交付。
+```
