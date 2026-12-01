@@ -69,3 +69,20 @@ verified: clean branch/HEAD 由角色预检核对；PM 读取子会话模型元�
 unverified: 尚无生产代码交付与验收结果；真机未授权。
 need: 按 001 的文件边界/断言执行；交付即结束，不自动连做。
 ```
+
+### b01-worker-a-003
+
+```text
+id: b01-worker-a-003
+type: decision
+task: T-24
+from: conductor
+to: worker-a
+branch: work/b01/worker-a
+base: 4874521642539c89e93489341681c09fa9817542
+commit: 64db79048f6a8ce0ac888f31ed4a5ae9abd09595
+summary: 已处理 A handoff；PM 已核对全部实际 diff，7 文件范围合规，交付冻结，转待验收。
+verified: 工作树 clean；diff --check 干净；owner 优先及 Authorize 不抢先终态化保持。Worker gofmt/vet/build/targeted test/race 上报通过，未代替 Tester 验收。
+unverified: 尚无独立 M1 结论；真实时钟等待用例待评估抖动风险；Qt/真机未授权未验证。
+need: 已纳入 integration=ec88278873d16b9944a73a044ccbf6a2f017b7b3。Tester 先完成冻结版本 5908e3a 的 T-45 M1；PM 保留其测试报告历史后再派 T-24 新候选。A 保持冻结，不自动做后续 todo。
+```

@@ -107,3 +107,19 @@ verified: B clean，6 文件范围合规，实际 diff 和测试已读，diff --
 unverified: M1 尚无结论；Qt 与真机未验证/未授权；guarded success 可能缺文档承诺 foreground_title，须独立断言。
 need: 测试树先核对 clean HEAD=7dde7eb，再 merge --ff-only 本候选；仅写 agenttools/pm_b01_drag_acceptance_test.go、mcpadapter/pm_b01_surface_acceptance_test.go 与 reports/b01-m1-t45.md。按修订 M0 B1-B7 跑独立测试/局部 vet/新构建 surface；失败不改生产代码，报告绑定候选。完整执行指令已通过 Agent resume 送达；M3 未授权，不操作真实设备。
 ```
+
+### b01-tester-006
+
+```text
+id: b01-tester-006
+type: progress
+task: T-24 / T-45 M1
+from: conductor
+to: tester
+base: 4874521642539c89e93489341681c09fa9817542
+commit: ec88278873d16b9944a73a044ccbf6a2f017b7b3
+summary: A 已交付并纳入集成暂存，但当前 T-45 被测版本仍为 5908e3a，不授权切版本或提前验 A。
+verified: A 实际 diff 与范围已核对；已通过 steer 发送保持当前候选的调度指令。
+unverified: T-24 M1 / 组合 M2 尚未启动。
+need: 先完成并提交 T-45 M1；PM 纳入测试/报告历史后明确派发新候选与 ff-only 同步命令，不 reset 丢提交。
+```

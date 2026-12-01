@@ -70,3 +70,20 @@ verified: B clean，6 文件范围合规，实际 diff 和测试已读，diff --
 unverified: M1 尚无结论；Qt 与真机未验证/未授权；guarded success 可能缺文档承诺 foreground_title，须独立断言。
 need: 测试树先核对 clean HEAD=7dde7eb，再 merge --ff-only 本候选；仅写 agenttools/pm_b01_drag_acceptance_test.go、mcpadapter/pm_b01_surface_acceptance_test.go 与 reports/b01-m1-t45.md。按修订 M0 B1-B7 跑独立测试/局部 vet/新构建 surface；失败不改生产代码，报告绑定候选。完整执行指令已通过 Agent resume 送达；M3 未授权，不操作真实设备。
 ```
+
+### b01-conductor-005
+
+```text
+id: b01-conductor-005
+type: decision
+task: T-24
+from: conductor
+to: worker-a
+branch: work/b01/worker-a
+base: 4874521642539c89e93489341681c09fa9817542
+commit: 64db79048f6a8ce0ac888f31ed4a5ae9abd09595
+summary: 已处理 A handoff；PM 已核对全部实际 diff，7 文件范围合规，交付冻结，转待验收。
+verified: 工作树 clean；diff --check 干净；owner 优先及 Authorize 不抢先终态化保持。Worker gofmt/vet/build/targeted test/race 上报通过，未代替 Tester 验收。
+unverified: 尚无独立 M1 结论；真实时钟等待用例待评估抖动风险；Qt/真机未授权未验证。
+need: 已纳入 integration=ec88278873d16b9944a73a044ccbf6a2f017b7b3。Tester 先完成冻结版本 5908e3a 的 T-45 M1；PM 保留其测试报告历史后再派 T-24 新候选。A 保持冻结，不自动做后续 todo。
+```
