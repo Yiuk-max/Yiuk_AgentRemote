@@ -34,7 +34,8 @@
 - **`expect_foreground_change` 只对 `click` / `click_target` / `drag` 有意义**。操作后前台没变仍然是 `ok:true`，但 `data.foreground_changed:false`、`verified:false`，并附 `foreground_title`（操作前）与 `foreground_after`（操作后）；变了才 `verified:true`。它和 `detect_change` 是两件事：`changed` / `changed_ratio` 仍然只表示像素变化。
 - **旧客户端不会静默通过断言**。设了 `expect_window_title` / `expect_foreground_change` 但设备没有回报"校验过"时返回 `FOREGROUND_UNVERIFIED`（并说明这次输入**可能已经发出**），不会把"没校验"回报成"已校验"；升级设备端客户端后才真正生效。
 - **每个工具单次 ≤30 秒**。等待参数（`wait_seconds` / `timeout_seconds` / `wait_for_approval_seconds`）上限统一 25 秒；更久的等待由 Agent 多次调用。
-- **坐标基于最近一次截图**。`take_screenshot` 返回 12 位 `screenshot_id`；`click` / `move_mouse` 带上它可避免用过期基准，不匹配返回 `STALE_SCREENSHOT`。
+- **坐标基于最近一次截图**。`take_screenshot` 返回 12 位 `screenshot_id`；`click` / `move_mouse` 带上它可避免用过期基准，不匹配返回 `STALE_SCREENSHOT`。坐标/视觉类工具的结果统一带 `scale`（输出宽/物理宽，4 位小数）、`coordinate_space:"screenshot"`、`coordinate_note`；`find_on_screen` / `click_target` 抓帧时若会话已有快照会沿用其输出宽度，返回的 bbox/center 与用户看到的那张图同比例。
+- **会话错误码区分**。`SESSION_EXPIRED`：进行中的会话已过期，重新 `request_connection`；`SESSION_ORPHANED`：平台抖动重连后，旧 connection 拥有的会话已不可用，重新申请（不自动恢复所有权、不重放操作）；`PERMISSION_DENIED`：会话仍被另一个在线操作者持有。
 - **设备可以用名字指定**。`device_id` 或 `device_name` 二选一；name 先精确（大小写不敏感）再包含匹配，命中多个返回 `DEVICE_AMBIGUOUS` 和候选。平台是内存态，重启后 id 会变，所以名字更稳。
 - **抓屏与鼠标操作优先原生通道**。`take_screenshot` / `click` / `move_mouse` 在设备上报对应能力
   （`screen.capture` / `input.click` / `input.move`）时由客户端执行，不再启动 PowerShell；
