@@ -234,6 +234,10 @@ private:
                           const QString &button, bool doubleClick, bool detectChange, int settleMs,
                           const std::atomic_bool *cancelled, QJsonObject *data, QString *code, QString *message);
 
+    // 会话已有最近一张快照时，返回它的输出宽度（maxWidth），让视觉抓帧与用户看到的
+    // 那张图同比例；没有快照时返回 0（保持物理全宽）。
+    int inheritedMaxWidth(const QString &sessionId) const;
+
     DeviceGate deviceGate_;
     // 图像模板的 ROI 缓存：只服务于 limit == 1 的只读查找（click_target 不用）。
     RoiCache roiCache_;

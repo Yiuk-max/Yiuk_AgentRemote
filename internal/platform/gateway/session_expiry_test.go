@@ -27,6 +27,62 @@ func waitSessionExpired(t *testing.T, operator *testClient, sessionID string) {
 	t.Fatal("session did not expire before deadline")
 }
 
+// 重连后旧会话 → SESSION_ORPHANED，以及真正的跨操作者（持有者仍在线）→ PERMISSION_DENIED。
+// 孤儿状态用 ForgetConnection 复现「socket 已断开、Detach 还没收敛会话」的窗口：
+// 会话仍是 approved/active，但持有它的连接已不在网关连接表里。
+func TestOrphanedSessionReconnectAndCrossOperator(t *testing.T) {
+	address, gw := startServer(t, nil)
+	device := dialClient(t, address)
+	device.auth(testOperatorPassword)
+	device.register("device-orphan", testDevicePassword)
+
+	// 记下操作者连接进入之前的连接集合，用来在之后反推出操作者的连接 ID。
+	before := map[string]bool{}
+	for _, id := range gw.ConnectionIDs() {
+		before[id] = true
+	}
+
+	operator1 := dialClient(t, address)
+	operator1.auth(testOperatorPassword)
+	operator1.send(protocol.Message{
+		Type: protocol.TypeRequestSession, DeviceID: "device-orphan", TemporaryPassword: testDevicePassword,
+		Purpose: "orphan me", Permissions: []string{"execute_command"},
+	})
+	created := operator1.recv(protocol.TypeSessionCreated)
+	if created.Status != protocol.StatusApproved {
+		t.Fatalf("direct status = %s, want approved", created.Status)
+	}
+	sessionID := created.SessionID
+	device.recv(protocol.TypeSessionStatus)
+
+	var ownerConn string
+	for _, id := range gw.ConnectionIDs() {
+		if !before[id] {
+			ownerConn = id
+		}
+	}
+	if ownerConn == "" {
+		t.Fatal("operator connection not found in the gateway table")
+	}
+
+	// 分支 1：持有者仍在线 → 真正的跨操作者访问，保持 PERMISSION_DENIED。
+	operator2 := dialClient(t, address)
+	operator2.auth(testOperatorPassword)
+	operator2.send(protocol.Message{Type: protocol.TypeExecuteCommand, SessionID: sessionID, RequestID: "steal", Command: "whoami"})
+	if errMsg := operator2.recv(protocol.TypeError); errMsg.Code != "PERMISSION_DENIED" {
+		t.Fatalf("cross-operator code = %s, want PERMISSION_DENIED", errMsg.Code)
+	}
+
+	// 分支 2：旧连接离开连接表但会话仍是 approved/active → SESSION_ORPHANED。
+	gw.ForgetConnection(ownerConn)
+	operator2.send(protocol.Message{Type: protocol.TypeExecuteCommand, SessionID: sessionID, RequestID: "orphan", Command: "whoami"})
+	orphan := operator2.recv(protocol.TypeError)
+	if orphan.Code != "SESSION_ORPHANED" {
+		t.Fatalf("orphan code = %s, want SESSION_ORPHANED", orphan.Code)
+	}
+	device.expectNone(150 * time.Millisecond)
+}
+
 // 同一所有者使用过期会话时，在 janitor 清理前后都稳定得到 SESSION_EXPIRED；
 // execute_command / execute_native / upload / download 四类操作都被拒绝，
 // 设备侧没有任何业务转发。

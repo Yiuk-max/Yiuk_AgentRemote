@@ -74,6 +74,10 @@ func TestFindOnScreenUsesNativeResult(t *testing.T) {
 	if data["screen_width"] != 2560 || data["width"] != 1568 {
 		t.Fatalf("geometry missing from the result: %#v", data)
 	}
+	// T-25：find_on_screen 同样带 scale（1568/2560=0.6125）与坐标空间标注。
+	if data["scale"] != 0.6125 || data["coordinate_space"] != "screenshot" {
+		t.Fatalf("coordinate fields missing from find result: scale=%#v space=%#v", data["scale"], data["coordinate_space"])
+	}
 
 	// 返回的截图 id 必须能直接用于点击：设备建了新基准，Go 侧要同步登记。
 	clicked := core.Call(context.Background(), Click, json.RawMessage(

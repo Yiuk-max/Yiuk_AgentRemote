@@ -246,16 +246,17 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 
 	// 点击用的是新抓的这一帧：把它的坐标基准登记到 Go 侧快照表，
 	// 这样后续 click / drag 带同一个 screenshot_id 也不会被判过期。
+	geometry := screenGeometry{
+		Left:         result.ScreenLeft,
+		Top:          result.ScreenTop,
+		ScreenWidth:  result.ScreenWidth,
+		ScreenHeight: result.ScreenHeight,
+		Width:        result.Width,
+		Height:       result.Height,
+	}
 	if validScreenshotID(result.ScreenshotID) {
 		if _, _, known := c.desktop.find(input.SessionID, result.ScreenshotID); !known {
-			c.desktop.remember(input.SessionID, screenshotRef{ID: result.ScreenshotID, Geometry: screenGeometry{
-				Left:         result.ScreenLeft,
-				Top:          result.ScreenTop,
-				ScreenWidth:  result.ScreenWidth,
-				ScreenHeight: result.ScreenHeight,
-				Width:        result.Width,
-				Height:       result.Height,
-			}})
+			c.desktop.remember(input.SessionID, screenshotRef{ID: result.ScreenshotID, Geometry: geometry})
 		}
 	}
 
@@ -341,6 +342,7 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 			data["verified"] = *result.ForegroundChanged
 		}
 	}
+	geometry.annotateCoordinates(data)
 	return data, nil
 }
 

@@ -52,6 +52,14 @@ func (s *Service) sessionProtocolError(err error) error {
 	case errors.Is(err, session.ErrSessionLimit):
 		return newProtocolError("SESSION_LIMIT", "session limit reached")
 	case errors.Is(err, session.ErrNotOwner):
+		// 孤儿会话：会话仍是 approved/active，但持有它的连接已不在接入层连接表里
+		// （典型：平台抖动重连后 connection id 变了）。这时明确告诉操作者重连即失效，
+		// 而不是含糊的 PERMISSION_DENIED；不自动恢复所有权、不泄露会话内容。
+		var notOwner *session.NotOwnerError
+		if errors.As(err, &notOwner) && notOwner.LiveSession && s.link != nil &&
+			!s.link.Alive(notOwner.OwnerConnectionID) {
+			return newProtocolError("SESSION_ORPHANED", "session belongs to a previous connection; call request_connection to start a new session")
+		}
 		return newProtocolError("PERMISSION_DENIED", "connection does not own the session")
 	case errors.Is(err, session.ErrNoPermission):
 		return newProtocolError("PERMISSION_DENIED", "session does not grant this permission")

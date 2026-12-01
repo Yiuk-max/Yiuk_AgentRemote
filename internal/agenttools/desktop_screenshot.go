@@ -198,7 +198,7 @@ func (c *Core) finishScreenshot(ctx context.Context, sessionID, devicePath strin
 	if strings.EqualFold(format, "jpeg") || strings.EqualFold(format, "jpg") {
 		mimeType = "image/jpeg"
 	}
-	return map[string]any{
+	result := map[string]any{
 		"screenshot_id": screenshotID,
 		"session_id":    sessionID,
 		"width":         geometry.Width,
@@ -211,7 +211,9 @@ func (c *Core) finishScreenshot(ctx context.Context, sessionID, devicePath strin
 		"size_bytes":    len(imageData),
 		// capture_source 说明这一张是设备原生抓屏还是旧脚本抓屏，便于排查版本混用。
 		"capture_source": source,
-	}, []Image{{MIMEType: mimeType, Data: imageData}}, nil
+	}
+	geometry.annotateCoordinates(result)
+	return result, []Image{{MIMEType: mimeType, Data: imageData}}, nil
 }
 
 // releaseNativeScreenshot 尽力让设备删除临时截图。

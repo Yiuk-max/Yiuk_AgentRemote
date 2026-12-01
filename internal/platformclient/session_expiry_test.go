@@ -115,6 +115,7 @@ func TestExecuteCommandErrorMappingAndNoImplicitRecovery(t *testing.T) {
 		wantHint bool
 	}{
 		{"SESSION_EXPIRED", true},
+		{"SESSION_ORPHANED", true},
 		{"INVALID_SESSION_STATE", false},
 		{"SESSION_NOT_FOUND", false},
 		{"PERMISSION_DENIED", false},
