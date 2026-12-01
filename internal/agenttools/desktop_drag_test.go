@@ -69,6 +69,13 @@ func TestDragUsesNativeChannel(t *testing.T) {
 	if screenFrom, ok := data["screen_from"].([]int); !ok || len(screenFrom) != 2 {
 		t.Fatalf("screen_from missing: %#v", data["screen_from"])
 	}
+	// T-25：drag 结果同样带统一坐标空间标注（1568/3840 → scale=0.4083）。
+	if data["scale"] != 0.4083 || data["coordinate_space"] != "screenshot" {
+		t.Fatalf("coordinate fields missing from drag result: scale=%#v space=%#v", data["scale"], data["coordinate_space"])
+	}
+	if note, _ := data["coordinate_note"].(string); note == "" {
+		t.Fatal("coordinate_note must be present in drag result")
+	}
 }
 
 func TestDragRequiresClientSupport(t *testing.T) {
