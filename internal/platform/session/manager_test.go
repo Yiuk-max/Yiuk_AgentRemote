@@ -288,3 +288,158 @@ func TestApproveRecordsOperatorPassword(t *testing.T) {
 		t.Fatalf("closed session must clear the password, got %q", closed.OperatorPassword)
 	}
 }
+
+// --- 过期语义回归（表驱动，合并独立验收断言） ---
+
+// approved/active 两态在 TTL 前/等于/后与 Expire 前后都稳定返回 ErrExpired。
+func TestAuthorizeTTLBoundaryApprovedAndActive(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		active bool
+	}{
+		{"approved", false},
+		{"active", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(1000, 0)
+			m := newTestManager(&now)
+			if _, err := m.Create("s", CreateRequest{
+				DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
+				Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.active {
+				if _, err := m.Activate("s", "op1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// TTL 前授权正常。
+			if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); err != nil {
+				t.Fatalf("before TTL: %v", err)
+			}
+			// 等于 TTL 边界即过期。
+			now = now.Add(10 * time.Minute)
+			if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+				t.Fatalf("at TTL got %v, want ErrExpired", err)
+			}
+			// TTL 之后仍 ErrExpired。
+			now = now.Add(time.Minute)
+			if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+				t.Fatalf("after TTL got %v, want ErrExpired", err)
+			}
+			// Expire 后一致。
+			if expired := m.Expire(); len(expired) != 1 || expired[0].Status != StatusExpired {
+				t.Fatalf("Expire returned %#v, want 1 expired", expired)
+			}
+			if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+				t.Fatalf("after Expire got %v, want ErrExpired", err)
+			}
+		})
+	}
+}
+
+// 所有权检查最先；pending/rejected/closed/interrupted 保持 ErrInvalidState；NoPermission/NotFound 不误标。
+func TestAuthorizeOwnerPriorityAndTerminalStates(t *testing.T) {
+	now := time.Unix(1000, 0)
+	m := newTestManager(&now)
+
+	create := func(id, deviceID string, passwordVerified bool) {
+		t.Helper()
+		if _, err := m.Create(id, CreateRequest{
+			DeviceID: deviceID, OperatorConnectionID: "op1", DeviceConnectionID: "dev-" + deviceID,
+			Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: passwordVerified,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 终态会话各自独立设备，避免超 max_sessions_per_device。
+	create("approved", "d1", true)
+	create("pending", "d1", false)
+	create("rejected", "d2", false)
+	if _, err := m.Reject("rejected", "dev-d2", "no"); err != nil {
+		t.Fatal(err)
+	}
+	create("closed", "d3", true)
+	if _, err := m.Close("closed", "done"); err != nil {
+		t.Fatal(err)
+	}
+	create("interrupted", "d4", true)
+	m.InterruptByDevice("d4", "device_disconnected")
+
+	// 有效会话：wrong-owner、wrong-permission、missing 各归其位。
+	if _, err := m.Authorize("approved", "op2", PermissionExecuteCommand); !errors.Is(err, ErrNotOwner) {
+		t.Fatalf("wrong owner got %v, want ErrNotOwner", err)
+	}
+	if _, err := m.Authorize("approved", "op1", PermissionReadFile); !errors.Is(err, ErrNoPermission) {
+		t.Fatalf("wrong permission got %v, want ErrNoPermission", err)
+	}
+	if _, err := m.Authorize("missing", "op1", PermissionExecuteCommand); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing got %v, want ErrNotFound", err)
+	}
+
+	// TTL 已过但 janitor 未运行：这些状态仍 ErrInvalidState，不统称 expired。
+	now = now.Add(11 * time.Minute)
+	for _, id := range []string{"pending", "rejected", "closed", "interrupted"} {
+		if _, err := m.Authorize(id, "op1", PermissionExecuteCommand); !errors.Is(err, ErrInvalidState) {
+			t.Fatalf("%s got %v, want ErrInvalidState", id, err)
+		}
+	}
+	// 本人 TTL 已过仍 ErrExpired；wrong-owner 在 TTL 已过（未 Expire）时仍 ErrNotOwner。
+	if _, err := m.Authorize("approved", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+		t.Fatalf("owner after TTL got %v, want ErrExpired", err)
+	}
+	if _, err := m.Authorize("approved", "op2", PermissionExecuteCommand); !errors.Is(err, ErrNotOwner) {
+		t.Fatalf("wrong owner after TTL got %v, want ErrNotOwner", err)
+	}
+	// Expire 后 wrong-owner 仍 ErrNotOwner（不泄露状态、不恢复授权）。
+	m.Expire()
+	if _, err := m.Authorize("approved", "op2", PermissionExecuteCommand); !errors.Is(err, ErrNotOwner) {
+		t.Fatalf("wrong owner on expired got %v, want ErrNotOwner", err)
+	}
+}
+
+// Authorize 返回过期错误但不得抢先终态化或清凭据；Expire 保留 closed_at/reason 并只清一次凭据。
+func TestAuthorizeNoPreTerminalizeAndExpireClearsCredential(t *testing.T) {
+	now := time.Unix(1000, 0)
+	m := newTestManager(&now)
+	if _, err := m.Create("s", CreateRequest{
+		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
+		Purpose: "help", PasswordVerified: false,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Approve("s", "dev1", "0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.Add(11 * time.Minute)
+	// 授权报过期，但不抢先终态化、不清凭据（janitor 独占清理）。
+	if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+		t.Fatalf("authorize got %v, want ErrExpired", err)
+	}
+	record, _ := m.Get("s")
+	if record.Status != StatusApproved {
+		t.Fatalf("Authorize must not pre-terminalize: %s", record.Status)
+	}
+	if record.OperatorPassword == "" {
+		t.Fatal("Authorize must not clear OperatorPassword")
+	}
+
+	// janitor 仍能拿到并清理：closed_at/reason 齐全、凭据只清一次。
+	expired := m.Expire()
+	if len(expired) != 1 {
+		t.Fatalf("Expire returned %d, want 1", len(expired))
+	}
+	record = expired[0]
+	if record.Status != StatusExpired || record.CloseReason != "expired" || record.ClosedAt.IsZero() {
+		t.Fatalf("unexpected expired record: %#v", record)
+	}
+	if record.OperatorPassword != "" {
+		t.Fatalf("expired session must clear password, got %q", record.OperatorPassword)
+	}
+	if again := m.Expire(); len(again) != 0 {
+		t.Fatalf("second Expire returned %d, want 0", len(again))
+	}
+}

@@ -123,3 +123,56 @@ func TestToolSurfaceCoversEveryCatalogEntry(t *testing.T) {
 		}
 	}
 }
+
+// TestDragGuardFieldRemovalIsDetected 把 drag 的任一前台断言字段从工具面删掉，
+// CompareSurface 必须报缺——防止 surface.go 与 catalog 一起漂移后反而“看起来一致”。
+func TestDragGuardFieldRemovalIsDetected(t *testing.T) {
+	full := listAdvertisedTools(t)
+	// 硬编码契约表（surface.go）的 drag RequiredFields 也必须包含两个 guard 字段。
+	for _, want := range ExpectedToolSurface {
+		if want.Name != "drag" {
+			continue
+		}
+		if !containsString(want.RequiredFields, "expect_window_title") || !containsString(want.RequiredFields, "expect_foreground_change") {
+			t.Fatalf("hardcoded drag RequiredFields missing guard fields: %#v", want.RequiredFields)
+		}
+	}
+	// 实际广告出来的 drag 工具面必须含两个 guard 字段（与 surface.go 契约表一致）。
+	if !containsString(full["drag"], "expect_window_title") || !containsString(full["drag"], "expect_foreground_change") {
+		t.Fatalf("advertised drag surface missing guard fields: %#v", full["drag"])
+	}
+	for _, field := range []string{"expect_window_title", "expect_foreground_change"} {
+		mutated := make(map[string][]string, len(full))
+		for name, props := range full {
+			mutated[name] = props
+		}
+		mutated["drag"] = removeField(full["drag"], field)
+		report := CompareSurface(mutated)
+		if !containsString(report.MissingFields["drag"], field) {
+			t.Fatalf("删除 drag.%s 应被报为缺失字段，实际 %v", field, report.MissingFields["drag"])
+		}
+	}
+	// guard 字段只是新增参数，不是新增工具：工具总数仍 26。
+	if len(full) != ExpectedToolCount() || ExpectedToolCount() != 26 {
+		t.Fatalf("工具总数漂移：实际 %d，期望 26", len(full))
+	}
+}
+
+func removeField(fields []string, target string) []string {
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if f != target {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func containsString(haystack []string, needle string) bool {
+	for _, item := range haystack {
+		if item == needle {
+			return true
+		}
+	}
+	return false
+}

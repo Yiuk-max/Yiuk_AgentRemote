@@ -44,7 +44,7 @@ var ExpectedToolSurface = []ToolSurface{
 	{Name: "take_screenshot", RequiredFields: []string{"session_id"}},
 	{Name: "click", RequiredFields: []string{"session_id", "x", "y"}},
 	{Name: "move_mouse", RequiredFields: []string{"session_id", "x", "y"}},
-	{Name: "drag", RequiredFields: []string{"session_id", "from", "to"}},
+	{Name: "drag", RequiredFields: []string{"session_id", "from", "to", "expect_window_title", "expect_foreground_change"}},
 	{Name: "press_keys", RequiredFields: []string{"session_id", "keys"}},
 	{Name: "type_text", RequiredFields: []string{"session_id", "text"}},
 

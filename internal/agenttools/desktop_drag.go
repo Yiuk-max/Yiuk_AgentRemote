@@ -3,6 +3,7 @@ package agenttools
 import (
 	"context"
 	"encoding/json"
+	"strings"
 )
 
 // drag：在设备上按住左键从 from 拖到 to。
@@ -25,6 +26,9 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		DurationMS   int    `json:"duration_ms"`
 		HoldMS       int    `json:"hold_ms"`
 		ScreenshotID string `json:"screenshot_id"`
+		// 前台断言（todo 38）：不传 = 不校验，保持旧行为。
+		ExpectWindowTitle      string `json:"expect_window_title"`
+		ExpectForegroundChange bool   `json:"expect_foreground_change"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
@@ -38,6 +42,9 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 	if input.From[0] == input.To[0] && input.From[1] == input.To[1] {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "from and to are the same point"}
 	}
+	input.ExpectWindowTitle = strings.TrimSpace(input.ExpectWindowTitle)
+	expectTitle := input.ExpectWindowTitle
+	guarded := expectTitle != "" || input.ExpectForegroundChange
 
 	// 坐标基准：与 click 相同的校验，避免拿过期截图去拖。
 	if err := c.requireFreshScreenshot(input.SessionID, input.ScreenshotID); err != nil {
@@ -63,6 +70,13 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		"hold_ms":       input.HoldMS,
 		"screenshot_id": latest.ID,
 	}
+	// expect_* 只在显式要求时下发：不带这两个参数的请求与旧客户端逐字节一致。
+	if expectTitle != "" {
+		arguments["expect_window_title"] = expectTitle
+	}
+	if input.ExpectForegroundChange {
+		arguments["expect_foreground_change"] = true
+	}
 	rawResult, err := c.invokeNative(ctx, input.SessionID, nativeDragOperation, arguments, nativeDragTimeoutSeconds)
 	if err != nil {
 		if isUnsupportedNative(err) {
@@ -83,6 +97,12 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		DurationMS int   `json:"duration_ms"`
 		HoldMS     int   `json:"hold_ms"`
 		Released   bool  `json:"released"`
+		// 前台断言的回执：与 click 同契约，用指针区分"字段缺失"与"false"。
+		// 旧客户端不会给这些字段（它静默忽略 expect_* 参数）。
+		ForegroundTitle    string `json:"foreground_title"`
+		ForegroundVerified *bool  `json:"foreground_verified"`
+		ForegroundAfter    string `json:"foreground_after"`
+		ForegroundChanged  *bool  `json:"foreground_changed"`
 	}
 	if err := json.Unmarshal(rawResult, &result); err != nil {
 		return nil, &Error{Code: "NATIVE_RESULT_INVALID",
@@ -96,7 +116,7 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 			Hint:    "先 take_screenshot 核对状态；必要时用 click 在同一位置补一次抬起"}
 	}
 
-	return map[string]any{
+	response := map[string]any{
 		"session_id":    input.SessionID,
 		"from":          result.From,
 		"to":            result.To,
@@ -107,5 +127,27 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		"screenshot_id": latest.ID,
 		"released":      true,
 		"input_source":  "native",
-	}, nil
+	}
+	// expect_* 是新契约：设备没回报"校验过"就不能当成校验通过。
+	// 旧客户端会静默忽略参数（照样拖了），所以这里必须失败而不是放行。
+	if guarded {
+		if result.ForegroundVerified == nil || !*result.ForegroundVerified {
+			return nil, foregroundUnverifiedError(Drag, expectTitle, result.ForegroundTitle)
+		}
+		response["foreground_verified"] = true
+		response["verified"] = true
+		if expectTitle != "" {
+			response["expect_window_title"] = expectTitle
+		}
+		if input.ExpectForegroundChange {
+			if result.ForegroundChanged == nil {
+				return nil, foregroundUnverifiedError(Drag, expectTitle, result.ForegroundTitle)
+			}
+			response["foreground_title"] = result.ForegroundTitle
+			response["foreground_after"] = result.ForegroundAfter
+			response["foreground_changed"] = *result.ForegroundChanged
+			response["verified"] = *result.ForegroundChanged
+		}
+	}
+	return response, nil
 }

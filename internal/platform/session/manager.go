@@ -300,6 +300,11 @@ func (m *Manager) Authorize(sessionID, operatorConnectionID, permission string) 
 	if sessionRecord.OperatorConnectionID != operatorConnectionID {
 		return nil, ErrNotOwner
 	}
+	// 已被 janitor 终态化的会话对本人明确报过期，而不是「状态不对」：
+	// 操作者需要知道要重新 request_connection，而不是改状态去撞运气。
+	if sessionRecord.Status == StatusExpired {
+		return nil, ErrExpired
+	}
 	if sessionRecord.Status != StatusApproved && sessionRecord.Status != StatusActive {
 		return nil, ErrInvalidState
 	}

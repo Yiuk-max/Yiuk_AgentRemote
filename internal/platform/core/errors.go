@@ -56,7 +56,7 @@ func (s *Service) sessionProtocolError(err error) error {
 	case errors.Is(err, session.ErrNoPermission):
 		return newProtocolError("PERMISSION_DENIED", "session does not grant this permission")
 	case errors.Is(err, session.ErrExpired):
-		return newProtocolError("SESSION_EXPIRED", "session has expired")
+		return newProtocolError("SESSION_EXPIRED", "session has expired; call request_connection to start a new session")
 	case errors.Is(err, session.ErrInvalidState):
 		return newProtocolError("INVALID_SESSION_STATE", "session is not in a state that permits this operation")
 	case errors.Is(err, session.ErrInvalidPurpose):
