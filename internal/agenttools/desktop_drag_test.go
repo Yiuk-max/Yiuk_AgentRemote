@@ -290,10 +290,11 @@ func TestDragGuardChangeResult(t *testing.T) {
 	cases := []struct {
 		name     string
 		changed  bool
+		after    string
 		envelope string
 	}{
-		{"unchanged", false, `{"from":[100,200],"to":[300,400],"screen_from":[163,326],"screen_to":[490,653],"duration_ms":800,"hold_ms":120,"released":true,"foreground_verified":true,"foreground_changed":false,"foreground_title":"记事本","foreground_after":"记事本"}`},
-		{"changed", true, dragVerifiedEnvelope},
+		{"unchanged", false, "记事本", `{"from":[100,200],"to":[300,400],"screen_from":[163,326],"screen_to":[490,653],"duration_ms":800,"hold_ms":120,"released":true,"foreground_verified":true,"foreground_changed":false,"foreground_title":"记事本","foreground_after":"记事本"}`},
+		{"changed", true, "无标题 - 记事本", dragVerifiedEnvelope},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -309,11 +310,11 @@ func TestDragGuardChangeResult(t *testing.T) {
 			if data["foreground_changed"] != tc.changed || data["verified"] != tc.changed {
 				t.Fatalf("changed/verified = %v/%v, want %v", data["foreground_changed"], data["verified"], tc.changed)
 			}
-			if title, ok := data["foreground_title"].(string); !ok || title == "" {
-				t.Fatalf("foreground_title（操作前）missing/empty: %#v", data["foreground_title"])
+			if data["foreground_title"] != "记事本" {
+				t.Fatalf("foreground_title（操作前）= %#v, want 记事本", data["foreground_title"])
 			}
-			if after, ok := data["foreground_after"].(string); !ok || after == "" {
-				t.Fatalf("foreground_after（操作后）missing/empty: %#v", data["foreground_after"])
+			if data["foreground_after"] != tc.after {
+				t.Fatalf("foreground_after（操作后）= %#v, want %q", data["foreground_after"], tc.after)
 			}
 		})
 	}
@@ -369,14 +370,26 @@ func TestDragGuardTitleOnly(t *testing.T) {
 }
 
 func TestDragGuardReleaseNotBypassed(t *testing.T) {
-	core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
-		return json.RawMessage(`{"from":[100,200],"to":[300,400],"duration_ms":800,"hold_ms":120,"released":false,` +
-			`"foreground_verified":true,"foreground_changed":true,"foreground_after":"X"}`), nil
-	})
-	resp := core.Call(context.Background(), Drag, json.RawMessage(
-		`{"session_id":"s1","from":[100,200],"to":[300,400],"expect_window_title":"记事本"}`))
-	if resp.OK || resp.Code != "DRAG_NOT_RELEASED" {
-		t.Fatalf("got %#v, want DRAG_NOT_RELEASED (guard must not bypass release)", resp)
+	cases := []struct {
+		name     string
+		envelope string
+	}{
+		{"released false", `{"from":[100,200],"to":[300,400],"duration_ms":800,"hold_ms":120,"released":false,` +
+			`"foreground_verified":true,"foreground_changed":true,"foreground_after":"X"}`},
+		{"released missing", `{"from":[100,200],"to":[300,400],"duration_ms":800,"hold_ms":120,` +
+			`"foreground_verified":true,"foreground_changed":true,"foreground_after":"X"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
+				return json.RawMessage(tc.envelope), nil
+			})
+			resp := core.Call(context.Background(), Drag, json.RawMessage(
+				`{"session_id":"s1","from":[100,200],"to":[300,400],"expect_window_title":"记事本"}`))
+			if resp.OK || resp.Code != "DRAG_NOT_RELEASED" {
+				t.Fatalf("got %#v, want DRAG_NOT_RELEASED (guard must not bypass release)", resp)
+			}
+		})
 	}
 }
 
