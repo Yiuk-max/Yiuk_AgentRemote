@@ -156,3 +156,152 @@ func TestMoveMouseForwardsDuration(t *testing.T) {
 		t.Fatalf("input_source = %#v", data["input_source"])
 	}
 }
+
+// dragForegroundCore 直接登记一张截图并让 nativeImpl 只处理 input.drag，
+// 供前台断言的用例复用（不需要真的抓屏）。
+func dragForegroundCore(t *testing.T, impl func(operation string, arguments json.RawMessage) (json.RawMessage, error)) (*Core, *nativeBackend) {
+	t.Helper()
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(_ string, operation string, arguments json.RawMessage) (json.RawMessage, error) {
+		return impl(operation, arguments)
+	}
+	core := NewCore(backend)
+	core.desktop.remember("s1", screenshotRef{ID: "0123456789ab", Geometry: screenGeometry{
+		ScreenWidth: 1000, ScreenHeight: 800, Width: 1000, Height: 800,
+	}})
+	return core, backend
+}
+
+func TestDragForwardsExpectationAndPropagatesMismatch(t *testing.T) {
+	var forwarded map[string]any
+	core, backend := dragForegroundCore(t, func(operation string, arguments json.RawMessage) (json.RawMessage, error) {
+		if operation != nativeDragOperation {
+			t.Fatalf("unexpected native operation %q", operation)
+		}
+		_ = json.Unmarshal(arguments, &forwarded)
+		return nil, &Error{
+			Code:    "FOREGROUND_MISMATCH",
+			Message: "前台窗口不匹配，没有发送任何输入事件",
+			Hint:    "先用 wait_for(window_title=…) 或 click 激活目标窗口",
+			Data:    map[string]any{"foreground_title": "Windows PowerShell", "sent": false},
+		}
+	})
+
+	response := core.Call(context.Background(), Drag, json.RawMessage(
+		`{"session_id":"s1","from":[1,2],"to":[30,40],"expect_window_title":" 记事本 "}`))
+	if response.OK || response.Code != "FOREGROUND_MISMATCH" {
+		t.Fatalf("got %#v, want FOREGROUND_MISMATCH", response)
+	}
+	if forwarded["expect_window_title"] != "记事本" {
+		t.Fatalf("expect_window_title was not forwarded (trimmed): %#v", forwarded)
+	}
+	if _, sent := forwarded["expect_foreground_change"]; sent {
+		t.Fatalf("expect_foreground_change must not be invented when omitted: %#v", forwarded)
+	}
+	data, _ := response.Data.(map[string]any)
+	if data["sent"] != false {
+		t.Fatalf("mismatch must report sent=false: %#v", data)
+	}
+	if backend.commands != 0 {
+		t.Fatalf("drag must not fall back to scripts: %d scripts", backend.commands)
+	}
+}
+
+func TestDragForegroundVerifiedFalseOrAbsentFailsClosed(t *testing.T) {
+	cases := []struct {
+		name     string
+		envelope string
+	}{
+		{"absent", `{"from":[1,2],"to":[30,40],"screen_from":[1,2],"screen_to":[30,40],"duration_ms":400,"hold_ms":50,"released":true}`},
+		{"false", `{"from":[1,2],"to":[30,40],"screen_from":[1,2],"screen_to":[30,40],"duration_ms":400,"hold_ms":50,"released":true,"foreground_verified":false}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
+				return json.RawMessage(tc.envelope), nil
+			})
+			response := core.Call(context.Background(), Drag, json.RawMessage(
+				`{"session_id":"s1","from":[1,2],"to":[30,40],"expect_window_title":"记事本"}`))
+			if response.OK || response.Code != "FOREGROUND_UNVERIFIED" {
+				t.Fatalf("got %#v, want FOREGROUND_UNVERIFIED", response)
+			}
+			data, _ := response.Data.(map[string]any)
+			if data["verified"] != false || data["expect_window_title"] != "记事本" {
+				t.Fatalf("unverified error must say so explicitly: %#v", data)
+			}
+		})
+	}
+}
+
+func TestDragExpectForegroundChangeReportsUnchanged(t *testing.T) {
+	core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(`{"from":[1,2],"to":[30,40],"screen_from":[1,2],"screen_to":[30,40],"duration_ms":400,"hold_ms":50,"released":true,` +
+			`"foreground_verified":true,"foreground_changed":false,"foreground_after":"记事本"}`), nil
+	})
+	response := core.Call(context.Background(), Drag, json.RawMessage(
+		`{"session_id":"s1","from":[1,2],"to":[30,40],"expect_foreground_change":true}`))
+	if !response.OK {
+		t.Fatalf("an unchanged foreground is still ok: %#v", response)
+	}
+	data, _ := response.Data.(map[string]any)
+	if data["foreground_changed"] != false || data["verified"] != false {
+		t.Fatalf("unchanged foreground must report changed=false / verified=false: %#v", data)
+	}
+	if data["foreground_after"] != "记事本" {
+		t.Fatalf("foreground_after = %#v", data["foreground_after"])
+	}
+}
+
+func TestDragVerifiedTitleAndChangeSuccess(t *testing.T) {
+	core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(`{"from":[1,2],"to":[30,40],"screen_from":[1,2],"screen_to":[30,40],"duration_ms":400,"hold_ms":50,"released":true,` +
+			`"foreground_verified":true,"foreground_changed":true,"foreground_after":"无标题 - 记事本"}`), nil
+	})
+	response := core.Call(context.Background(), Drag, json.RawMessage(
+		`{"session_id":"s1","from":[1,2],"to":[30,40],"expect_window_title":"记事本","expect_foreground_change":true}`))
+	if !response.OK {
+		t.Fatalf("drag failed: %#v", response)
+	}
+	data, _ := response.Data.(map[string]any)
+	if data["foreground_verified"] != true || data["verified"] != true {
+		t.Fatalf("a matched, changed expectation must report verified=true: %#v", data)
+	}
+	if data["expect_window_title"] != "记事本" || data["foreground_changed"] != true || data["foreground_after"] != "无标题 - 记事本" {
+		t.Fatalf("guarded success fields missing: %#v", data)
+	}
+}
+
+func TestDragGuardMissingChangeReceiptFailsClosed(t *testing.T) {
+	core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(`{"from":[1,2],"to":[30,40],"screen_from":[1,2],"screen_to":[30,40],"duration_ms":400,"hold_ms":50,"released":true,` +
+			`"foreground_verified":true}`), nil
+	})
+	response := core.Call(context.Background(), Drag, json.RawMessage(
+		`{"session_id":"s1","from":[1,2],"to":[30,40],"expect_foreground_change":true}`))
+	if response.OK || response.Code != "FOREGROUND_UNVERIFIED" {
+		t.Fatalf("got %#v, want FOREGROUND_UNVERIFIED (change receipt absent)", response)
+	}
+}
+
+func TestDragGuardDoesNotBypassRelease(t *testing.T) {
+	core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(`{"from":[1,2],"to":[30,40],"duration_ms":400,"hold_ms":50,"released":false,` +
+			`"foreground_verified":true,"foreground_changed":true,"foreground_after":"X"}`), nil
+	})
+	response := core.Call(context.Background(), Drag, json.RawMessage(
+		`{"session_id":"s1","from":[1,2],"to":[30,40],"expect_window_title":"记事本"}`))
+	if response.OK || response.Code != "DRAG_NOT_RELEASED" {
+		t.Fatalf("got %#v, want DRAG_NOT_RELEASED (guard must not bypass release)", response)
+	}
+}
+
+func TestDragRejectsMalformedResult(t *testing.T) {
+	core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(`not-json`), nil
+	})
+	response := core.Call(context.Background(), Drag, json.RawMessage(
+		`{"session_id":"s1","from":[1,2],"to":[30,40]}`))
+	if response.OK || response.Code != "NATIVE_RESULT_INVALID" {
+		t.Fatalf("got %#v, want NATIVE_RESULT_INVALID", response)
+	}
+}

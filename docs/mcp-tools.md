@@ -22,12 +22,15 @@
 - **`drag` 只走原生通道**。`from` / `to` 都是截图坐标，客户端在一笔事务里
   按下 → 沿确定性路径移动 → 抬起；只有确认释放才返回 `released:true`，否则
   `DRAG_NOT_RELEASED`。旧的脚本路径做不了"按住连续移动"，所以旧客户端返回
-  `UNSUPPORTED_CLIENT`，不回退。
+  `UNSUPPORTED_CLIENT`，不回退。`drag` 同样支持可选 `expect_window_title` /
+  `expect_foreground_change`：断言在客户端按下左键之前校验，不匹配返回
+  `FOREGROUND_MISMATCH` 且**一个 down 事件都不发**；省略两者则旧 payload 与
+  返回契约完全不变。
 - **提权窗口收不到合成输入**。任务管理器这类自动提权的窗口（实测 `elevated=1`）
   被 Windows 的 UIPI 挡住：`click` / `drag` 都会"成功返回但什么也没发生"。
   要么让客户端以同等完整性级别运行，要么改用键盘/命令行。
-- **输入只发给前台窗口，且可以要求校验**。`click` / `move_mouse` 按坐标投递不受影响；`press_keys` / `type_text` 落到当时的前台窗口。四个工具都回报 `foreground_title`，输入前先用 `wait_for(window_title=…)` 或 `click` 激活目标。`press_keys` / `type_text` / `click` / `click_target` 还支持可选 `expect_window_title`（子串匹配、大小写不敏感）：不匹配时**一个输入事件都不发**（`click` 连鼠标都不动），返回 `FOREGROUND_MISMATCH`，`data` 带 `foreground_title` / `expect_window_title` / `sent:false`；不传 = 不校验（旧行为完全不变）。校验点不在 MCP：脚本里是"读标题 → 判断 → 才发按键"，客户端里在 SendInput 之前（`click_target` 因此在"已定位、尚未发 down"那一刻）。
-- **`expect_foreground_change` 只对 `click` / `click_target` 有意义**。点击后前台没变仍然是 `ok:true`，但 `data.foreground_changed:false`、`verified:false`，并附 `foreground_title`（点击前）与 `foreground_after`（点击后）；变了才 `verified:true`。它和 `detect_change` 是两件事：`changed` / `changed_ratio` 仍然只表示像素变化。
+- **输入只发给前台窗口，且可以要求校验**。`click` / `move_mouse` 按坐标投递不受影响；`press_keys` / `type_text` 落到当时的前台窗口。四个工具都回报 `foreground_title`，输入前先用 `wait_for(window_title=…)` 或 `click` 激活目标。`press_keys` / `type_text` / `click` / `click_target` / `drag` 还支持可选 `expect_window_title`（子串匹配、大小写不敏感）：不匹配时**一个输入事件都不发**（`click` 连鼠标都不动，`drag` 连 down 都不发），返回 `FOREGROUND_MISMATCH`，`data` 带 `foreground_title` / `expect_window_title` / `sent:false`；不传 = 不校验（旧行为完全不变）。校验点不在 MCP：脚本里是"读标题 → 判断 → 才发按键"，客户端里在 SendInput 之前（`click_target` 因此在"已定位、尚未发 down"那一刻）。
+- **`expect_foreground_change` 只对 `click` / `click_target` / `drag` 有意义**。操作后前台没变仍然是 `ok:true`，但 `data.foreground_changed:false`、`verified:false`，并附 `foreground_title`（操作前）与 `foreground_after`（操作后）；变了才 `verified:true`。它和 `detect_change` 是两件事：`changed` / `changed_ratio` 仍然只表示像素变化。
 - **旧客户端不会静默通过断言**。设了 `expect_window_title` / `expect_foreground_change` 但设备没有回报"校验过"时返回 `FOREGROUND_UNVERIFIED`（并说明这次输入**可能已经发出**），不会把"没校验"回报成"已校验"；升级设备端客户端后才真正生效。
 - **每个工具单次 ≤30 秒**。等待参数（`wait_seconds` / `timeout_seconds` / `wait_for_approval_seconds`）上限统一 25 秒；更久的等待由 Agent 多次调用。
 - **坐标基于最近一次截图**。`take_screenshot` 返回 12 位 `screenshot_id`；`click` / `move_mouse` 带上它可避免用过期基准，不匹配返回 `STALE_SCREENSHOT`。
