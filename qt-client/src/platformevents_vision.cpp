@@ -93,8 +93,9 @@ QJsonObject MainWindow::runVisionSaveTemplate(const QString &sessionId, const QJ
     yiuk::vision::TemplateOutcome outcome;
     QString code;
     QString message;
+    const bool autoTighten = arguments.value(QStringLiteral("auto_tighten")).toBool(false);
     if (!vision->saveTemplate(sessionId, arguments.value(QStringLiteral("screenshot_id")).toString(), region,
-                              &outcome, &code, &message)) {
+                              autoTighten, &outcome, &code, &message)) {
         QString hint;
         if (code == QLatin1String("STALE_SCREENSHOT"))
             hint = QStringLiteral("重新 take_screenshot，模板只能从最近一帧裁剪");
@@ -111,6 +112,11 @@ QJsonObject MainWindow::runVisionSaveTemplate(const QString &sessionId, const QJ
         {QStringLiteral("region"),
          QJsonArray{outcome.region.left(), outcome.region.top(), outcome.region.left() + outcome.region.width(),
                     outcome.region.top() + outcome.region.height()}},
+        {QStringLiteral("original_region"),
+         QJsonArray{outcome.originalRegion.left(), outcome.originalRegion.top(),
+                    outcome.originalRegion.left() + outcome.originalRegion.width(),
+                    outcome.originalRegion.top() + outcome.originalRegion.height()}},
+        {QStringLiteral("tightened"), outcome.tightened},
     };
     return NativeOperationDispatcher::envelopeOk(data);
 }

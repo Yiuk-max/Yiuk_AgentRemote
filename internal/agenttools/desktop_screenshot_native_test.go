@@ -242,3 +242,92 @@ func TestValidScreenshotID(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateCaptureRegion(t *testing.T) {
+	geometry := screenGeometry{Width: 1568, Height: 980, ScreenWidth: 3840, ScreenHeight: 2400}
+	cases := []struct {
+		name      string
+		maxWidth  int
+		region    []int
+		hasLatest bool
+		code      string // 空表示合法
+	}{
+		{"no region", 0, nil, false, ""},
+		{"valid region", 0, []int{10, 20, 100, 200}, true, ""},
+		{"region with max_width", 1568, []int{10, 20, 100, 200}, true, "INVALID_ARGUMENT"},
+		{"empty area", 0, []int{10, 20, 10, 40}, true, "INVALID_ARGUMENT"},
+		{"negative origin", 0, []int{-1, 0, 10, 10}, true, "INVALID_ARGUMENT"},
+		{"out of bounds", 0, []int{0, 0, 2000, 100}, true, "INVALID_ARGUMENT"},
+		{"no snapshot", 0, []int{0, 0, 10, 10}, false, "SCREENSHOT_REQUIRED"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateCaptureRegion(tc.maxWidth, tc.region, geometry, tc.hasLatest)
+			if tc.code == "" {
+				if err != nil {
+					t.Fatalf("expected ok, got %v", err)
+				}
+				return
+			}
+			toolErr, ok := err.(*Error)
+			if !ok || toolErr.Code != tc.code {
+				t.Fatalf("got %v, want code %s", err, tc.code)
+			}
+		})
+	}
+}
+
+func TestTakeScreenshotRegionValidatesAndForwards(t *testing.T) {
+	// 没有快照时 region 必须 SCREENSHOT_REQUIRED，且不能去抓屏。
+	noShot := nativeBackendWithImage(t)
+	noShot.nativeImpl = func(string, string, json.RawMessage) (json.RawMessage, error) {
+		t.Fatal("native capture must not run without a snapshot")
+		return nil, nil
+	}
+	noCore := NewCore(noShot)
+	if resp := noCore.Call(context.Background(), TakeScreenshot, json.RawMessage(
+		`{"session_id":"s1","region":[0,0,100,100]}`)); resp.OK || resp.Code != "SCREENSHOT_REQUIRED" {
+		t.Fatalf("got %#v, want SCREENSHOT_REQUIRED", resp)
+	}
+
+	// region 与 max_width 互斥；越界拒绝。
+	conflict := NewCore(nativeBackendWithImage(t))
+	conflict.desktop.remember("s1", screenshotRef{ID: "aaaaaaaaaaaa",
+		Geometry: screenGeometry{Width: 1568, Height: 980, ScreenWidth: 3840, ScreenHeight: 2400}})
+	if resp := conflict.Call(context.Background(), TakeScreenshot, json.RawMessage(
+		`{"session_id":"s1","region":[0,0,100,100],"max_width":640}`)); resp.OK || resp.Code != "INVALID_ARGUMENT" {
+		t.Fatalf("got %#v, want INVALID_ARGUMENT for region+max_width", resp)
+	}
+	if resp := conflict.Call(context.Background(), TakeScreenshot, json.RawMessage(
+		`{"session_id":"s1","region":[0,0,2000,100]}`)); resp.OK || resp.Code != "INVALID_ARGUMENT" {
+		t.Fatalf("got %#v, want INVALID_ARGUMENT for out-of-bounds region", resp)
+	}
+
+	// 合法 region：转发 region + scale，且不发 max_width。
+	backend := nativeBackendWithImage(t)
+	var forwarded map[string]any
+	backend.nativeImpl = func(_ string, operation string, arguments json.RawMessage) (json.RawMessage, error) {
+		if operation != nativeScreenshotOperation {
+			t.Fatalf("unexpected native operation %q", operation)
+		}
+		_ = json.Unmarshal(arguments, &forwarded)
+		return captureEnvelope(), nil
+	}
+	core := NewCore(backend)
+	core.desktop.remember("s1", screenshotRef{ID: "aaaaaaaaaaaa",
+		Geometry: screenGeometry{Width: 1568, Height: 980, ScreenWidth: 3840, ScreenHeight: 2400}})
+	resp := core.Call(context.Background(), TakeScreenshot, json.RawMessage(
+		`{"session_id":"s1","region":[100,100,500,400],"scale":2.0}`))
+	if !resp.OK {
+		t.Fatalf("region screenshot failed: %#v", resp)
+	}
+	if region, ok := forwarded["region"].([]any); !ok || len(region) != 4 {
+		t.Fatalf("region was not forwarded: %#v", forwarded["region"])
+	}
+	if forwarded["scale"] != 2.0 {
+		t.Fatalf("scale was not forwarded: %#v", forwarded["scale"])
+	}
+	if _, sent := forwarded["max_width"]; sent {
+		t.Fatalf("max_width must not be sent with region: %#v", forwarded)
+	}
+}

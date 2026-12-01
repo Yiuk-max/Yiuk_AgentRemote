@@ -43,6 +43,13 @@ QString currentLayoutVersion();
 // 缩放使用平滑过滤：坐标要按输出图像尺寸换算，不能让像素格边界漂移。
 QImage scaleToWidth(const QImage &image, int maxWidth);
 
+// 把整屏截图按物理屏幕矩形裁剪。screenRect 是物理坐标，超出图像覆盖范围的边被裁掉。
+// image 必须覆盖 geometry 描述的那块虚拟桌面；裁剪失败（空交集）返回空图。
+QImage cropToScreenRect(const QImage &image, const ScreenGeometry &geometry, const QRect &screenRect);
+
+// 按倍率缩放（factor 相对物理像素）；factor<=0 或图像为空时返回原图。
+QImage scaleByFactor(const QImage &image, double factor);
+
 // 把图像编码写入指定路径；format 只接受 "png" / "jpeg"。
 // 写盘前按格式补充扩展名，失败时返回 false 并写入 error。
 bool saveImage(const QImage &image, const QString &path, const QString &format, int quality, QString *error);

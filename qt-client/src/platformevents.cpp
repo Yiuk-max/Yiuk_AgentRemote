@@ -688,6 +688,18 @@ void MainWindow::setupNativeOperations() {
             options.saveToDisk = arguments.value(QStringLiteral("save")).toBool(true);
             const QJsonValue quality = arguments.value(QStringLiteral("jpeg_quality"));
             if (quality.isDouble()) options.jpegQuality = quality.toInt();
+            // region（截图坐标，右下开区间）+ scale：局部裁剪与放大。region 非空时忽略 max_width。
+            const QJsonArray regionArray = arguments.value(QStringLiteral("region")).toArray();
+            if (regionArray.size() == 4) {
+                options.hasRegion = true;
+                options.region = QRect(regionArray.at(0).toInt(), regionArray.at(1).toInt(),
+                                       regionArray.at(2).toInt() - regionArray.at(0).toInt(),
+                                       regionArray.at(3).toInt() - regionArray.at(1).toInt());
+            }
+            double scale = 1.0;
+            const QJsonValue scaleValue = arguments.value(QStringLiteral("scale"));
+            if (scaleValue.isDouble()) scale = qBound(0.1, scaleValue.toDouble(), 4.0);
+            options.scale = scale;
 
             yiuk::vision::CaptureOutcome outcome;
             QString code;
