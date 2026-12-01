@@ -178,3 +178,63 @@ func TestPMAuthorizeDoesNotTerminalizeAndExpireStillCleans(t *testing.T) {
 		t.Fatalf("second Expire returned %d, want 0", len(again))
 	}
 }
+
+// --- 补强：active 状态 TTL 边界与 Expire 前后 ---
+
+func TestPMAuthorizeActiveStateTTLBoundary(t *testing.T) {
+	now := time.Unix(1000, 0)
+	m := pmManager(&now)
+	if _, err := m.Create("s", CreateRequest{
+		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
+		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// approved → active
+	if _, err := m.Activate("s", "op1"); err != nil {
+		t.Fatal(err)
+	}
+	// TTL 之前授权正常。
+	if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); err != nil {
+		t.Fatalf("active before TTL: %v", err)
+	}
+	// ==TTL 边界即过期。
+	now = now.Add(10 * time.Minute)
+	if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+		t.Fatalf("active at TTL got %v, want ErrExpired", err)
+	}
+	// 之后。
+	now = now.Add(time.Minute)
+	if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+		t.Fatalf("active after TTL got %v, want ErrExpired", err)
+	}
+	// Expire 后一致。
+	if expired := m.Expire(); len(expired) != 1 || expired[0].Status != StatusExpired {
+		t.Fatalf("Expire returned %#v, want 1 expired", expired)
+	}
+	if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+		t.Fatalf("active after expire got %v, want ErrExpired", err)
+	}
+}
+
+// --- 补强：wrong-owner 在 janitor 之前（TTL 已过、仍未 Expire）同样优先 ---
+
+func TestPMAuthorizeWrongOwnerBeforeJanitor(t *testing.T) {
+	now := time.Unix(1000, 0)
+	m := pmManager(&now)
+	if _, err := m.Create("s", CreateRequest{
+		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
+		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// TTL 已过但 janitor 尚未运行：状态仍是 approved。
+	now = now.Add(11 * time.Minute)
+	if _, err := m.Authorize("s", "op2", PermissionExecuteCommand); !errors.Is(err, ErrNotOwner) {
+		t.Fatalf("wrong owner before janitor got %v, want ErrNotOwner", err)
+	}
+	// 本人仍是过期（不是 ErrNotOwner）。
+	if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+		t.Fatalf("owner before janitor got %v, want ErrExpired", err)
+	}
+}
