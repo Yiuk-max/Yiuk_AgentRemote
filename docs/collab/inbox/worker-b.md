@@ -289,3 +289,18 @@ base: 86b5708ed1cfdb2da58e816c09a4723c0635faef
 summary: 设备端过期提示；原生 input.keys/input.type + 白名单 + 旧客户端脚本回退。
 need: 不碰 catalog/docs；platformevents.cpp 只改 close/session-updated 与 input.* 注册区块；QClipboard 恢复；不跑真机。
 ```
+
+### b03-worker-b-002
+
+```text
+id: b03-worker-b-002
+type: decision
+task: T-41 / T-46
+from: conductor
+to: worker-b
+commit: 6a3d30f768189c82b2a32f7a8912cac82346db9c
+summary: T-41/T-46 已合入 integrate/b03 候选；platformevents.cpp 与 Worker A 的改动自动合并无冲突。
+verified: closeRequested code/message 透传、expired 去重提示、input.keys/input.type 注册与平台白名单、Go 原生优先+脚本回退均有实际 diff/单测；PM 已跑 build/test。
+unverified: 真机键鼠注入与真实平台过期弹窗未跑；剪贴板非文本时不还原为已知行为。
+need: B 冻结，等 Tester 结论；注意 91fd72b 属 b02 遗留，已单独记录。
+```

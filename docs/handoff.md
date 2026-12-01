@@ -11,7 +11,7 @@
 **P0–P4 完成，P5 仍有多显示器/混合 DPI，P6 改为本地 Qt 构建/测试/打包，CI 仅负责 Go 与 Linux 产物。** 新安装包已生成；本轮本地 5 项 CTest 分批全部通过，交付 ZIP 客户端启动与本机桥鉴权冒烟通过，新安装包安装/卸载仍需另行验收。
 
 - 客户端：`yiuk-vision`（GDI 抓屏 / 快照 / 节流 / 设备门 / UIA / Windows OCR / OpenCV）+ `yiuk-input`（SendInput / 确定性轨迹 / 按键守卫 / 灰度变化检测）
-- 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` / `list_windows` / `window_at` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）
+- 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` / `list_windows` / `window_at` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）；`press_keys` / `type_text` 原生 `input.keys` / `input.type` 优先，旧客户端回退脚本
 - 没有平台时：本机 bridge 的 `POST /native` 走同一个分发器，`find_on_screen` / `click_target` / `drag` 同样可用
 - 本地交付包 **0.1.9**：绿色 ZIP 在 `Release\delivery\`，新增 ZIP 与安装包在 `Release\delivery-setup\`（见 §6）；每个包的 `build-info.txt` 记录打包时的 HEAD、Qt 版本与工作区状态。
 
@@ -30,7 +30,7 @@
 | 等待 | `wait`、`wait_for` |
 | 交互 | `ask_user`、`get_user_reply` |
 
-### 2.2 原生操作（白名单 10 项，全部已实现）
+### 2.2 原生操作（白名单 12 项，全部已实现）
 
 | 操作 | 说明 |
 | --- | --- |
@@ -39,6 +39,8 @@
 | `input.click` | 截图坐标 → 物理坐标、`detect_change` 前后采样 |
 | `input.move` | `duration_ms` 确定性 ease-in-out |
 | `input.drag` | 按下 → 路径 → 抬起；`released:true` 只在确认释放时返回 |
+| `input.keys` | VK 码数组 + repeat/interval；失败/取消时抬起已按下的键 |
+| `input.type` | `KEYEVENTF_UNICODE` 逐 UTF-16 单元；paste 走剪贴板并恢复原文本 |
 | `vision.find` | UIA 文本 / Windows OCR / OpenCV 模板匹配 |
 | `vision.click_target` | 客户端内 find→pick→click 一笔事务（歧义/未命中不发 down） |
 | `vision.save_template` | 从最近一帧保留的像素裁模板（原子写、配额、路径穿越校验） |

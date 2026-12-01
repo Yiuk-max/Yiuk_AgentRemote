@@ -236,3 +236,18 @@ base: 86b5708ed1cfdb2da58e816c09a4723c0635faef
 summary: take_screenshot region+scale；save_template auto_tighten。文件与验收见 inbox 正文。
 need: catalog/docs 归 A；platformevents.cpp 只改 screen.capture / vision.save_template 区块；不跑真机。
 ```
+
+### b03-worker-a-002
+
+```text
+id: b03-worker-a-002
+type: decision
+task: T-31 / T-35
+from: conductor
+to: worker-a
+commit: 45b225b8ab7cf677405e7b281870ff09c995636f + 19c5faa9d2b34f6e3ace64ebadb67d644be99f01
+summary: T-31/T-35 已合入 integrate/b03 候选；PM 复核后要求并已完成的 save_template 单一实现去重已生效。
+verified: region 物理矩形/缩放几何、auto_tighten 默认关闭与配额、Go 参数与错误分支单测，PM 已跑 build/test。
+unverified: 真机抓屏与真实图像收缩未跑，交 Tester 标记未验证。
+need: A 冻结，等 Tester 结论；T-32/T-33/T-34 下一轮再派。
+```
