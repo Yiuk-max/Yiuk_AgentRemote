@@ -1,5 +1,73 @@
 # worker-b 收件箱（append-only）
 
-> 只追加，不修改历史条目。一条一个 `### MSG-xxxx` 块，格式见 [../protocol.md](../protocol.md) §4。
-> 指挥处理完一轮后，把已处理条目整块移到 `archive/YYYY-MM-DD/worker-b.md`。
+> PM 唯一写者；原文件无历史消息。本轮主工作树快照为权威指令。
 
+### b01-worker-b-001
+
+```text
+id: b01-worker-b-001
+type: assign
+task: T-45
+owner: worker-b
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-b
+branch: work/b01/worker-b
+base: 4874521642539c89e93489341681c09fa9817542
+commit: none
+phase: 模型预检 → PM 确认后编码
+```
+
+## 目标与设计裁定
+
+T-45：把 drag 的 `expect_window_title` / `expect_foreground_change` 接通 catalog → native arguments → native 回执校验 → MCP 响应。
+PM 已读 `desktop_drag.go`、`desktop_input_native.go`、`qt-client/src/nativeops.cpp`：Qt 的 OperationTask 已从所有 operation arguments 登记 ForegroundExpectation，input::drag 投递点已支持断言，因此本切片只改 Go 接线，不改 Qt。
+
+- catalog 新参数与 click 同契约：title 为非空、最长 200 字符；change 为可选 bool；说明 mismatch 不发送 down、change 不发生为 ok + verified=false。
+- trim title；参数仅在非空或 change=true 时下发，省略两者的旧 native payload 和返回契约不变。
+- 解析回执用指针区分字段缺失/false。显式 guard 时必须拿到 foreground_verified=true；change=true 还必须有 foreground_changed，否则沿用 foregroundUnverifiedError 的失败封闭语义。不把旧客户端沉默当通过，不改已存在的安全承诺。
+- 透传 FOREGROUND_MISMATCH 错误及 data/hint；不存在 script fallback。native 返回成功仍必须 released=true，不能为了断言绕过抬起保证。
+- 成功 guarded 响应带 foreground_verified、verified、expect_window_title（如有）；change 请求带 foreground_after / foreground_changed；未变化 verified=false，不谎报完成前台切换。
+- 非目标：Qt 原生实现、keys/type 原生化、其他工具前台检查重构、视觉、坐标算法。
+- 旧客户端可能在忽略 guard 后已执行输入：Go 只能拒绝宣称验证成功，不可在文档声称这能撤销已发生动作；真机安全性质留到获准后验收。
+
+## 文件归属
+
+只可写：
+- `internal/agenttools/desktop_drag.go`、`desktop_drag_test.go`；
+- `internal/agenttools/catalog.go` 仅 Drag 条目；`catalog_test.go` / `schema_test.go` 仅 drag 新断言（优先放 desktop_drag_test.go 避免扩大 diff）；
+- `internal/mcpadapter/surface.go` 仅 drag 的 RequiredFields，以及 `contract_test.go` 仅对应缺字段负例；
+- `docs/mcp-tools.md` 仅 drag 使用契约/新增参数说明。
+
+以上公共文件本阶段独占给 B；不得改其他条目或 A 的文件，不改 todo、看板、协议，不创建 Tester 独立测试。
+
+## 验收断言
+
+1. 两字段在工具 schema 与构建后二进制 tools/list 中存在，非法类型、空白/超长 title 按 catalog 校验拒绝且没有 native 调用。
+2. 非空 title trim 后精确下发；change=true 下发；省略/false 不新增参数；旧路径其他测试继续通过。
+3. FOREGROUND_MISMATCH 不被包装成成功，保留 data 中 sent=false（mock 证据不等于真机零 down）。
+4. foreground_verified 缺失/false 与 change 回执缺失均失败封闭；明确区分 true / false / absent。
+5. change false → ok + verified=false，change true → ok + verified=true；有 title 且验证过可成功。
+6. released=false、畸形结果、陈旧截图、越界、无能力依然拒绝，无脚本回退，不影响原先坐标与时长返回。
+7. surface 独立硬编码字段已同步；删除任一 guard 字段的模拟 surface 应被检测出来，工具总数仍 26。
+
+## 自测与交付
+
+预检阶段仅核对分支/基线并阅读任务，返回 ready/blocked，不编码、不测试；PM 确认实际模型后 resume。
+编码阶段：gofmt 本人文件；`go test -count=1 ./internal/agenttools ./internal/mcpadapter`；`go build -o bin/yiuk-mcp.exe ./cmd/yiuk-mcp && go run ./cmd/mcp-surface -exe bin/yiuk-mcp.exe -json`，只检测本工作树新构建。不连接平台、不运行桌面/Qt。
+仅提交获准文件，交付精确 SHA、实际结果、未验证项。依赖：与 T-24 无重叠；引用 `todo.md`、协议、role-worker、desktop_foreground_test.go 与 nativeops.cpp。任何跨范围需求先提问。
+
+### b01-worker-b-002
+
+```text
+id: b01-worker-b-002
+type: decision
+task: T-45
+from: conductor
+to: worker-b
+base: 4874521642539c89e93489341681c09fa9817542
+commit: none
+summary: 已处理预检 ready；PM 已核对实际子会话 model_change 与 assistant 模型均为 deepseek/deepseek-v4-pro。已通过 Agent resume 批准范围内编码、自测与精确提交。
+verified: clean branch/HEAD 由角色预检核对；PM 读取子会话模型元数据；无 fallback。
+unverified: 尚无生产代码交付与验收结果；真机未授权。
+need: 按 001 的文件边界/断言执行；交付即结束，不自动连做。
+```

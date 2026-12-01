@@ -3,19 +3,31 @@
 > **唯一写者：项目经理（PM / Conductor）**。Worker / Tester 通过子任务结果或各自 outbox 上报，不直接改本表。
 > 状态取值：待办 / 已派发 / 进行中 / 待验收 / 完成 / 打回 / 阻塞。规则见 [protocol.md](protocol.md)。
 
-## 本轮组织准备
+## 本轮 b01（2026-12-01）
 
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
-- 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。
-- 当前阶段：**角色文档准备；尚未启动子 Agent、创建本轮分支/工作树或运行测试**。
-- DeepSeek 模型：`deepseek/deepseek-v4-pro`，已在 `.pi/agents/worker-a.md`、`worker-b.md`、`tester.md` 的 frontmatter 固定；本机列表已核实，API 连通性与 `/agents` 实际解析待启动时验证。
-- 本轮基线 / 候选 / 主线合入 SHA：未冻结 / 未生成 / 未合入。
+- 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
+- 当前阶段：**三个角色预检均 ready；PM 已核对实际子会话模型并批准 A/B 并行编码、Tester 编写 M0。尚无交付 SHA、候选或验收结果。**
+- 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
+- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。候选：未生成；主线合入：无。
+- 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
 
-| 角色 | 建议首轮任务（未派发） | 分支模板 | 当前状态 |
-| --- | --- | --- | --- |
-| worker-a | T-24 会话过期错误明确化 | `work/<batch>/worker-a` | 待办 |
-| worker-b | T-45 drag 前台断言参数接线 | `work/<batch>/worker-b` | 待办 |
-| tester | M0 检查表 → M1 单任务 → M2 集成回归 | `test/<batch>/tester` | 待办 |
+| 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 / 阶段 |
+| --- | --- | --- | --- | --- |
+| worker-a | T-24 会话过期错误明确化 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 进行中 / 已批准编码；agent `f99b6e52-2ea7-4a9` |
+| worker-b | T-45 drag 前台断言参数接线 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 进行中 / 已批准编码；agent `ff132bd0-d1a5-4ed` |
+| tester | T-24/T-45 M0 检查表 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / M0 计划；agent `662250e1-a2e3-4db` |
+| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 待办 / 等交付 |
+
+派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
+
+### 范围 / 集成约束
+
+- A：Authorize 识别已 expired 状态；保持 owner 优先与 janitor 清理；SESSION_EXPIRED 提示重申请。T-44/T-41/T-26 不自动连做。
+- B：drag 参数与回执接线；独占 catalog 的 Drag 条目、surface 的 drag 字段和文档 drag 小节；不改 Qt，不重构其他工具。
+- Tester：先提交 M0 计划；任一完整 Worker SHA 到达即可 M1，报告/补充测试合入新候选后复验。
+- T-45 的真实 zero-down/拖动行为需获准后 M3；未授权、未运行不记通过，M4 暂不放行。
+- T-22/T-23 按 todo 明确暂不做；其他视觉/窗口增强保留后续批次，不抢占本轮。
 
 ## 历史任务快照（保留追溯，不代表本轮角色已启动）
 
@@ -36,6 +48,6 @@
 
 ## 共享资源与待确认
 
-- 本轮启动前检查 `/agents` 模型解析、冻结基线并创建独立工作树；当前不执行开发。发现模型 unavailable/fallback 时停止，不接受继承父模型继续运行。
+- 本轮持久工作树及模型预检已完成；后续发现模型 unavailable/fallback 仍须停止。当前没有真机/共享 Qt 锁，无实际设备操作许可。
 - 独立工作树采用独立 Qt 构建目录。确需共享构建或真机时，由 PM 在**主工作树**登记 `locks/`；真机须先获用户许可。锁超时先核实，不自动抢占。
 - 历史 T-42/T-27 的真机验收状态需读报告复核，不因代码已提交就标记验收完成。

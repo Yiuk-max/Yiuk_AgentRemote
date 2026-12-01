@@ -1,5 +1,71 @@
 # worker-a 收件箱（append-only）
 
-> 只追加，不修改历史条目。一条一个 `### MSG-xxxx` 块，格式见 [../protocol.md](../protocol.md) §4。
-> 指挥处理完一轮后，把已处理条目整块移到 `archive/YYYY-MM-DD/worker-a.md`。
+> PM 唯一写者；原文件无历史消息。本轮所有指令以此主工作树快照为准。
 
+### b01-worker-a-001
+
+```text
+id: b01-worker-a-001
+type: assign
+task: T-24
+owner: worker-a
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-a
+branch: work/b01/worker-a
+base: 4874521642539c89e93489341681c09fa9817542
+commit: none
+phase: 模型预检 → PM 确认后编码
+```
+
+## 目标与设计裁定
+
+T-24：同一所有者使用过期会话时，在 janitor 清理前后稳定返回 `SESSION_EXPIRED`，明确提示重新 `request_connection`。根因已由 PM 核对：`session.Manager.Authorize` 在 TTL 检查之前拒绝非 approved/active 状态，导致 `Expire()` 已标记 expired 后变为 `ErrInvalidState`；`core/errors.go` 已有 ErrExpired 映射，无需另创错误码。
+
+- 所有权检查保持最先；其他操作者访问过期会话仍是 `PERMISSION_DENIED`，不泄露状态、不恢复授权。
+- 在 Authorize 状态判断中明确处理 `StatusExpired → ErrExpired`；approved/active 的 TTL 边界继续拒绝。
+- 不在 Authorize 中抢先终态化，否则可能绕过 janitor 的通知、任务终止与凭据清理。
+- 保持 pending/rejected/closed/interrupted 的既有错误语义，不因 ExpiresAt 已过去而统称 expired。
+- `core/errors.go` 的过期文案明确说明重新申请会话；`platformclient/client.go` 收到 `SESSION_EXPIRED` 时可增加专用 Hint（重申请，不自动重放）。其他错误不受影响。
+- 非目标：T-44 重连所有权、T-41 Qt UI、滑动续期、上传、宽泛状态机重构；不修改 Activate/Approve/Reject，若发现关联缺陷单独上报。
+
+## 文件归属
+
+只可写：
+- `internal/platform/session/manager.go`（Authorize 小节）与 `manager_test.go`；
+- `internal/platform/core/errors.go`（ErrExpired 文案）及新建 `errors_session_expiry_test.go`；
+- `internal/platformclient/client.go`（sendStreamingRequest 错误转换小节），新建 `session_expiry_test.go`；
+- 新建 `internal/platform/gateway/session_expiry_test.go`（复用现有网关模拟 harness，无真实设备）。
+
+其余文件只读；新增需求先向 PM 申请。不改 catalog、docs、todo、其他角色测试。
+
+## 验收断言
+
+1. 可控时钟：TTL 之前授权正常，等于 TTL 和之后均 ErrExpired；Expire 前/后及重复调用一致。
+2. 过期后 wrong-owner 仍 ErrNotOwner；不存在仍 ErrNotFound；pending/rejected/closed/interrupted 仍 ErrInvalidState；有效会话权限不足仍 ErrNoPermission。
+3. Expire 仍返回待清理会话，保留 closed_at/close_reason=expired、清除 OperatorPassword；授权错误不能吞掉 janitor 清理。
+4. 模拟平台协议层至少覆盖 execute_command / execute_native / upload / download 的过期拒绝，设备侧没有任何业务转发；使用项目已有 harness，无新部署或真实平台连接。
+5. MCP/backend 可见 SESSION_EXPIRED 且提示 request_connection；不自动重新执行原操作，非过期错误不误标。
+
+## 自测与交付
+
+预检阶段仅检查分支/基线、阅读角色与任务，返回 ready/blocked，不编码、不测试。PM 确认实际运行模型后再 resume。
+编码阶段：gofmt 检查本人文件；`go test -count=1 ./internal/platform/session ./internal/platform/core ./internal/platform/gateway ./internal/platformclient`；`go test -race -count=1 ./internal/platform/session ./internal/platformclient`（工具链不足如实阻塞）。任何 Qt/桌面 interop 环境变量必须清空，跳过项单列。
+交付仅提交以上具体文件，给精确 SHA、实际命令与结果、未覆盖项与风险。自测不是最终验收。
+
+依赖：与 T-45 无文件重叠；无须先等 B。参考 `todo.md`、`docs/key-architecture.md`、`docs/collab/protocol.md`、`docs/prompts/role-worker.md`、`internal/platform/core/janitor.go`、各 handler 的 Authorize 调用与 gateway 模拟测试。真机/部署/安装/提权均未授权。
+
+### b01-worker-a-002
+
+```text
+id: b01-worker-a-002
+type: decision
+task: T-24
+from: conductor
+to: worker-a
+base: 4874521642539c89e93489341681c09fa9817542
+commit: none
+summary: 已处理预检 ready；PM 已核对实际子会话 model_change 与 assistant 模型均为 deepseek/deepseek-v4-pro。已通过 Agent resume 批准范围内编码、自测与精确提交。
+verified: clean branch/HEAD 由角色预检核对；PM 读取子会话模型元数据；无 fallback。
+unverified: 尚无生产代码交付与验收结果；真机未授权。
+need: 按 001 的文件边界/断言执行；交付即结束，不自动连做。
+```

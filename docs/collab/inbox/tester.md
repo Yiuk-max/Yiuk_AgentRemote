@@ -1,5 +1,58 @@
 # tester 收件箱（append-only）
 
-> 只追加，不修改历史条目。一条一个 `### MSG-xxxx` 块，格式见 [../protocol.md](../protocol.md) §4。
-> 指挥处理完一轮后，把已处理条目整块移到 `archive/YYYY-MM-DD/tester.md`。
+> PM 唯一写者；原文件无历史消息。本轮主工作树快照为权威指令。
 
+### b01-tester-001
+
+```text
+id: b01-tester-001
+type: assign
+task: T-24 / T-45（M0）
+owner: tester
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-tester
+branch: test/b01/tester
+base: 4874521642539c89e93489341681c09fa9817542
+commit: none
+phase: 模型预检 → PM 确认后 M0 计划
+```
+
+## 范围与依赖
+
+先只读核对工作树/基线和角色文件并返回 ready/blocked；此预检不写报告、不测试。PM 核对实际模型后 resume 准备 M0。
+
+主工作树任务快照（只读）：
+- `E:/Yiuk_AgentRemote/docs/collab/inbox/worker-a.md`：T-24 的设计、可写文件和 5 组断言；
+- `E:/Yiuk_AgentRemote/docs/collab/inbox/worker-b.md`：T-45 的设计、可写文件和 7 组断言。
+
+M0 仅在测试工作树新建 `docs/collab/reports/b01-m0-plan.md`，提交报告；不得改生产代码或 Worker 的单测。可读所有源码；独立测试文件预留给后续 M1：`internal/platform/session/pm_b01_expiry_acceptance_test.go`、`internal/platformclient/pm_b01_expiry_acceptance_test.go`、`internal/agenttools/pm_b01_drag_acceptance_test.go`、`internal/mcpadapter/pm_b01_surface_acceptance_test.go`；M0 不提前编写这些测试。
+
+## M0 交付
+
+逐条把任务断言映射为测试手段，区分纯离线、进程内模拟、受控回环测试与真实桌面/平台；列明局限、预期命令、不可被 mock 证明的性质。特别检查 expired 前后、wrong-owner 优先、janitor 仍清理、各种业务不转发；drag 省略兼容、缺回执失败封闭、抬起保证、surface 负例。
+
+报告绑定当前基线，明确它只是计划，不是验收通过。T-45 必要真机项：受控 fixture 里 title mismatch 真正 zero-down、匹配可拖、切换/不切换结果，需用户许可与独占锁后另派，不运行。历史 T-27/T-38 真机项仍未验证，不自动纳入本轮通过。
+
+## 阶段安排
+
+任一 Worker 完整提交后 PM 会给精确 SHA 和同步指令再开展 M1，不等另一人。M0 报告提交会造成测试分支偏离基线，必须上报 SHA；后续由 PM 安排合入或新建阶段分支，禁止 reset 丢报告。
+M2 预期 `gofmt -l internal cmd`、`go build ./...`、`go vet ./...`、`go test -count=1 ./...` 与相关 race、新构建 MCP surface，记录 SKIP/环境限制。清空所有桌面 Qt interop opt-in 环境变量；Go 内自建临时 harness 可测试，不连接用户实际平台/设备。
+
+模型为 DeepSeek V4 Pro（不支持图片），不得声称目视验证图片。所有真机抓屏/UIA/输入/安装/提权/外部平台会话均未授权。
+交付：报告提交 SHA、检查表摘要、环境风险、必须用户许可的清单。不得自行启动 M1/M2、合入 main 或改看板。
+
+### b01-tester-002
+
+```text
+id: b01-tester-002
+type: decision
+task: T-24 / T-45 M0
+from: conductor
+to: tester
+base: 4874521642539c89e93489341681c09fa9817542
+commit: none
+summary: 已处理预检 ready；PM 已核对实际子会话 model_change 与 assistant 模型均为 deepseek/deepseek-v4-pro。已通过 Agent resume 批准编写并提交 M0 计划（不测试）。
+verified: clean branch/HEAD 由角色预检核对；PM 读取子会话模型元数据；无 fallback。
+unverified: 尚无生产代码交付与验收结果；真机未授权。
+need: 按 001 的文件边界/断言执行；交付即结束，不自动连做。
+```
