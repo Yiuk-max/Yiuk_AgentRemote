@@ -124,3 +124,19 @@ verified: clean/diff-check；生产只新增显式 change 分支的 foreground_t
 unverified: 独立R1复验未运行；Qt真机仍未授权。
 need: 已纳入集成暂存136f5574a9e8ecb3bb7278ce63aabd0cf0a06cb5；Tester当前T24 M1仍固定f88971f，已steer通知不切版本。等T24报告纳入后再派新候选复验及M2。B保持冻结，不连做新todo。
 ```
+
+### b01-worker-b-006
+
+```text
+id: b01-worker-b-006
+type: assign
+task: T45 R2
+from: conductor
+to: worker-b
+base: 062f41e310038d9a027ab228ce164fc075db4808
+commit: none
+summary: M3空标题已真机复现，报告062f41e已核对并ff纳入/B已同步。仅nativeops.cpp checked+expectChange成功分支补foreground_title=actualTitle，及nativeops_test.cpp无输入回归。新构建若耗时只交SHA+未验证；不重建全项目、不跑Go、不操作桌面。
+verified: 实际三文件diff与报告已核对，clean/diff-check；PM确认无fixture进程残留。
+unverified: M3零down/matching/unchanged未运行，M4未放行。
+need: 已通过Agent并行派发；保持文件边界，精确SHA交付，不自宣通过。
+```

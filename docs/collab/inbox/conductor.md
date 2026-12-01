@@ -180,3 +180,35 @@ verified: T45 R1及Go M2离线通过报告已核对；新增active/owner/帧计�
 unverified: 真机零down/匹配drag/change/title尚无结果；Qt空标题风险待真机，生产未合main。
 need: 仅userquestion_interop.cpp新增--drag fixture、pm_b01_drag_qt_test.go、新M3报告和M2准确性更正可写；新建Tester build-b01-m3编译当前Qt，不用旧exe。优先复现Qt成功无foreground_title，失败保留证据不修production。M2不得凭非verbose输出声称无SKIP，Qt opt-in默认skip须明记；用户已授权不再误写未授权。操作只限fixture、自有进程/临时bridge，无安装提权外部设备无关应用，恢复清理并上报精确SHA与实际证据。完整命令/范围已Agent送达。
 ```
+
+### b01-conductor-010-worker-b
+
+```text
+id: b01-worker-b-006
+type: assign
+task: T45 R2
+from: conductor
+to: worker-b
+base: 062f41e310038d9a027ab228ce164fc075db4808
+commit: none
+summary: M3空标题已真机复现，报告062f41e已核对并ff纳入/B已同步。仅nativeops.cpp checked+expectChange成功分支补foreground_title=actualTitle，及nativeops_test.cpp无输入回归。新构建若耗时只交SHA+未验证；不重建全项目、不跑Go、不操作桌面。
+verified: 实际三文件diff与报告已核对，clean/diff-check；PM确认无fixture进程残留。
+unverified: M3零down/matching/unchanged未运行，M4未放行。
+need: 已通过Agent并行派发；保持文件边界，精确SHA交付，不自宣通过。
+```
+
+### b01-conductor-010-tester
+
+```text
+id: b01-tester-010
+type: assign
+task: M3测试准备修订
+from: conductor
+to: tester
+base: 062f41e310038d9a027ab228ce164fc075db4808
+commit: none
+summary: 已接收062f41e打回，当前不再注入输入；仅现有fixture/pm_b01_drag_qt_test.go及新b01-m3-test-notes.md可写。matching传title、changed显式arm-switch、unchanged、物理up、cursor恢复、窗口避让和子测试错误归属最小修订。准备提交即交回，等B修复后PM再派新候选一次增量定向复验。
+verified: 实际三文件diff与报告已核对，clean/diff-check；PM确认无fixture进程残留。
+unverified: M3零down/matching/unchanged未运行，M4未放行。
+need: 已通过Agent并行派发；保持文件边界，精确SHA交付，不自宣通过。
+```

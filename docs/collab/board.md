@@ -7,17 +7,17 @@
 
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
 - 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
-- 当前阶段：**Tester 已交付 `1e380c0`：T45 R1 和组合候选 `0ccf965` 的 Go M2 离线通过，T24 证据已补强；PM 已核对实际四文件并 ff 纳入。用户已授权真机，M3 正式派发，当前生产候选 `1e380c0`，M3/M4 尚无通过结论。**
+- 当前阶段：**M3 关键路径已复现 Qt 成功回包空标题，报告/测试 `062f41e` 已核对并纳入，T45 正式打回 R2。B 最小修 Qt wrapper；Tester 并行收紧现有 fixture 断言，不运行新输入、不重跑 Go 全量。M3/M4 未通过。**
 - 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
-- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前冻结候选：`1e380c0aa49285e27333c8c1222ca18243816c6f`；主线生产代码合入：无。
+- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前集成版本：`062f41e310038d9a027ab228ce164fc075db4808`（含失败证据，非放行候选）；主线生产代码合入：无。
 - 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
 
 | 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 / 阶段 |
 | --- | --- | --- | --- | --- |
 | worker-a | T-24 会话过期错误明确化 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 待验收 / M1 离线通过，等待最新候选 M2；冻结 `64db790`，未派下一任务 |
-| worker-b | T-45 drag 前台断言参数接线 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 待验收 / R1 `5814ea8` 已冻结；两文件范围合规，未派下一任务 |
-| tester | T-45 M3 真实 Qt bridge + fixture | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / 已派候选 `1e380c0`，独占设备锁，独立Qt构建 |
-| PM | 候选核对、M3协调、最终候选复验 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 最新冻结 `1e380c0`；未合入 main |
+| worker-b | T-45 R2 Qt 成功标题 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 进行中 / base `062f41e`，仅 nativeops.cpp/nativeops_test.cpp |
+| tester | 真机 fixture 可靠性修订 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / base `062f41e`，不运行新输入，等修复后定向复验 |
+| PM | 候选核对、M3协调 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 当前 `062f41e`，失败证据已保留；未合入 main |
 
 派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
 
@@ -37,6 +37,14 @@
 - T24 M1：报告/独立测试提交 `a6884624bb4afb945564fc60678bc4e331dea1c7`，PM 已核对实际三文件、完整报告与测试，clean/diff-check 干净；Tester 对 `f88971f` 的 A1-A5 判定离线通过，四包 test/vet 与两包 race 通过。当前证据局限：active TTL 未直接独立覆盖，NoReplay 仅检查两次显式调用仍 expired；已在下一阶段派补精确计数/状态断言，不扩张旧报告结论。
 - 最新候选 `0ccf965c844d34dcb2c232c50413640d04ecb111` 已合入 A688462 的报告/测试和 B R1，integration clean。Tester 已获 ff-only 同步命令：先 T45 R1 独立复验，再同版本全量 M2（gofmt/build/vet/test/race/new MCP surface）。新补充测试提交纳入后仍需最终候选复验。
 - 此阶段仅准 Tester 修改两份独立 expiry 测试并新增 `reports/b01-m1-t45-r1.md`、`reports/b01-m2.md`；不改生产/Worker测试/既有报告。无真实桌面或实际平台许可，所有 Qt opt-in SKIP 必须单列，不计真机通过。
+
+### M3 打回与快速修复
+
+- Tester `062f41e310038d9a027ab228ce164fc075db4808`：3 文件范围合规，工作树 clean/diff-check 干净；PM 已读完整 fixture、Go 真机测试和报告并 ff 纳入 integration/B。
+- 真机只跑 change_true 单分支，真实响应 `foreground_verified=true, changed=true, after=Secondary, foreground_title="", released=true`，复现空标题，**打回**。mismatch零事件、matching计数、unchanged分支均未运行，不当通过。进程已由Tester清理，PM确认无fixture残留。
+- R2：B 仅在 Qt wrapper checked+expectChange 成功分支返回 actualTitle，并补 dispatcher 无输入回归；不重建全套、不重跑Go，不占用设备。
+- Tester 测试修订：matching传真实title；changed显式arm-switch；补unchanged；物理button-up、cursor恢复、窗口避让和子测试错误归属。只改已建fixture/Go测试和新notes，准备完成即交，不再次扩建设施。修复合并后复用build-b01-m3增量构建、一次定向测试。
+- PM注意：原change_true未显式arm-switch，因此旧证据只证明空标题，不宣称已控制验证完整change矩阵。旧M2无SKIP表述亦须新notes澄清（默认四Qt opt-in未启用）。
 
 ### 时效调整（用户反馈“测试太慢了”）
 

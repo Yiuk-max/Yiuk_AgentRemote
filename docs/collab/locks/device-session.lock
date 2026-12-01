@@ -1,11 +1,11 @@
 owner: tester
 task: b01 / T-45 M3
-state: M3-dispatched-exclusive
+state: M3-rejected-fixture-cleaned-reserved-for-recheck
 started: 2026-12-01T09:18:00Z
 expires: 2026-12-01T10:18:00Z
 authorization: Owner explicitly said "tester有点久了，可以真机测试" in current conversation.
 device: local Windows interactive desktop (E:/Yiuk_AgentRemote development host); MCP list_devices returned no listed remote device.
-candidate: 1e380c0aa49285e27333c8c1222ca18243816c6f (offline report and hardening tests preserved)
+candidate: 062f41e310038d9a027ab228ce164fc075db4808 (failed M3 evidence preserved; no further input until new recheck dispatch)
 allowed: Build candidate Qt in isolated tester worktree; read desktop/foreground; launch controlled fixture and local ephemeral bridge; mouse drag only inside fixture; title mismatch zero-down; matching drag; foreground changed/unchanged; restore cursor/foreground and close own test processes.
 forbidden: unrelated applications, external device/platform sessions, installation/uninstallation, elevation/UAC, credentials disclosure, stopping unrelated processes, Worker concurrent UI activity.
 notes: Explicit M3 dispatch b01-tester-009 sent by Agent resume. Test harness scope: userquestion_interop.cpp new --drag fixture only, pm_b01_drag_qt_test.go, M3 report, M2 report accuracy corrections. Dispatch does not imply completed input or passed checks. Lock expiry never grants takeover. PM handles image review because DeepSeek role has no image input.
