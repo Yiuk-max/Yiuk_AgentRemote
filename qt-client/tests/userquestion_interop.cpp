@@ -2,14 +2,18 @@
 // Isolate LOCALAPPDATA before launching; the Go test uses a temporary directory.
 #include "mainwindow.h"
 #include "yiukdialog.h"
+#include "input/inputcontroller.h"
 
 #include <QApplication>
 #include <QJsonDocument>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QScreen>
 #include <cstdio>
+#include <functional>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #endif
@@ -33,6 +37,48 @@ QPushButton *buttonWithText(QWidget *root, const QString &text) {
         if (button->text() == text) return button;
     return nullptr;
 }
+
+// 拖动验收专用：只在自己的窗口上统计真实鼠标事件（down/move-with-left/up），
+// 不把坐标当作物理坐标——物理坐标由 Win32 GetCursorPos 另行回报。
+struct DragStats {
+    int down = 0;
+    int move = 0;
+    int up = 0;
+    QPoint lastDown;
+    QPoint lastUp;
+};
+
+class DragSurface final : public QWidget {
+public:
+    DragSurface(DragStats &stats) : stats_(stats) {}
+    std::function<void()> onLeftDown;
+
+protected:
+    void mousePressEvent(QMouseEvent *event) override {
+        if (event->button() != Qt::LeftButton) return;
+        ++stats_.down;
+        stats_.lastDown = event->globalPosition().toPoint();
+        output(QJsonObject{{"drag_event", "down"},
+                           {"x", stats_.lastDown.x()}, {"y", stats_.lastDown.y()}});
+        if (onLeftDown) onLeftDown();
+    }
+    void mouseMoveEvent(QMouseEvent *event) override {
+        if (!(event->buttons() & Qt::LeftButton)) return;
+        ++stats_.move;
+        const QPoint pos = event->globalPosition().toPoint();
+        output(QJsonObject{{"drag_event", "move"}, {"x", pos.x()}, {"y", pos.y()}});
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        if (event->button() != Qt::LeftButton) return;
+        ++stats_.up;
+        stats_.lastUp = event->globalPosition().toPoint();
+        output(QJsonObject{{"drag_event", "up"},
+                           {"x", stats_.lastUp.x()}, {"y", stats_.lastUp.y()}});
+    }
+
+private:
+    DragStats &stats_;
+};
 }  // namespace
 
 #ifdef Q_OS_WIN
@@ -196,6 +242,112 @@ int main(int argc, char **argv) {
         });
         housekeeping.start();
         QTimer::singleShot(60000, &app, [&] { app.exit(9); });
+        return app.exec();
+    }
+
+    if (app.arguments().contains(QStringLiteral("--drag"))) {
+        // 真实 MainWindow + 真实 native dispatcher 的拖动验收窗口。拖动落点只在本
+        // fixture 自己的两个窗口上，绝不落到无关应用。物理坐标由 Win32 GetCursorPos
+        // 另行回报（status），不把 Qt 逻辑坐标直接当物理。
+        DragStats stats;
+        bool switchAfterDown = false;
+
+        auto *surface = new QWidget;
+        surface->setWindowTitle(QStringLiteral("Yiuk Drag Test"));
+        surface->resize(560, 320);
+        surface->setStyleSheet("background: #f3f6fb;");
+        auto *layout = new QVBoxLayout(surface);
+        layout->setContentsMargins(16, 16, 16, 16);
+        auto *hint = new QLabel(QStringLiteral("在此空白区域按住左键拖动"));
+        hint->setObjectName("dragHint");
+        layout->addWidget(hint, 0, Qt::AlignTop);
+        auto *area = new DragSurface(stats);
+        area->setObjectName("dragSurface");
+        area->setStyleSheet("background: #ffffff; border: 1px solid #cbd5e1;");
+        layout->addWidget(area, 1);
+
+        auto *secondary = new QWidget;
+        secondary->setWindowTitle(QStringLiteral("Secondary"));
+        secondary->resize(360, 200);
+        secondary->setStyleSheet("background: #eef2f7;");
+
+        area->onLeftDown = [&] {
+            if (switchAfterDown) {
+                switchAfterDown = false;
+#ifdef Q_OS_WIN
+                QTimer::singleShot(150, &app, [secondary] {
+                    forceForeground(reinterpret_cast<HWND>(secondary->winId()));
+                });
+#endif
+            }
+        };
+
+        surface->show();
+        surface->raise();
+        surface->activateWindow();
+        secondary->show();
+#ifdef Q_OS_WIN
+        forceForeground(reinterpret_cast<HWND>(surface->winId()));
+#endif
+        const QRect surfRect = surface->geometry();
+        const QRect areaRect(area->mapToGlobal(QPoint(0, 0)), area->size());
+        output(QJsonObject{
+            {"ready", true},
+            {"window_title", surface->windowTitle()},
+            {"surface_x", surfRect.x()}, {"surface_y", surfRect.y()},
+            {"surface_w", surfRect.width()}, {"surface_h", surfRect.height()},
+            {"area_x", areaRect.x()}, {"area_y", areaRect.y()},
+            {"area_w", areaRect.width()}, {"area_h", areaRect.height()},
+            {"dpr", surface->devicePixelRatioF()},
+        });
+
+        QTimer housekeeping;
+        housekeeping.setInterval(120);
+        QObject::connect(&housekeeping, &QTimer::timeout, &app, [&] {
+            for (auto *button : window.findChildren<QPushButton *>())
+                if (button->text() == QStringLiteral("批准")) { button->click(); break; }
+            const auto commandFile = qEnvironmentVariable("YIUK_QUESTION_CONTROL");
+            if (commandFile.isEmpty() || !QFile::exists(commandFile)) return;
+            QFile command(commandFile);
+            if (!command.open(QIODevice::ReadOnly)) return;
+            const auto action = command.readAll().trimmed();
+            command.close();
+            QFile::remove(commandFile);
+            if (action == "quit") {
+                app.quit();
+            } else if (action == "status") {
+#ifdef Q_OS_WIN
+                POINT cursor{};
+                GetCursorPos(&cursor);
+                output(QJsonObject{
+                    {"status", true},
+                    {"down", stats.down}, {"move", stats.move}, {"up", stats.up},
+                    {"last_down_x", stats.lastDown.x()}, {"last_down_y", stats.lastDown.y()},
+                    {"last_up_x", stats.lastUp.x()}, {"last_up_y", stats.lastUp.y()},
+                    {"cursor_x", static_cast<int>(cursor.x)}, {"cursor_y", static_cast<int>(cursor.y)},
+                    {"foreground_title", yiuk::input::foregroundTitle()},
+                });
+#endif
+            } else if (action == "reset") {
+                stats = DragStats{};
+                output(QJsonObject{{"reset", true}});
+            } else if (action == "activate-primary") {
+#ifdef Q_OS_WIN
+                forceForeground(reinterpret_cast<HWND>(surface->winId()));
+#endif
+                output(QJsonObject{{"activated", "primary"}, {"foreground_title", yiuk::input::foregroundTitle()}});
+            } else if (action == "activate-secondary") {
+#ifdef Q_OS_WIN
+                forceForeground(reinterpret_cast<HWND>(secondary->winId()));
+#endif
+                output(QJsonObject{{"activated", "secondary"}, {"foreground_title", yiuk::input::foregroundTitle()}});
+            } else if (action == "arm-switch") {
+                switchAfterDown = true;
+                output(QJsonObject{{"armed", true}});
+            }
+        });
+        housekeeping.start();
+        QTimer::singleShot(120000, &app, [&] { app.exit(9); });
         return app.exec();
     }
 
