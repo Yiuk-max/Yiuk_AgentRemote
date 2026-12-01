@@ -42,6 +42,12 @@ public:
         // 设置此选项后，连接将固定使用 TLS 1.2
         bool forceTls12 = false;
         bool enabled = true;
+        // 链路与重连时间常量：默认值与线上行为一致，测试用毫秒级值覆盖。
+        int heartbeatIntervalMs = 15000;
+        int linkStaleMs = 45000;
+        int connectTimeoutMs = 12000;
+        int reconnectBaseDelayMs = 1000;
+        int reconnectMaxDelayMs = 30000;
     };
 
     explicit PlatformClient(QObject *parent = nullptr);
@@ -55,6 +61,11 @@ public:
     bool isRegistered() const { return registered_; }
     QString connectionId() const { return connectionId_; }
     QString state() const { return state_; }
+    // 链路是否仍被认为存活：最近 linkStaleMs 内收到过平台帧。
+    bool linkAlive() const;
+    int reconnectAttempts() const { return reconnectAttempts_; }
+    // 当前排程的重连延迟（秒）；无排程返回 0。
+    int reconnectDelaySeconds() const;
 
     // 设备端操作
     void sendUserReply(const QJsonObject &reply);
@@ -122,6 +133,10 @@ signals:
     void credentialsRenewed(const QString &password, int version);
     void platformError(const QString &code, const QString &message);
     void connectionError(const QString &message);
+    // 心跳看门狗判定超过 linkStaleMs 无入站帧时发射一次，链路已失效并转入重连。
+    void linkLost(const QString &reason);
+    // 一次失败建连后排程重试：delaySeconds 为退避延迟，attempt 为第几次尝试（从 1 起）。
+    void reconnectScheduled(int delaySeconds, int attempt);
     // 服务器证书无法验证时发出
     // 用户必须明确确认信任该指纹后，客户端才会连接
     void certificateUntrusted(const QString &fingerprint, const QString &subject,
@@ -135,12 +150,16 @@ private slots:
     void onSocketError(QAbstractSocket::SocketError error);
     void sendDeviceHeartbeat();
     void reconnectIfNeeded();
+    void checkLinkAlive();
+    void onConnectTimeout();
 
 private:
     void sendProtocolMessage(const QJsonObject &message);
     void dispatchPlatformMessage(const QJsonObject &message);
     void setState(const QString &state);
     void scheduleReconnect();
+    void handleSocketFailure();
+    void touchLinkAlive();
     void retryWithoutProxy();
     void beginWebSocketHandshake();
     // 仅发送平台认证请求；设备注册和远程会话申请由后续消息驱动。
@@ -151,6 +170,10 @@ private:
     QTcpSocket *socket_ = nullptr;
     QTimer heartbeatTimer_;
     QTimer reconnectTimer_;
+    QTimer linkWatchdogTimer_;
+    QTimer connectTimeoutTimer_;
+    qint64 lastInboundFrameMs_ = 0;
+    int scheduledReconnectDelayMs_ = 0;
     Config config_;
     QByteArray receiveBuffer_;
     QByteArray websocketHandshakeKey_;
