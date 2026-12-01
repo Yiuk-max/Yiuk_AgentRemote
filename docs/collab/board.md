@@ -38,6 +38,13 @@
 - 最新候选 `0ccf965c844d34dcb2c232c50413640d04ecb111` 已合入 A688462 的报告/测试和 B R1，integration clean。Tester 已获 ff-only 同步命令：先 T45 R1 独立复验，再同版本全量 M2（gofmt/build/vet/test/race/new MCP surface）。新补充测试提交纳入后仍需最终候选复验。
 - 此阶段仅准 Tester 修改两份独立 expiry 测试并新增 `reports/b01-m1-t45-r1.md`、`reports/b01-m2.md`；不改生产/Worker测试/既有报告。无真实桌面或实际平台许可，所有 Qt opt-in SKIP 必须单列，不计真机通过。
 
+### 时效调整（用户反馈“测试太慢了”）
+
+- PM 已通过 steer 收紧正在执行的 M3：停止扩用例/复杂设施，不重跑已绿 Go 全量门禁；在自然安全检查点尽快交回实际进度。
+- 若 fixture 已可运行，仅优先一次最短真实 matching+change 请求核验空标题；复现即交失败证据，不等全部分支。未可运行则保存进度并报告具体阻塞，不继续无限造设施。
+- 先保证鼠标释放与自有进程清理；未做的剩余 M3 项明确未验证，不能用缩范围替代放行。
+- 目前尚未收到本次加急后的实际执行结果，不预报通过或完成时间。
+
 ### 最新离线交付与真机派工
 
 - Tester 提交 `1e380c0aa49285e27333c8c1222ca18243816c6f`，仅两报告与两独立 expiry 测试增强，工作树 clean、diff-check 干净；PM 核对新增 active边界、owner优先、mock精确帧计数与INVALID_SESSION_STATE Hint测试，已 ff 纳入。
