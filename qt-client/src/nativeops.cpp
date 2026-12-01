@@ -66,6 +66,7 @@ QJsonObject withForegroundExpectation(const QJsonObject &envelope,
     data.insert(QStringLiteral("foreground_verified"), expectation.checked());
     if (expectation.checked() && expectation.expectChange()) {
         const QString after = foregroundAfterClick(expectation.actualTitle(), cancelled);
+        data.insert(QStringLiteral("foreground_title"), expectation.actualTitle());
         data.insert(QStringLiteral("foreground_after"), after);
         data.insert(QStringLiteral("foreground_changed"), after != expectation.actualTitle());
     }
