@@ -247,3 +247,66 @@ verified: report-only diff核对，main与被测internal/qt-client/cmd/go.mod/go
 unverified: 安装发布、外部平台端到端、其他三个旧Qt opt-in及历史T27/T38真机不纳入通过；本轮未重复全仓build/vet/test。
 need: 本轮完成，角色停止，分支工作树保留不清理；后续todo重新派工。
 ```
+
+### b05-tester-001
+
+```text
+id: b05-tester-001
+type: assign
+task: T-49
+owner: tester
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-tester
+branch: test/b05/tester
+base: a3b50c6e394726836d6332fc431d9c9935092055
+commit: none
+phase: M0 计划 → 等 PM 给出候选 SHA 后 M1
+```
+
+## 本轮背景
+
+用户上报：平台断联后 Qt 客户端仍显示"平台：已连接"，点"断开平台"没反应，实际早已断开。
+PM 已实测复现并写成 `docs/collab/b05-bug-diagnosis.md`（D1 无入站存活检测、D2 建连失败后零重试、
+D3 残留 socket 静默 return + 孤儿模态框）。
+
+- worker-a（T-47，`work/b05/worker-a`）：`qt-client/src/platformclient.{h,cpp}` 存活检测 + 重连闭环
+  + `qt-client/tests/platform_link_test.cpp`（进程内假平台，A1–A6）+ CMake 里
+  `yiuk-platform-link-test` 与由 `if(EXISTS ...)` 守护的 `yiuk-platform-link-acceptance-test`。
+- worker-b（T-48，`work/b05/worker-b`）：`platformlink.cpp` / `pages_settings.cpp` /
+  `sessionflow.cpp` / `mainwindow.h` 的界面状态、按钮不可 no-op、断线清理模态框。
+
+## M0：现在就可以准备（不需要候选代码）
+
+产出检查表草稿，列出每条断言与判定方法。契约（PM 锁定，两个 Worker 都以此为准）：
+
+1. `state()` 仍只有 `disconnected|connecting|authenticating|connected`；`connected` ⇒ 链路真的活着；
+   `connecting` 不代表存活。
+2. 平台静默（TCP 保持打开但不回任何帧）→ 最迟 `heartbeatIntervalMs + linkStaleMs` 内变成
+   `disconnected`，并排程重连。
+3. 建连失败（端口拒绝/不可达/握手超时）→ 不允许无限期停在 `connecting`，必须按指数退避持续重试；
+   服务端恢复后能自动重新 `connected`。
+4. `disconnectFromPlatform()` 四种状态下立即 `disconnected`、停心跳与排程、重复调用安全，
+   且**即使状态本来就是 disconnected 也要再发一次 `stateChanged`**（UI 刷新依赖它）。
+5. 界面文案/按钮只由 `state()` 推导；点击两个分支都有可见反馈，没有"既不断开也不连接"的路径。
+6. 断线时：平台会话标 `interrupted`、`exec()` 中的模态框被关闭、托盘提示一次且恢复后复位。
+
+## M1：拿到 PM 给的候选 SHA 后
+
+- 允许新建**独立**测试 `qt-client/tests/platform_link_acceptance_test.cpp`（CMake 目标已由
+  worker-a 用 `if(EXISTS ...)` 守护，你只需放文件）。要求：自己的假平台实现（不要复用 A 的
+  测试代码），至少覆盖：A) 平台静默 → ≤2s（用缩短的 Config）判定掉线并排程重连；
+  B) 端口拒绝后 ≥3 次重试，服务端起来后自动 `connected`；C) `disconnectFromPlatform()`
+  在 connected/connecting 下都立即 disconnected、且再发一次 `stateChanged`、之后不再自动重连。
+  断言必须看实际发出的信号序列，不许"等一会儿看没崩"。
+- 独立跑 worker-a 的 `ctest -R yiuk-platform-link-test`，但**不把 A 的通过当作你的结论**；
+  审查 A 的测试是否弱化断言（例如只看最终状态不看 `reconnectScheduled`/`linkLost` 次数）。
+- 审查 worker-b 的实际 diff（只读）：文案是否只由 `state()` 推导、按钮是否可能无反应、
+  断线清理是否可能误标"用户拒绝"、托盘去重是否正确。给出可复现的代码位置论证。
+- Qt 构建：`build-b05-tester`，`cmake --build ... --target yiuk-device-assist
+  yiuk-platform-link-test yiuk-platform-link-acceptance-test`。
+
+## 明确不在本轮范围
+
+- 真实平台端到端（Gateway+core+Redis+TLS 证书）、真机界面观感、公网丢包链路。不要自行起平台进程
+  或操作真实桌面；这些需要 PM 转达用户许可。未做的项按"未验证"记录，不要写成通过。
+- 不修生产代码、不改 Worker 的测试文件、不改看板/main。
