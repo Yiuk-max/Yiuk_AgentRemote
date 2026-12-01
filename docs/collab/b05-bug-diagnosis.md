@@ -91,3 +91,32 @@ PM 已实测：`state == "connected"`（D1 半开）时点击"断开平台"**能
 - 真机/真实平台端到端（需要 Gateway + core + Redis + TLS 证书；本轮不做，记为 M3 未验证）。
 - 平台侧 `heartbeat_timeout_sec=45` 与客户端 `linkStaleMs` 的取值关系只在单元测试里验证，
   未在跨公网高丢包链路上实测。
+
+## 修复后的回归（同一套复现装置，`E:/tmp/pcrepro`）
+
+用集成候选 `efbca39` 重新编译同一个夹具（`pcrepro_fixed.exe`），复现命令不变：
+
+**D1 平台静默（`--mode silent`）**
+
+```text
+[    46ms] state -> connected
+[ 45052ms] state -> disconnected      ← 45s 无入站帧后判定掉线（linkStaleMs）
+[ 46042ms] state -> connecting
+[ 46060ms] state -> connected         ← 1s 后自动重连（假平台仍然静默，会再判一次）
+```
+
+**D2 端口拒绝，平台 14s 后才上线**
+
+```text
+[  4078ms] connectionError: 服务器拒绝连接…
+[  4078ms] state -> disconnected
+[  5084ms] state -> connecting         ← 退避 1s
+[  9125ms] state -> disconnected
+[ 11133ms] state -> connecting         ← 退避 2s
+[ 14190ms] state -> authenticating
+[ 14191ms] state -> connected         ← 平台一上线就自己连上，不需要用户点按钮
+```
+
+离线测试 `qt-client/tests/platform_link_test.cpp` 把这套时序固化进 CTest
+（S1 正常 / S2 静默 / S3 拒绝后重试 / S4 RST 重连 / S5 断开语义 / S6 connecting 下断开 /
+S7 残留 socket 建连），28 条断言 7.8s 跑完。

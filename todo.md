@@ -9,9 +9,11 @@
 
 > 27/38 的代码已完成但**真机复验仍挂 M4**（`expect_window_title` 不匹配时是否真做到"一个键都不发"）。
 
-## 进行中（b05）
+## 已完成（2026-12-01，b05）
 
-- 47 客户端断线重连：平台静默/半开时客户端没有入站存活检测，界面永远"已连接"；首次建连失败后不再重试，状态卡在"连接中"；残留 socket 下 `connectToPlatform()` 静默 return、孤儿模态框吞点击 → T-47（`PlatformClient`）+ T-48（界面/按钮/断线清理）。诊断见 `docs/collab/b05-bug-diagnosis.md`。
+- 47 客户端断线重连（T-47 `efbca39` + T-48 `f2a4e0b`）：入站存活检测（`linkStaleMs` 45s 无平台帧即判掉线）、单次建连超时、失败必排程重试（1/2/4/8/16/30s）、`connectToPlatform()` 不再静默 return、`disconnectFromPlatform()` 总是通知 UI；界面文案只由 `state()` 推导、按钮点击必有反馈、断线关孤儿模态框并提示一次托盘。诊断与证据见 `docs/collab/b05-bug-diagnosis.md`。
+- 自验：Qt CTest 6/6 通过（新增 `yiuk-platform-link-test` 28 断言）；原始假平台复现装置回归通过。**非 Tester 独立验收**（用户指令本轮不派 Tester）。
+- 未验证：真机界面观感、真实平台端到端（Gateway+core+Redis+TLS）、公网丢包下 `linkStaleMs` 取值。
 
 ## 已完成（2026-12-01，b02）
 

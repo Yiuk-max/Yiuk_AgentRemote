@@ -3,7 +3,7 @@
 > **唯一写者：项目经理（PM / Conductor）**。Worker / Tester 通过子任务结果或各自 outbox 上报，不直接改本表。
 > 状态取值：待办 / 已派发 / 进行中 / 待验收 / 完成 / 打回 / 阻塞。规则见 [protocol.md](protocol.md)。
 
-## 本轮 b05（2026-12-01，进行中）
+## 本轮 b05（2026-12-01，完成）
 
 - 用户指令：熟悉项目，做**客户端断线重连平台**；已知 bug = 平台断联后客户端仍显示已连接、
   点"断开平台"没反应、实际早已断开。
@@ -16,10 +16,25 @@
 
 | 角色 | 本轮任务 | 独立工作树 | 分支 | 状态 |
 | --- | --- | --- | --- | --- |
-| worker-a | T-47 `PlatformClient` 存活检测 + 重连闭环 + 假平台离线测试 | `E:/Yiuk_AgentRemote-worker-a` | `work/b05/worker-a` | 已派发 |
-| worker-b | T-48 界面状态/按钮/断线清理（不依赖 A 新 API） | `E:/Yiuk_AgentRemote-worker-b` | `work/b05/worker-b` | 已派发 |
+| worker-a | T-47 `PlatformClient` 存活检测 + 重连闭环 | `E:/Yiuk_AgentRemote-worker-a` | `work/b05/worker-a` | 被用户打断：未提交，PM 接管其 WIP 并补齐 |
+| worker-b | T-48 界面状态/按钮/断线清理 | `E:/Yiuk_AgentRemote-worker-b` | `work/b05/worker-b` | 完成：`f2a4e0b` |
 | tester | T-49 取消派发 | `E:/Yiuk_AgentRemote-tester` | `test/b05/tester` | 用户指令：不派 Tester |
-| PM | 集成 `integrate/b05`、**自验**、文档、todo | 主目录 | `integrate/b05` | 进行中 |
+| PM | 集成 `integrate/b05`、自验、文档、todo | 主目录 | `integrate/b05` | 完成：候选 `efbca39`，合入 main `23943c1` |
+
+### b05 交付与自验证据
+
+- 代码：`f2a4e0b`（界面）+ `efbca39`（`PlatformClient` 存活检测与重连 + `qt-client/tests/platform_link_test.cpp`）。
+- 自验（PM 亲自执行，**非 Tester 独立验收**）：
+  - 集成树 `build-b05-int` 全量构建通过；`ctest` 6/6 通过，
+    含新增 `yiuk-platform-link-test`（7.81s，28 条断言全过）与原有
+    vision/input/nativeops/localbridge/click-target。
+  - **原始复现装置回归**（`E:/tmp/pcrepro`，与诊断时同一假平台/同一夹具）：
+    平台静默 → 45.05s 判定掉线（`state: connected → disconnected`），1s 后自动重连；
+    端口拒绝 → 4.1s/9.1s 两次失败后按退避重试，平台在 14s 上线时客户端**自动**
+    重连成功（修复前：静默 60s 仍 connected、拒绝后零重试）。
+- 未验证：真机界面观感、真实平台端到端（Gateway+core+Redis+TLS）、公网丢包下的
+  `linkStaleMs` 取值；工作树内无 OpenCV 静态库，模板匹配按编译期关闭，发布构建需在
+  主工作树重配。
 
 - 用户指令（本轮中途追加）：**不派 Tester、不派新子 Agent，后续轮次由主 Agent 自己实现**；
   b05 已启动的两个 Worker 保留跑完本轮。因此 T-49 由 PM 自己执行：独立断言 + 自行构建/测试，
