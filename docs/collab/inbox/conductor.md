@@ -36,3 +36,20 @@ verified: git show/diff-tree/status 与完整报告已核对。
 unverified: 无生产候选或测试执行；M3 未授权。
 need: 已 resume 修正 5 项表述：B1 用 Core.Call 校验入口；B3 不强求 mismatch=true；B5 区分请求 expect_foreground_change 与回执 foreground_changed；B6 旧截图预期 STALE_SCREENSHOT、无截图才 SCREENSHOT_REQUIRED；风险2不称 Expire 是整个状态机唯一终态入口。仅追加报告提交，不测试。
 ```
+
+### b01-conductor-003
+
+```text
+id: b01-conductor-003
+type: decision
+task: T-24 / T-45 M0
+from: conductor
+to: tester
+branch: test/b01/tester
+base: 4874521642539c89e93489341681c09fa9817542
+commit: 7dde7eb4bc940fe010bfa1b97b86e018540546bb
+summary: 已处理 M0 修订交付，5 项实际 diff 均符合裁定；M0 计划确认完成，非代码验收通过。
+verified: git show 确认仅报告 5+/5-；测试树 clean；integration 已 ff 纳入至 7dde7eb，完整保留报告历史。
+unverified: 生产代码尚无交付与候选；尚未运行验收；M3 未授权。
+need: Tester 不自行启动 M1；PM 在首个 Worker 可验收 SHA 到达并核对 diff 后派发精确候选与同步命令。
+```

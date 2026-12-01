@@ -7,7 +7,7 @@
 
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
 - 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
-- 当前阶段：**三个角色预检均 ready；PM 已核对实际子会话模型并批准 A/B 并行编码、Tester 编写 M0。尚无交付 SHA、候选或验收结果。**
+- 当前阶段：**A/B 并行开发；Tester 的 M0 计划及 5 项修订已由 PM 核对接收，M0 完成。尚无生产代码交付 SHA、被测候选或验收结果。**
 - 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
 - 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。候选：未生成；主线合入：无。
 - 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
@@ -16,8 +16,8 @@
 | --- | --- | --- | --- | --- |
 | worker-a | T-24 会话过期错误明确化 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 进行中 / 已批准编码；agent `f99b6e52-2ea7-4a9` |
 | worker-b | T-45 drag 前台断言参数接线 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 进行中 / 已批准编码；agent `ff132bd0-d1a5-4ed` |
-| tester | T-24/T-45 M0 检查表 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / M0 报告 `a719b6b` 已核对；5 处契约表述待修正，非验收通过 |
-| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 已 ff 纳入 M0 报告 `a719b6b`；无生产候选 |
+| tester | T-24/T-45 M0 检查表 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 完成 / M0 修订 `7dde7eb` 已接收；等待首个可验收 SHA 后派 M1，非代码验收通过 |
+| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 已 ff 纳入 M0 修订 `7dde7eb`；无生产候选 |
 
 派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
 
@@ -25,7 +25,7 @@
 
 - A：Authorize 识别已 expired 状态；保持 owner 优先与 janitor 清理；SESSION_EXPIRED 提示重申请。T-44/T-41/T-26 不自动连做。
 - B：drag 参数与回执接线；独占 catalog 的 Drag 条目、surface 的 drag 字段和文档 drag 小节；不改 Qt，不重构其他工具。
-- Tester：M0 报告 `a719b6bdec14708f905b71c01e19f31a9226a172` 已确认只改报告，测试分支干净；PM 已纳入 integration 保留报告历史。已要求追加修正：Core.Call 校验入口、mismatch data 不强加字段、请求/回执 change 语义、STALE_SCREENSHOT、janitor 清理表述。任一完整 Worker SHA 到达即可 M1，报告/补充测试合入新候选后复验。
+- Tester：M0 初版 `a719b6bdec14708f905b71c01e19f31a9226a172` 与修订 `7dde7eb4bc940fe010bfa1b97b86e018540546bb` 均仅改报告，测试分支干净；PM 核对 5 项修正实际 diff 后已 ff 纳入 integration。M0 计划确认完成，不代表任何代码用例通过。任一完整 Worker SHA 到达即可 M1；测试树可在干净状态 ff 到包含该报告历史的候选，不 reset 丢提交；报告/补充测试合入新候选后复验。
 - T-45 的真实 zero-down/拖动行为需获准后 M3；未授权、未运行不记通过，M4 暂不放行。
 - T-22/T-23 按 todo 明确暂不做；其他视觉/窗口增强保留后续批次，不抢占本轮。
 
