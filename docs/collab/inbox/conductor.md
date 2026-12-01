@@ -263,3 +263,19 @@ verified: 四组重复已确认；仅删角色副本不足，须表驱动合并�
 unverified: 清理未交付；M3最终仍未通过。
 need: manager保留approved/active边界/owner/终态/清凭据；client一套紧凑计数mock保留code/Hint/no-replay，去固定12s与重复平台，真实janitor/四操作仍gateway负责。迁完独有断言删两pm副本；目标净减300+，不压缩可读性/丢断言。仅三包test/vet、session/client race，Qt opt-in清空。不改production/Qt/gateway/报告；具体断言、命令已Agent送达，精确SHA/LOC/映射交付。
 ```
+
+### b01-conductor-clean-b-result
+
+```text
+id: b01-worker-b-007
+type: decision
+task: T-CLEAN-B
+from: conductor
+to: worker-b
+base: 0480513849eb6e721645234b51659700a6166597
+commit: cfec57e362bbef888871c2329286d795de48e312
+summary: 已处理交付，4路径合规，删除2份重复验收文件，996→593行净减403；PM已核对保留文件/映射并ff纳入integration。
+verified: clean/diff-check，实际code已读；两包test/vet/gofmt自测证据接收。
+unverified: 独立清理验收和QtR2真机未运行；标题断言从精确到非空的差异待统一核对，不预称覆盖完全不变。
+need: B冻结不再自行扩改；等A后统一定向验收。
+```

@@ -156,3 +156,19 @@ verified: 清理前约2080行本轮新增测试，重复明显；QtR2 d644b75实
 unverified: 清理未交付，QtR2仍待独立真机复验。
 need: 模块单套永久测试，迁独有断言后删除角色批次重复文件；目标显著减量而非删失败断言。B仅两包test/vet，不跑Go全量/Qt；A不编码。保留所有历史报告提交，清理后统一定向验收。完整文件/断言/命令已Agent派发。
 ```
+
+### b01-worker-b-007
+
+```text
+id: b01-worker-b-007
+type: decision
+task: T-CLEAN-B
+from: conductor
+to: worker-b
+base: 0480513849eb6e721645234b51659700a6166597
+commit: cfec57e362bbef888871c2329286d795de48e312
+summary: 已处理交付，4路径合规，删除2份重复验收文件，996→593行净减403；PM已核对保留文件/映射并ff纳入integration。
+verified: clean/diff-check，实际code已读；两包test/vet/gofmt自测证据接收。
+unverified: 独立清理验收和QtR2真机未运行；标题断言从精确到非空的差异待统一核对，不预称覆盖完全不变。
+need: B冻结不再自行扩改；等A后统一定向验收。
+```
