@@ -45,6 +45,23 @@ var (
 	ErrNotOwner       = errors.New("connection does not own the session")
 )
 
+// NotOwnerError 说明请求的连接不持有该会话，并携带平台层判断「孤儿会话」所需的
+// 上下文：会话是否仍处于 approved/active，以及持有它的操作者连接 ID。
+// 它包装 ErrNotOwner，因此 errors.Is(err, ErrNotOwner) 仍然成立。
+//
+// 平台层据此区分两种拒绝：持有者连接已不在线（孤儿会话，重连即失效 → SESSION_ORPHANED）
+// 与持有者仍在线（真正的跨操作者访问 → PERMISSION_DENIED）。
+type NotOwnerError struct {
+	SessionID         string
+	OwnerConnectionID string
+	// LiveSession 表示会话仍处于 approved/active；为 false 时会话已进入终态或尚未批准，
+	// 此时不应把它当成孤儿会话。
+	LiveSession bool
+}
+
+func (e *NotOwnerError) Error() string { return ErrNotOwner.Error() }
+func (e *NotOwnerError) Unwrap() error { return ErrNotOwner }
+
 // Session 是服务进程内存中的会话记录；平台重启后记录会丢失，不写入持久化存储。
 type Session struct {
 	ID                   string              // 会话唯一 ID；用于关联授权、命令任务和文件传输
@@ -298,7 +315,11 @@ func (m *Manager) Authorize(sessionID, operatorConnectionID, permission string) 
 		return nil, err
 	}
 	if sessionRecord.OperatorConnectionID != operatorConnectionID {
-		return nil, ErrNotOwner
+		return nil, &NotOwnerError{
+			SessionID:         sessionRecord.ID,
+			OwnerConnectionID: sessionRecord.OperatorConnectionID,
+			LiveSession:       sessionRecord.Status == StatusApproved || sessionRecord.Status == StatusActive,
+		}
 	}
 	// 已被 janitor 终态化的会话对本人明确报过期，而不是「状态不对」：
 	// 操作者需要知道要重新 request_connection，而不是改状态去撞运气。

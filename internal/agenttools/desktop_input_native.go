@@ -37,7 +37,7 @@ type nativeInputResult struct {
 // nativeClickResult 把原生点击的业务信封转换成与脚本路径一致的响应字段。
 // 坐标用 Go 侧校验过的值（screenX/screenY），不信任设备回显。
 func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX, screenY int,
-	raw json.RawMessage) (any, error) {
+	geometry screenGeometry, raw json.RawMessage) (any, error) {
 	var clicked nativeInputResult
 	if err := json.Unmarshal(raw, &clicked); err != nil {
 		return nil, &Error{Code: "DESKTOP_COMMAND_FAILED", Message: "device returned an unexpected native click result"}
@@ -81,17 +81,18 @@ func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX,
 			result["verified"] = *clicked.ForegroundChanged
 		}
 	}
+	geometry.annotateCoordinates(result)
 	return result, nil
 }
 
 // nativeMoveResult 同理：移动没有变化检测，只回报坐标、时长与前台窗口。
 func (c *Core) nativeMoveResult(input moveMouseInput, screenshotID string, screenX, screenY int,
-	raw json.RawMessage) (any, error) {
+	geometry screenGeometry, raw json.RawMessage) (any, error) {
 	var moved nativeInputResult
 	if err := json.Unmarshal(raw, &moved); err != nil {
 		return nil, &Error{Code: "DESKTOP_COMMAND_FAILED", Message: "device returned an unexpected native move result"}
 	}
-	return map[string]any{
+	result := map[string]any{
 		"session_id":       input.SessionID,
 		"x":                input.X,
 		"y":                input.Y,
@@ -102,5 +103,7 @@ func (c *Core) nativeMoveResult(input moveMouseInput, screenshotID string, scree
 		"screenshot_id":    screenshotID,
 		"foreground_title": moved.Foreground,
 		"input_source":     "native",
-	}, nil
+	}
+	geometry.annotateCoordinates(result)
+	return result, nil
 }

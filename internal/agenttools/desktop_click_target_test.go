@@ -76,6 +76,10 @@ func TestClickTargetForwardsPickAndReportsPicked(t *testing.T) {
 	if data["screenshot_id"] != "aabbccddee11" || data["width"] != 2560 {
 		t.Fatalf("coordinate base missing from the result: %#v", data)
 	}
+	// T-25：click_target 同样带统一坐标空间标注（2560/2560 → scale=1）。
+	if data["scale"] != 1.0 || data["coordinate_space"] != "screenshot" {
+		t.Fatalf("coordinate fields missing from click_target result: scale=%#v space=%#v", data["scale"], data["coordinate_space"])
+	}
 
 	// 这一帧就是点击的坐标基准：Go 侧必须同步登记，后续 click 带同一个 id 不算过期。
 	if _, _, known := core.desktop.find("s1", "aabbccddee11"); !known {

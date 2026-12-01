@@ -227,7 +227,7 @@ func (c *Core) moveMouse(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 	if nativeRaw, nativeErr := c.invokeNative(ctx, input.SessionID, nativeMoveOperation, arguments,
 		nativeInputTimeoutSeconds); nativeErr == nil {
-		return c.nativeMoveResult(input, latest.ID, screenX, screenY, nativeRaw)
+		return c.nativeMoveResult(input, latest.ID, screenX, screenY, latest.Geometry, nativeRaw)
 	} else if !isUnsupportedNative(nativeErr) {
 		return nil, nativeErr
 	}
@@ -242,7 +242,7 @@ func (c *Core) moveMouse(ctx context.Context, raw json.RawMessage) (any, error) 
 	if err := c.runDesktopJSON(ctx, input.SessionID, script, moveMouseTimeoutSeconds, &moved); err != nil {
 		return nil, err
 	}
-	return map[string]any{
+	result := map[string]any{
 		"session_id":       input.SessionID,
 		"x":                input.X,
 		"y":                input.Y,
@@ -252,5 +252,7 @@ func (c *Core) moveMouse(ctx context.Context, raw json.RawMessage) (any, error) 
 		"screenshot_id":    latest.ID,
 		"foreground_title": moved.Foreground,
 		"input_source":     "script",
-	}, nil
+	}
+	latest.Geometry.annotateCoordinates(result)
+	return result, nil
 }

@@ -68,6 +68,10 @@ func TestClickPrefersNativeInput(t *testing.T) {
 	if data["screen_x"] != -1675 || data["screen_y"] != 327 {
 		t.Fatalf("screen coordinates = (%#v,%#v), want (-1675,327)", data["screen_x"], data["screen_y"])
 	}
+	// T-25：click 结果同样带统一坐标空间标注，scale 与基准截图一致。
+	if data["scale"] != 0.4083 || data["coordinate_space"] != "screenshot" {
+		t.Fatalf("coordinate fields missing from click result: scale=%#v space=%#v", data["scale"], data["coordinate_space"])
+	}
 }
 
 func TestClickFallsBackToScriptWithoutNativeInput(t *testing.T) {
