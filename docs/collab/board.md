@@ -21,6 +21,16 @@
 - PM 已核对实际 diff、报告文件范围、`git diff --check`；候选包含 docs/todo 同步（`86b5708`）与测试报告，代码树与被测候选一致。
 - 未验证（不以通过论）：上传覆盖的实机连续 overwrite/被占用场景；`window.list`/`window.at` 真机枚举与多显示器/DPI；平台端到端。均单列为风险。
 
+## 发布 0.2.0（2026-12-01，完成）
+
+- 用户要求停止子 Agent，转入收尾、构建与发布；b02/b03 成果合入 main 后打包。
+- 版本：客户端/安装器统一 `0.2.0`（`qt-client/CMakeLists.txt`、`YiukDeviceAssist.iss`）。
+- 构建：Go 全量 `gofmt`/`vet`/`test` 通过；Qt 本地 Release 构建 `yiuk-device-assist` / `yiuk-activity-panel` / `yiuk-mcp` 成功。
+- 产物：`Release/delivery-0.2.0/YiukDeviceAssist-0.2.0-win64.zip`（33.41 MiB，sha256 `b409f56b…20849`）与 `setup/YiukDeviceAssist-0.2.0-setup.exe`（25.86 MiB，sha256 `e8f600a…897f1`）；`build-info.txt` 记录 HEAD `8ec17e8`、工作区干净。
+- 冒烟：包内 28 工具 `mcp-surface` 通过；解压后隔离用户目录、PATH 不含 Qt/MinGW 启动成功（标题 0.2.0）；进程与临时目录已清理。
+- 限制：本机 OpenCV 静态库缺失，本包未启用图像模板匹配（`text`/UIA/OCR 可用，`image_path`/`image_b64`/`template_id` 为 `UNSUPPORTED_OPERATION`）；安装器未执行安装，未做代码签名。
+- 未完成：T-32/T-33/T-34、T-30 复核、T-27/38 真机复验，保留在 `todo.md`。
+
 ## 本轮 b04（2026-12-01，取消）
 
 - 用户要求停止使用子 Agent，项目转入收尾/构建/发布；b04（T-32/T-33/T-34）未交付，相关提交为零。

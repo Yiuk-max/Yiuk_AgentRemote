@@ -39,7 +39,7 @@ Windows 绿色包包含三个 exe、Qt 运行库、使用说明、构建信息�
 
 ```powershell
 # 发布目录里出现了哪些 DLL / exe
-Get-ChildItem Release\YiukDeviceAssist-0.1.9-win64 -Recurse -Include *.dll,*.exe |
+Get-ChildItem Release\delivery-0.2.0\YiukDeviceAssist-0.2.0-win64 -Recurse -Include *.dll,*.exe |
   Select-Object Name, VersionInfo.FileVersion
 
 # 主客户端链接了哪些 OpenCV 静态库（应只有 core / imgproc / zlib）
