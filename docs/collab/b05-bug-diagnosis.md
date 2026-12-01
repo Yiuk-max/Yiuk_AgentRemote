@@ -120,3 +120,16 @@ PM 已实测：`state == "connected"`（D1 半开）时点击"断开平台"**能
 离线测试 `qt-client/tests/platform_link_test.cpp` 把这套时序固化进 CTest
 （S1 正常 / S2 静默 / S3 拒绝后重试 / S4 RST 重连 / S5 断开语义 / S6 connecting 下断开 /
 S7 残留 socket 建连），28 条断言 7.8s 跑完。
+
+## 清理（2026-12-01）
+
+- 诊断用假平台与夹具（`E:/tmp/pcrepro/`）已删除；上面的命令与时序输出保留在本文件里作为证据。
+- 工作树 `../Yiuk_AgentRemote-{worker-a,worker-b,integration,tester}` 已移除，分支
+  `work/b05/worker-a`、`work/b05/worker-b`、`integrate/b05`、`test/b05/tester` 已删除
+  （worker-b/integration 的提交已通过 `23943c1` 合入 main；worker-a 与 tester 分支零提交）。
+- worker-a 被用户打断时尚有未提交 WIP：其**生产改动**已由 PM 逐行接管进 `efbca39`
+  （并补了 `setConfig` 兜底、`onConnectTimeout` 状态判定、手动断开重置计数三处修正）；
+  它自带的 480 行 `platform_link_test.cpp`（从未编译/运行）**未采纳**，
+  改用 PM 自写的 `qt-client/tests/platform_link_test.cpp`（S1–S7、28 条断言、已接入 CTest）。
+- 临时构建目录 `build-b05-main`、各工作树内的 `build-b05-*` 已删除；`qt-client/build-ci`
+  （0.2.2 发布构建）保留，便于下次打包复用。

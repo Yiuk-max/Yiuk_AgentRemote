@@ -78,6 +78,9 @@
   窗口标题 `Yiuk Device Assist 0.2.2`；包内工具面 `cmd/mcp-surface` 28/28 通过；ZIP 内无
   `data\`、身份、配置与日志（`data\` 仅在运行时生成）；进程与临时目录已清理。未执行安装器安装。
 - 已知未验证：真机界面观感、真实平台端到端（Gateway+core+Redis+TLS）、公网丢包下 `linkStaleMs` 取值。
+- 清理（用户要求）：b05 四个工作树与分支已删除（worker-b/integration 提交已合入 main；
+  worker-a/tester 分支零提交），临时假平台夹具与 `build-b05-*` 已删除；worker-a 的未提交 WIP
+  处理方式见 `b05-bug-diagnosis.md` §清理。保留 `qt-client/build-ci` 作为 0.2.2 发布构建目录。
 
 ## 发布 0.2.1（2026-12-01，完成）
 
