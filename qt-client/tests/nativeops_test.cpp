@@ -5,6 +5,7 @@
 // Go 的 gateway/platformclient 测试覆盖，两边合起来才是完整链路。
 
 #include "nativeops.h"
+#include "input/inputcontroller.h"
 #include "vision/screengrab.h"
 
 #include <QCoreApplication>
@@ -208,6 +209,44 @@ int main(int argc, char **argv) {
         std::printf("WARN screen.capture unavailable in this session: %s\n",
                     qPrintable(capture.envelope.value(QStringLiteral("message")).toString()));
     }
+
+    // 前台断言回执回归（T-45 R2）：test.guard 的 handler 只调用 foregroundAllowsInput
+    // 登记检查点标题、不发任何输入（不碰 SendInput）；断言回执里的 foreground_title
+    // 来自检查点（expectation.actualTitle()），而非事后采集的 foreground_after。
+    dispatcher.registerOperation(QStringLiteral("test.guard"),
+                                 [](const QString &, const QJsonObject &, const std::atomic_bool *) {
+        const QString before = yiuk::input::foregroundTitle();
+        QString error;
+        (void)yiuk::input::foregroundAllowsInput(&error);  // 只登记，不发输入
+        return NativeOperationDispatcher::envelopeOk(
+            QJsonObject{{QStringLiteral("checkpoint"), before}});
+    });
+
+    // guarded change 成功：foreground_title 必须等于检查点标题（字段在场且非事后值）。
+    const Outcome guarded = runAndWait(dispatcher, "session-1", "req-guard", "test.guard",
+                                       QJsonObject{{QStringLiteral("expect_foreground_change"), true}}, 5);
+    check(guarded.status == QLatin1String("succeeded"), QStringLiteral("guarded status is succeeded"));
+    const QJsonObject guardedData = guarded.envelope.value(QStringLiteral("data")).toObject();
+    const QString checkpoint = guardedData.value(QStringLiteral("checkpoint")).toString();
+    check(guardedData.value(QStringLiteral("foreground_verified")).toBool(),
+          QStringLiteral("guarded success reports foreground_verified=true"));
+    check(guardedData.contains(QStringLiteral("foreground_title")),
+          QStringLiteral("guarded success reports foreground_title"));
+    check(guardedData.value(QStringLiteral("foreground_title")).toString() == checkpoint,
+          QStringLiteral("foreground_title equals the check-point title, not a post-hoc value"));
+    check(guardedData.contains(QStringLiteral("foreground_after")) &&
+              guardedData.contains(QStringLiteral("foreground_changed")),
+          QStringLiteral("guarded change reports foreground_after / foreground_changed"));
+
+    // 未 guard：不新增任何前台断言字段。
+    const Outcome plain = runAndWait(dispatcher, "session-1", "req-plain", "test.guard", QJsonObject{}, 5);
+    check(plain.status == QLatin1String("succeeded"), QStringLiteral("un-guarded status is succeeded"));
+    const QJsonObject plainData = plain.envelope.value(QStringLiteral("data")).toObject();
+    check(!plainData.contains(QStringLiteral("foreground_verified")) &&
+              !plainData.contains(QStringLiteral("foreground_title")) &&
+              !plainData.contains(QStringLiteral("foreground_after")) &&
+              !plainData.contains(QStringLiteral("foreground_changed")),
+          QStringLiteral("un-guarded response has no foreground assertion fields"));
 
     std::printf(failures == 0 ? "NATIVEOPS OK\n" : "NATIVEOPS FAILED (%d)\n", failures);
     return failures == 0 ? 0 : 1;
