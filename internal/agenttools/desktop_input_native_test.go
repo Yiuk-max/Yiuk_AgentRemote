@@ -138,6 +138,190 @@ func TestMoveMousePrefersNativeInput(t *testing.T) {
 	}
 }
 
+func TestPressKeysPrefersNativeInput(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	var keysArguments map[string]any
+	backend.nativeImpl = func(_ string, operation string, arguments json.RawMessage) (json.RawMessage, error) {
+		if operation != nativeKeysOperation {
+			t.Fatalf("unexpected native operation %q", operation)
+		}
+		if err := json.Unmarshal(arguments, &keysArguments); err != nil {
+			t.Fatalf("keys arguments are not JSON: %v", err)
+		}
+		return json.RawMessage(`{"sent":true,"foreground_title":"未命名 - 记事本","repeat":2,"interval_ms":80,"foreground_verified":true}`), nil
+	}
+	core := NewCore(backend)
+
+	response := core.Call(context.Background(), PressKeys, json.RawMessage(
+		`{"session_id":"s1","keys":"ctrl+shift+o","repeat":2,"interval_ms":80}`))
+	if !response.OK {
+		t.Fatalf("native press_keys failed: %#v", response)
+	}
+	if backend.commands != 0 {
+		t.Fatalf("native press_keys ran %d scripts, want 0", backend.commands)
+	}
+	// parseKeyChord 已经在 Go 侧解析成 VK 码，原生路径原样传数组，不重复解析规则。
+	codes, _ := keysArguments["keys"].([]any)
+	if len(codes) != 3 || codes[0] != float64(0x11) || codes[1] != float64(0x10) || codes[2] != float64(0x4F) {
+		t.Fatalf("unexpected keys argument %#v", keysArguments["keys"])
+	}
+	if repeat, _ := keysArguments["repeat"].(float64); repeat != 2 {
+		t.Fatalf("repeat = %#v, want 2", keysArguments["repeat"])
+	}
+	if interval, _ := keysArguments["interval_ms"].(float64); interval != 80 {
+		t.Fatalf("interval_ms = %#v, want 80", keysArguments["interval_ms"])
+	}
+
+	data, _ := response.Data.(map[string]any)
+	if data["input_source"] != "native" {
+		t.Fatalf("input_source = %#v, want native", data["input_source"])
+	}
+	if data["keys"] != "ctrl+shift+o" || data["sent"] != true || data["repeat"] != 2 {
+		t.Fatalf("unexpected press_keys result %#v", data)
+	}
+	if data["foreground_title"] != "未命名 - 记事本" {
+		t.Fatalf("foreground_title = %#v", data["foreground_title"])
+	}
+}
+
+func TestTypeTextPrefersNativeInput(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	var typeArguments map[string]any
+	backend.nativeImpl = func(_ string, operation string, arguments json.RawMessage) (json.RawMessage, error) {
+		if operation != nativeTypeOperation {
+			t.Fatalf("unexpected native operation %q", operation)
+		}
+		if err := json.Unmarshal(arguments, &typeArguments); err != nil {
+			t.Fatalf("type arguments are not JSON: %v", err)
+		}
+		return json.RawMessage(`{"foreground_title":"未命名 - 记事本","foreground_verified":true}`), nil
+	}
+	core := NewCore(backend)
+
+	response := core.Call(context.Background(), TypeText, json.RawMessage(
+		`{"session_id":"s1","text":"你好\n世界","method":"type","press_enter":true}`))
+	if !response.OK {
+		t.Fatalf("native type_text failed: %#v", response)
+	}
+	if backend.commands != 0 {
+		t.Fatalf("native type_text ran %d scripts, want 0", backend.commands)
+	}
+	if typeArguments["text"] != "你好\n世界" || typeArguments["method"] != "type" || typeArguments["press_enter"] != true {
+		t.Fatalf("unexpected type arguments %#v", typeArguments)
+	}
+
+	data, _ := response.Data.(map[string]any)
+	if data["input_source"] != "native" {
+		t.Fatalf("input_source = %#v, want native", data["input_source"])
+	}
+	if data["characters"] != 5 || data["method"] != "type" || data["press_enter"] != true {
+		t.Fatalf("unexpected type_text result %#v", data)
+	}
+	if data["foreground_title"] != "未命名 - 记事本" {
+		t.Fatalf("foreground_title = %#v", data["foreground_title"])
+	}
+}
+
+func TestPressKeysFallsBackToScriptWithoutNativeInput(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(_ string, operation string, _ json.RawMessage) (json.RawMessage, error) {
+		return nil, &Error{Code: "UNSUPPORTED_CLIENT", Message: "device does not advertise " + operation}
+	}
+	core := NewCore(backend)
+
+	response := core.Call(context.Background(), PressKeys, json.RawMessage(`{"session_id":"s1","keys":"ctrl+a"}`))
+	if !response.OK {
+		t.Fatalf("script press_keys failed: %#v", response)
+	}
+	if backend.commands == 0 {
+		t.Fatal("fallback did not run the press_keys script")
+	}
+	data, _ := response.Data.(map[string]any)
+	if _, present := data["input_source"]; present {
+		t.Fatalf("script press_keys must keep legacy response shape, got input_source=%#v", data["input_source"])
+	}
+	if data["sent"] != true || data["keys"] != "ctrl+a" {
+		t.Fatalf("unexpected script press_keys result %#v", data)
+	}
+}
+
+func TestTypeTextFallsBackToScriptWithoutNativeInput(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(_ string, operation string, _ json.RawMessage) (json.RawMessage, error) {
+		return nil, &Error{Code: "UNSUPPORTED_CLIENT", Message: "device does not advertise " + operation}
+	}
+	core := NewCore(backend)
+
+	response := core.Call(context.Background(), TypeText, json.RawMessage(`{"session_id":"s1","text":"hi"}`))
+	if !response.OK {
+		t.Fatalf("script type_text failed: %#v", response)
+	}
+	if backend.commands == 0 {
+		t.Fatal("fallback did not run the type_text script")
+	}
+	data, _ := response.Data.(map[string]any)
+	if _, present := data["input_source"]; present {
+		t.Fatalf("script type_text must keep legacy response shape, got input_source=%#v", data["input_source"])
+	}
+	if data["method"] != "type" {
+		t.Fatalf("unexpected script type_text result %#v", data)
+	}
+}
+
+func TestNativeKeysGuardedRequiresVerification(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(_ string, operation string, _ json.RawMessage) (json.RawMessage, error) {
+		if operation != nativeKeysOperation {
+			t.Fatalf("unexpected native operation %q", operation)
+		}
+		// 旧客户端静默忽略 expect_window_title：信封里没有 foreground_verified。
+		return json.RawMessage(`{"sent":true,"foreground_title":"记事本"}`), nil
+	}
+	core := NewCore(backend)
+
+	response := core.Call(context.Background(), PressKeys, json.RawMessage(
+		`{"session_id":"s1","keys":"a","expect_window_title":"记事本"}`))
+	if response.OK || response.Code != "FOREGROUND_UNVERIFIED" {
+		t.Fatalf("got %#v, want FOREGROUND_UNVERIFIED", response)
+	}
+}
+
+func TestNativeTypeGuardedRequiresVerification(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(_ string, operation string, _ json.RawMessage) (json.RawMessage, error) {
+		if operation != nativeTypeOperation {
+			t.Fatalf("unexpected native operation %q", operation)
+		}
+		return json.RawMessage(`{"foreground_title":"记事本"}`), nil
+	}
+	core := NewCore(backend)
+
+	response := core.Call(context.Background(), TypeText, json.RawMessage(
+		`{"session_id":"s1","text":"hi","expect_window_title":"记事本"}`))
+	if response.OK || response.Code != "FOREGROUND_UNVERIFIED" {
+		t.Fatalf("got %#v, want FOREGROUND_UNVERIFIED", response)
+	}
+}
+
+func TestNativeKeysErrorsAreNotRetriedWithScripts(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(_ string, operation string, _ json.RawMessage) (json.RawMessage, error) {
+		if operation != nativeKeysOperation {
+			t.Fatalf("unexpected native operation %q", operation)
+		}
+		return nil, &Error{Code: "INPUT_FAILED", Message: "desktop may be locked"}
+	}
+	core := NewCore(backend)
+
+	response := core.Call(context.Background(), PressKeys, json.RawMessage(`{"session_id":"s1","keys":"a"}`))
+	if response.OK || response.Code != "INPUT_FAILED" {
+		t.Fatalf("got %#v, want INPUT_FAILED", response)
+	}
+	if backend.commands != 0 {
+		t.Fatal("native business error must not trigger the script path")
+	}
+}
+
 func TestNativeInputErrorsAreNotRetriedWithScripts(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	backend.nativeImpl = func(_ string, operation string, _ json.RawMessage) (json.RawMessage, error) {

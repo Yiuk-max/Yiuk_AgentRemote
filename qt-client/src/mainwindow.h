@@ -147,6 +147,9 @@ private:
     QSystemTrayIcon *trayIcon = nullptr;
     QStatusBar *statusFooter = nullptr;
     QHash<QString, QString> notificationSessions;
+    // 已弹出过"会话已过期"提示的会话：session_status 可能被平台反复推送，
+    // 只在第一次转为 expired 时给一次可见提示，避免每次刷新都重弹。
+    QSet<QString> expiredNotifiedSessions;
     // 平台连接曾经可用时为 true，用于区分连接断开与尚未连接的初始状态
     bool platformWasConnected = false;
     // 远程会话日志保存在面板进程中，所有者可随时关闭或重新打开面板
@@ -199,7 +202,7 @@ private:
     void onPlatformSessionRequested(const QJsonObject &session);
     void onPlatformSessionUpdated(const QJsonObject &session);
     void onPlatformSessionCreated(const QJsonObject &session);
-    void onPlatformCloseRequested(const QString &sessionId);
+    void onPlatformCloseRequested(const QString &sessionId, const QString &code, const QString &message);
     void onPlatformCancelRequested(const QString &sessionId, const QString &requestId);
     // 原生操作（抓屏 / 鼠标 / 视觉定位）：由 NativeOperationDispatcher 在工作线程执行，
     // 结果回到主线程后走 command_output + command_result 回给平台。

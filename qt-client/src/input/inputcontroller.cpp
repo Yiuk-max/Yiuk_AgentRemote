@@ -7,6 +7,7 @@
 #include <dwmapi.h>
 
 #include <cmath>
+#include <cstring>
 
 namespace yiuk::input {
 
@@ -65,6 +66,92 @@ bool sendMouse(DWORD flags, int screenX, int screenY) {
 
 bool moveTo(int screenX, int screenY) {
     return sendMouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, screenX, screenY);
+}
+
+// ---- 键盘与剪贴板底层投递 ----
+
+INPUT makeKeyInput(WORD vk, DWORD flags) {
+    INPUT input{};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = vk;
+    input.ki.wScan = 0;
+    input.ki.dwFlags = flags;
+    return input;
+}
+
+bool sendKey(WORD vk, DWORD flags) {
+    INPUT input = makeKeyInput(vk, flags);
+    return SendInput(1, &input, sizeof(INPUT)) == 1;
+}
+
+bool pressKey(WORD vk) {
+    return sendKey(vk, 0) && sendKey(vk, KEYEVENTF_KEYUP);
+}
+
+bool chord(WORD modifier, WORD key) {
+    INPUT inputs[4] = {
+        makeKeyInput(modifier, 0),
+        makeKeyInput(key, 0),
+        makeKeyInput(key, KEYEVENTF_KEYUP),
+        makeKeyInput(modifier, KEYEVENTF_KEYUP),
+    };
+    return SendInput(4, inputs, sizeof(INPUT)) == 4;
+}
+
+bool sendUnicodeChar(ushort code) {
+    INPUT inputs[2] = {
+        makeKeyInput(0, KEYEVENTF_UNICODE),
+        makeKeyInput(0, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP),
+    };
+    inputs[0].ki.wScan = code;
+    inputs[1].ki.wScan = code;
+    return SendInput(2, inputs, sizeof(INPUT)) == 2;
+}
+
+// 读剪贴板 CF_UNICODETEXT；剪贴板为空或不是文本时返回 false（不写 out）。
+bool readClipboardText(QString *out) {
+    if (!OpenClipboard(nullptr)) return false;
+    bool ok = false;
+    const HANDLE data = GetClipboardData(CF_UNICODETEXT);
+    if (data != nullptr) {
+        const auto *text = static_cast<const wchar_t *>(GlobalLock(data));
+        if (text != nullptr) {
+            if (out != nullptr) *out = QString::fromWCharArray(text);
+            GlobalUnlock(data);
+            ok = true;
+        }
+    }
+    CloseClipboard();
+    return ok;
+}
+
+bool writeClipboardText(const QString &text) {
+    if (!OpenClipboard(nullptr)) return false;
+    if (!EmptyClipboard()) {
+        CloseClipboard();
+        return false;
+    }
+    const SIZE_T byteSize = (text.size() + 1) * sizeof(wchar_t);
+    HGLOBAL handle = GlobalAlloc(GMEM_MOVEABLE, byteSize);
+    if (handle == nullptr) {
+        CloseClipboard();
+        return false;
+    }
+    void *locked = GlobalLock(handle);
+    if (locked == nullptr) {
+        GlobalFree(handle);
+        CloseClipboard();
+        return false;
+    }
+    memcpy(locked, text.utf16(), byteSize);
+    GlobalUnlock(handle);
+    if (SetClipboardData(CF_UNICODETEXT, handle) == nullptr) {
+        GlobalFree(handle);
+        CloseClipboard();
+        return false;
+    }
+    CloseClipboard();
+    return true;
 }
 
 }  // namespace
@@ -288,6 +375,104 @@ bool move(int screenX, int screenY, int durationMs, const std::atomic_bool *canc
             return false;
         }
         QThread::msleep(kStepMs);
+    }
+    return true;
+}
+
+bool keys(const QVector<int> &vks, int repeat, int intervalMs, const std::atomic_bool *cancelled, QString *error) {
+    if (vks.isEmpty()) {
+        if (error) *error = QStringLiteral("keys 不能为空");
+        return false;
+    }
+    // 前台断言必须在任何按键之前：不匹配时一个事件都不发。
+    if (!foregroundAllowsInput(error)) return false;
+
+    const int times = qMax(1, repeat);
+    for (int round = 0; round < times; ++round) {
+        QVector<WORD> pressed;
+        pressed.reserve(vks.size());
+        bool failed = false;
+        for (int vk : vks) {
+            if (isCancelled(cancelled)) {
+                failed = true;
+                break;
+            }
+            const WORD code = static_cast<WORD>(vk);
+            if (!sendKey(code, 0)) {
+                failed = true;
+                break;
+            }
+            pressed.append(code);
+        }
+        if (failed) {
+            // 无论失败还是取消，都不能把已经按下的键留在按下状态。
+            for (int i = pressed.size() - 1; i >= 0; --i) sendKey(pressed.at(i), KEYEVENTF_KEYUP);
+            if (error) {
+                *error = isCancelled(cancelled)
+                             ? QStringLiteral("操作已被取消")
+                             : QStringLiteral("按键被系统拒绝：桌面可能已锁定或处于安全桌面");
+            }
+            return false;
+        }
+        QThread::msleep(25);
+        for (int i = pressed.size() - 1; i >= 0; --i) sendKey(pressed.at(i), KEYEVENTF_KEYUP);
+        if (round + 1 < times && intervalMs > 0 && !sleepCancellable(intervalMs, cancelled)) {
+            if (error) *error = QStringLiteral("操作已被取消");
+            return false;
+        }
+    }
+    return true;
+}
+
+bool typeText(const QString &text, const QString &method, bool pressEnter, const std::atomic_bool *cancelled,
+              QString *error) {
+    // 前台断言必须在任何 SendInput / 剪贴板动作之前。
+    if (!foregroundAllowsInput(error)) return false;
+
+    QString normalized = text;
+    normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+
+    if (method.compare(QLatin1String("paste"), Qt::CaseInsensitive) == 0) {
+        QString previous;
+        const bool hadPrevious = readClipboardText(&previous);
+        if (!writeClipboardText(normalized)) {
+            if (error) *error = QStringLiteral("无法写入剪贴板：桌面可能已锁定或剪贴板被占用");
+            return false;
+        }
+        if (!chord(0x11, 0x56)) {
+            if (hadPrevious) writeClipboardText(previous);
+            if (error) *error = QStringLiteral("无法发送 Ctrl+V：桌面可能已锁定或处于安全桌面");
+            return false;
+        }
+        QThread::msleep(500);
+        if (hadPrevious) writeClipboardText(previous);
+    } else {
+        for (int i = 0; i < normalized.size(); ++i) {
+            if (isCancelled(cancelled)) {
+                if (error) *error = QStringLiteral("操作已被取消");
+                return false;
+            }
+            const QChar ch = normalized.at(i);
+            if (ch == QLatin1Char('\n')) {
+                if (!chord(0x10, 0x0D)) {
+                    if (error) *error = QStringLiteral("按键被系统拒绝：桌面可能已锁定或处于安全桌面");
+                    return false;
+                }
+            } else if (!sendUnicodeChar(static_cast<ushort>(ch.unicode()))) {
+                if (error) *error = QStringLiteral("文本输入被系统拒绝：桌面可能已锁定或处于安全桌面");
+                return false;
+            }
+            QThread::msleep(3);
+        }
+    }
+
+    if (pressEnter) {
+        QThread::msleep(150);
+        if (!pressKey(0x0D)) {
+            if (error) *error = QStringLiteral("无法发送 Enter：桌面可能已锁定或处于安全桌面");
+            return false;
+        }
     }
     return true;
 }

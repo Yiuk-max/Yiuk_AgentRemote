@@ -22,6 +22,8 @@ var nativeOperations = map[string]struct{}{
 	"input.click":          {}, // 坐标点击 + 可选变化检测
 	"input.move":           {}, // 移动鼠标（含平滑移动）
 	"input.drag":           {}, // 拖动
+	"input.keys":           {}, // 原生按键（VK 码数组 + repeat/interval）
+	"input.type":           {}, // 原生文本输入（type / paste）
 	"vision.find":          {}, // 文字 / 图像定位
 	"vision.click_target":  {}, // 定位 + 点击（客户端内原子执行）
 	"vision.save_template": {}, // 从最近快照裁剪模板
