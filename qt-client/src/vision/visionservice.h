@@ -25,6 +25,12 @@ struct CaptureOptions {
     // 是否把这一帧像素留在内存里（模板匹配要直接拿当前画面，不落盘、不下载）。
     bool keepImage = false;
     int jpegQuality = 90;
+    // 只裁最近一张截图里的一个矩形（截图坐标，右下开区间）。
+    // hasRegion 为真时忽略 maxWidth：先裁物理矩形再按 scale 缩放。
+    QRect region;
+    bool hasRegion = false;
+    // 相对裁剪区物理像素的缩放倍率（0.1–4.0，默认 1.0）。
+    double scale = 1.0;
 };
 
 struct CaptureOutcome {
@@ -76,12 +82,15 @@ struct TargetPickOutcome {
 TargetPickOutcome pickTarget(const QVector<TargetCandidate> &candidates, const QString &pick);
 
 // 一次模板保存的结果：id 与像素尺寸，region 是它在截图坐标系里的来源位置。
+// auto_tighten 为真时 region 是收缩后的实际裁剪区，originalRegion 是收缩前的区域。
 struct TemplateOutcome {
     QString templateId;
     int width = 0;
     int height = 0;
     qint64 sizeBytes = 0;
     QRect region;
+    QRect originalRegion;
+    bool tightened = false;
 };
 
 // 一次「定位 + 点击」的配置：定位来源二选一（text 或 needle），点击参数与 click 同义。
@@ -165,8 +174,10 @@ public:
     //
     // 不会为了这次调用重新抓屏：像素已被回收（旧截图 id / 本次未保存像素）时明确
     // 返回 STALE_SCREENSHOT，让调用方重新截图——悄悄抓一张新画面冒充"你刚才看到的那一帧"
-    // 会让模板与坐标基准错位。
+    // 会让模板与坐标基准错位。autoTighten 为真时先把裁剪区收缩到非背景包围盒。
     bool saveTemplate(const QString &sessionId, const QString &screenshotId, const QRect &region,
+                      TemplateOutcome *outcome, QString *code, QString *message);
+    bool saveTemplate(const QString &sessionId, const QString &screenshotId, const QRect &region, bool autoTighten,
                       TemplateOutcome *outcome, QString *code, QString *message);
 
     // 读回模板像素；id 必须是 12 位小写 hex（拒绝路径穿越）。

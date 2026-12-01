@@ -44,6 +44,12 @@
   MCP 用既有的 `download_file` 取图；不可用（旧客户端 / 本地 bridge）才回退 PowerShell 脚本。
   结果里的 `capture_source`（`native` / `script`）说明这次走了哪条路径，返回字段与
   `screenshot_id` 语义不变。图片取走后客户端会用 `screen.release` 删掉临时文件。
+  可选 `region`（`[left,top,right,bottom]`，最近截图坐标，右下开区间）+ `scale`（0.1–4.0，默认 1.0，
+  相对裁剪区物理像素的倍率）：先裁物理矩形再缩放，返回的 `screen_left` / `screen_top` /
+  `screen_width` / `screen_height` 是裁剪区的物理矩形、`width` / `height` 是输出图尺寸，
+  这样用新 `screenshot_id` 做 `click` / `window_at` 换算仍然正确。没有快照时 `region` 返回
+  `SCREENSHOT_REQUIRED`；越界或空区返回 `INVALID_ARGUMENT`；`region` 与 `max_width` 同时给返回
+  `INVALID_ARGUMENT`；region 裁剪只走原生通道，旧客户端返回 `UNSUPPORTED_CLIENT`。
 - **`find_on_screen` 只走原生通道**。UIA 查询是设备本地能力，脚本做不到，所以旧客户端返回
   `UNSUPPORTED_CLIENT`（带升级提示），不会回退脚本假装"找不到"。返回的 `matches[].center` 就是
   截图坐标，直接把 `screenshot_id` 一起交给 `click` / `drag`。`region` 用 `[left,top,right,bottom]`
@@ -88,7 +94,9 @@
   之后 `find_on_screen` / `click_target` 直接给 `template_id`，省掉每次上传 PNG。模板只能从**最近一张**
   截图保留的像素裁剪：旧 `screenshot_id` 或已换帧时返回 `STALE_SCREENSHOT`，不会悄悄重抓一张冒充旧图。
   配额 100 个 / 32 MiB / 单个 4 MiB / 2048×2048，超了是 `TEMPLATE_QUOTA_EXCEEDED`；清理 = 删设备上的
-  `data\templates` 目录。
+  `data\templates` 目录。可选 `auto_tighten`（默认 false）：为 true 时把裁剪区收缩到非背景包围盒
+  （alpha 有变化时用 alpha 包围盒，否则以裁剪区边缘最常见颜色为背景，去掉非背景像素占比 <1% 的行/列，
+  至少保留 1×1），返回实际 `region` 并带 `original_region` / `tightened`；配额与尺寸上限按收缩后的图判断。
 - **图像查找会用 ROI 缓存**。`limit=1` 时，重复查同一个模板会先在上次命中位置附近（±64 px）找，
   命中就带 `roi_cached:true` 与 `searched_area` 返回；没命中就回全屏并刷新缓存。
   缓存键含模板像素摘要、阈值、region 与桌面布局版本，TTL 10 秒。`click_target` **不用**缓存——
