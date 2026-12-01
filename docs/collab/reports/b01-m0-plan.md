@@ -43,12 +43,12 @@
 
 | # | 断言 | 测试手段 | 具体手段与预期 | 局限 / 不可 mock 证明的性质 |
 | --- | --- | --- | --- | --- |
-| B1 | 两字段在 schema 与构建后二进制 `tools/list` 中存在；非法类型、空白/超长 title 按 catalog 校验拒绝且无 native 调用 | A+B | catalog 单测断言 schema `properties` 含 `expect_window_title`(非空 ≤200) 与 `expect_foreground_change`(bool)；构造非法类型/空白/超长 title 调 `dragOnScreen`，断言 `INVALID_ARGUMENT` 且 native 未被调用；M2 用构建后 exe 跑 `mcp-surface` 复核 | schema 存在≠真机已执行 |
+| B1 | 两字段在 schema 与构建后二进制 `tools/list` 中存在；非法类型、空白/超长 title 按 catalog 校验拒绝且无 native 调用 | A+B | catalog 单测断言 schema `properties` 含 `expect_window_title`(非空 ≤200) 与 `expect_foreground_change`(bool)；构造非法类型/空白/超长 title 经 `Core.Call(Drag, ...)` 的 catalog 校验入口（`validateInput`，基于 `toolSpecs` 编译 schema）断言 `INVALID_ARGUMENT` 且 native 未被调用；**不直接调 `dragOnScreen`**（后者只做 from/to 等局部校验，不负责完整 schema 校验）；M2 用构建后 exe 跑 `mcp-surface` 复核 | schema 存在≠真机已执行 |
 | B2 | 非空 title trim 后精确下发；change=true 下发；省略/false 不新增参数；旧路径其他测试继续通过 | B | 复用 `clickForegroundCore` 同款 native mock 记录 forwarded arguments：断言 `expect_window_title` 已 trim、`expect_foreground_change` 仅在 true 时出现、省略时两键都不出现 | mock 证据，不证明真实 down |
-| B3 | `FOREGROUND_MISMATCH` 不被包装成成功，保留 data 中 `sent=false`（mock 证据≠真机零 down） | B | native mock 返回 `FOREGROUND_MISMATCH`，断言响应同 code、`data.sent==false`、`data.mismatch==true`、`data.foreground_title`/`data.expect_window_title` 齐全，无脚本回退 | **真机零 down 属 D 级，必须 M3 真机验证；mock 只证 Go 侧不谎报** |
+| B3 | `FOREGROUND_MISMATCH` 不被包装成成功，保留 data 中 `sent=false`（mock 证据≠真机零 down） | B | native mock 返回 `FOREGROUND_MISMATCH`，断言响应同 code、`data.sent==false`、`data.foreground_title`/`data.expect_window_title` 齐全，且原错误 data/hint 原样透传不丢失，无脚本回退；**不对 `data.mismatch` 做强制断言**（Qt `withForegroundExpectation` mismatch data 只承诺 sent/title/expected，不承诺 mismatch 字段） | **真机零 down 属 D 级，必须 M3 真机验证；mock 只证 Go 侧不谎报** |
 | B4 | `foreground_verified` 缺失/false 与 change 回执缺失均失败封闭；区分 true/false/absent | B | 回执用指针解析：mock 返回缺失 `foreground_verified`（旧客户端成功信封）→ 断言 `FOREGROUND_UNVERIFIED`；显式 guard 要求 `foreground_verified==true`；change=true 还要求 `foreground_changed` 存在，否则沿用 `foregroundUnverifiedError` 失败封闭 | 关键：旧客户端静默忽略 guard 不得当作通过 |
-| B5 | change=false → ok+verified=false；change=true → ok+verified=true；有 title 且验证过可成功 | B | mock 回执 `foreground_verified=true` + `foreground_changed=false`（change=false 请求）→ ok 且 `verified=false`；`foreground_changed=true` → `verified=true`；带 title 匹配 → 成功且返回 `foreground_verified`/`verified`/`expect_window_title` | 不谎报完成前台切换 |
-| B6 | `released=false`、畸形结果、陈旧截图、越界、无能力仍拒绝，无脚本回退，不影响原坐标与时长返回 | B | 沿用现有 `desktop_drag_test.go` 负例：`released=false`→`DRAG_NOT_RELEASED`；畸形 JSON→`NATIVE_RESULT_INVALID`；过期 screenshot_id→`SCREENSHOT_REQUIRED`；越界坐标→`INVALID_ARGUMENT`；`UNSUPPORTED_CLIENT`→`UNSUPPORTED_CLIENT`（不回退脚本）。**native 成功仍必须 `released=true`，不能为过断言绕过抬起保证** | 抬起保证属客户端承诺，Go 侧只拒绝未确认抬起 |
+| B5 | 区分请求 `expect_foreground_change` 与设备回执 `foreground_changed`：请求 true 且回执 false → ok+`verified=false`；回执 true → `verified=true`；请求 false/省略不要求 change 回执、不新增 guard 字段（除非另有 title guard）；有 title 且验证过可成功 | B | mock 回执 `foreground_verified=true`：请求 `expect_foreground_change=true` 且回执 `foreground_changed=false` → ok 且 `verified=false`；回执 `foreground_changed=true` → `verified=true`；带 title 匹配 → 成功且返回 `foreground_verified`/`verified`/`expect_window_title`；请求 `expect_foreground_change=false`/省略时断言不要求 `foreground_changed` 回执且（无 title 时）不下发任何 guard 字段 | 不谎报完成前台切换 |
+| B6 | `released=false`、畸形结果、陈旧截图、越界、无能力仍拒绝，无脚本回退，不影响原坐标与时长返回 | B | 沿用现有 `desktop_drag_test.go` 负例：`released=false`→`DRAG_NOT_RELEASED`；畸形 JSON→`NATIVE_RESULT_INVALID`；过时/未知 screenshot_id→`STALE_SCREENSHOT`（`desktop_screenshot.go` `requireFreshScreenshot`）；没有任何截图才 `SCREENSHOT_REQUIRED`；越界坐标→`INVALID_ARGUMENT`；`UNSUPPORTED_CLIENT`→`UNSUPPORTED_CLIENT`（不回退脚本）。**native 成功仍必须 `released=true`，不能为过断言绕过抬起保证** | 抬起保证属客户端承诺，Go 侧只拒绝未确认抬起 |
 | B7 | surface 独立硬编码字段已同步；删除任一 guard 字段的模拟 surface 应被检测；工具总数仍 26 | A | `surface.go` 的 `drag` RequiredFields 加入 `expect_window_title`/`expect_foreground_change`；构造缺任一 guard 字段的 mock surface 调 `CompareSurface` 断言失败；`ExpectedToolCount()==26` | 表面契约，不替代真机 |
 
 门禁覆盖：`go test -count=1 ./internal/agenttools ./internal/mcpadapter`；工具面 M2：`go build -o bin/yiuk-mcp.exe ./cmd/yiuk-mcp && go run ./cmd/mcp-surface -exe bin/yiuk-mcp.exe -json`。
@@ -58,7 +58,7 @@
 ## 3. 重点风险 / 假阳性清单
 
 1. **wrong-owner 优先**：过期会话对非 Owner 必须仍回 `ErrNotOwner`（→`PERMISSION_DENIED`），不得因过期回 `SESSION_EXPIRED` 而泄露状态；`Authorize` 状态分支顺序必须保证所有权检查最先（A2）。
-2. **janitor 清理不被吞**：`Authorize` 不得抢先终态化；`Expire()` 仍是唯一终态化入口，保证 `close_session` 通知、`FinishSession` 任务终止、`OperatorPassword` 清空与设备侧 RemoveSession 全部照常（A3）。
+2. **janitor 清理不被吞**：本切片 `Authorize` 不抢先终态化，保留 janitor 对「授权期间已过期」会话的清理机会，保证 `close_session` 通知、`FinishSession` 任务终止、`OperatorPassword` 清空与设备侧 RemoveSession 照常（A3）。注：`Expire()` 并非全状态机唯一终态化入口（`Approve`/`Reject` 等路径也会把过期会话终态化）。
 3. **legacy guard 假阳性**：旧客户端静默忽略 `expect_*` 后返回「成功」信封，Go 必须因 `foreground_verified` 缺失/`false` 而失败封闭，不得把「已执行输入但未验证」宣称成验证通过（B4）。文档不得声称 Go 能撤销已发生动作。
 4. **release 保证**：断言校验不得绕过 `released=true` 检查；`released=false`/缺失/畸形一律拒绝（B6）。
 5. **surface 负例**：guard 字段删除必须被 `CompareSurface` 检测，防止 catalog 加了字段而 surface 漏同步（B7）。
