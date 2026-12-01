@@ -3,26 +3,31 @@
 > **唯一写者：项目经理（PM / Conductor）**。Worker / Tester 通过子任务结果或各自 outbox 上报，不直接改本表。
 > 状态取值：待办 / 已派发 / 进行中 / 待验收 / 完成 / 打回 / 阻塞。规则见 [protocol.md](protocol.md)。
 
-## 本轮 b02（2026-12-01，进行中）
+## 本轮 b02（2026-12-01，完成）
 
 - 用户指令：熟悉项目，PM 派工给子 Agent 修复 `todo.md` 剩余项；**测试从简**，不追求全量与真机复验。
-- 代码基线：`b5335fc30e9fa8c9d34d707a9389ad6fe118f98c`（todo.md 文档同步后）。本轮不改安装/发布，不操作真实桌面。
-- 模型：沿用 `.pi/agents/*.md` 固定 `deepseek/deepseek-v4-pro`；PM 调用后核对实际模型，回退即停止。
+- 代码基线：`efa8aa2a8bf8e67984614d6c2c96b2c9f997e299`；本轮不改安装/发布，不操作真实桌面。
+- 模型：沿用 `.pi/agents/*.md` 固定 `deepseek/deepseek-v4-pro`。
 
-| 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 |
+| 角色 | 本轮任务 | 独立工作树 | 分支 | 最终状态 |
 | --- | --- | --- | --- | --- |
-| worker-a | T-25 坐标空间标注与统一 / T-44 孤儿会话显式错误 | `E:/Yiuk_AgentRemote-worker-a` | `work/b02/worker-a` | 已派发 |
-| worker-b | T-26 上传覆盖原子替换 / T-36 `list_windows` / T-37 `window_at` | `E:/Yiuk_AgentRemote-worker-b` | `work/b02/worker-b` | 已派发 |
-| tester | 本轮从简：仅在候选提交后做一次编译 + 受影响包定向验证 | `E:/Yiuk_AgentRemote-tester` | `test/b02/tester` | 待派 |
-| PM | 控制面、集成与文档同步 | 主目录 / `../Yiuk_AgentRemote-integration` | `integrate/b02` | 进行中 |
+| worker-a | T-25 坐标空间标注与统一 / T-44 孤儿会话显式错误 | `E:/Yiuk_AgentRemote-worker-a` | `work/b02/worker-a` | 完成：`aa8e13d` + `a7c1dd6` |
+| worker-b | T-26 上传覆盖原子替换 / T-36 `list_windows` / T-37 `window_at` | `E:/Yiuk_AgentRemote-worker-b` | `work/b02/worker-b` | 完成：`39551f9` + `1b6f9f8` + `91fd72b` |
+| tester | 合并树编译 + 受影响包定向验证（一次 R1） | `E:/Yiuk_AgentRemote-tester` | `test/b02/tester` | 完成：`b02-m1.md`（`9e0e7fb`）/ `b02-m1-r1.md`（`d379031`） |
+| PM | 控制面、集成与文档同步 | 主目录 / `../Yiuk_AgentRemote-integration` | `integrate/b02` | 完成：候选 `e95678e`；集成/报告 `d379031` |
 
-派工详情：`inbox/worker-a.md` 的 `b02-worker-a-001`、`inbox/worker-b.md` 的 `b02-worker-b-001`。
+- 交付：T-25 六个坐标工具统一带 `scale`/`coordinate_space`/`coordinate_note`，find/click_target 抓帧继承最近快照宽度；T-44 owner 离线时 `SESSION_ORPHANED`；T-26 原子替换 + 有界重试；T-36/T-37 窗口枚举与命中（工具面 26→28）。
+- 独立验收：T-25/T-44/T-26 首轮通过；T-36/T-37 首轮因平台 `nativeOperations` 白名单缺失打回，`1b6f9f8` 修复 + `91fd72b` 补单测后 R1 通过。报告绑定 `c80049d` / `e677301`。
+- PM 已核对实际 diff、报告文件范围、`git diff --check`；候选包含 docs/todo 同步（`86b5708`）与测试报告，代码树与被测候选一致。
+- 未验证（不以通过论）：上传覆盖的实机连续 overwrite/被占用场景；`window.list`/`window.at` 真机枚举与多显示器/DPI；平台端到端。均单列为风险。
 
-### b02 范围与非目标
+## 本轮 b03（2026-12-01，进行中，基于 b02 候选）
 
-- Worker A：只改 Go `internal/agenttools`（坐标元数据/抓帧比例）与 Go 平台会话错误（`SESSION_ORPHANED`，不自动恢复所有权）；Qt 仅 `vision/visionservice.cpp` 的抓帧宽度统一。
-- Worker B：Qt 上传收尾（原子替换+重试）与窗口枚举/命中两个原生操作，加上 Go 工具、catalog、surface、`docs/mcp-tools.md`、README。
-- 明确不做：T-22/T-23、真实桌面/平台/安装/提权、T-32/T-33/T-34/T-41/T-46（留待下一轮），不改歧义阈值、模板配额、会话授权边界。
+- 基线：`86b5708ed1cfdb2da58e816c09a4723c0635faef`（含 b02 代码与文档）。
+- worker-a：T-31 `take_screenshot` `region`+`scale`；T-35 `save_template` `auto_tighten`（vision 子系统，独占 catalog/docs）。
+- worker-b：T-41 设备端会话过期可见提示；T-46 原生 `input.keys`/`input.type`（平台白名单 + Qt 输入层）。
+- 文件重叠裁定：`platformevents.cpp` 由 A 独占 `screen.capture`/`vision.save_template` 区块，B 独占 close/session-updated 与 `input.*` 注册区块；`catalog.go`/`docs/mcp-tools.md` 仅 A 可写。
+- 非目标：T-32/T-33/T-34（下一轮）、真实桌面/平台/安装/提权。
 
 ## 本轮 b01（2026-12-01）
 

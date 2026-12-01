@@ -258,3 +258,34 @@ commit: none
 - 禁止：catalog.go、docs/mcp-tools.md、README、todo.md、docs/collab/**、视觉捕获/模板/窗口工具代码。
 
 验收：press_keys/type_text 在支持原生能力的设备上 `input_source=native`，旧客户端仍脚本回退；expect_window_title 不匹配时零事件；input.keys/input.type 在平台白名单中。自测：gofmt、`go build ./...`、`go test -count=1 ./internal/agenttools ./internal/platform/core ./internal/platformclient`、Qt 只编译 `yiuk-device-assist`。不真机、不注入真实键鼠。
+
+### b02-final-decision
+
+```text
+id: b02-final-decision
+type: decision
+task: T-26 / T-36 / T-37
+from: conductor
+to: worker-b
+base: efa8aa2a8bf8e67984614d6c2c96b2c9f997e299
+commit: 39551f93585c3316a8615a5649fe9f401ddfcfd7 + 1b6f9f8baa544c0ef1613addb19ecadd92c6e9b4 + 91fd72b8837ed50830ca3f1a3ddebc0938b1fc0c
+summary: T-36/T-37 首轮因平台白名单缺失打回，修复+补单测后 R1 通过（b02-m1-r1.md 绑定 e677301）；T-26 代码+编译通过。已合入主线。
+verified: 三处操作名一致；agenttools/core/gateway 定向 test 通过；上传原子替换路径已核对。
+unverified: 上传覆盖实机复现、窗口枚举真机/多显示器 DPI 未验证。
+need: B 冻结 b02，继续 b03 的 T-41/T-46。注意 91fd72b 的实际落点是 b03 分支，PM 已 cherry-pick 为 e95678e 纳入 b02 候选。
+```
+
+### b03-dispatch
+
+```text
+id: b03-worker-b-001
+type: assign
+task: T-41 / T-46
+from: conductor
+to: worker-b
+worktree: E:/Yiuk_AgentRemote-worker-b
+branch: work/b03/worker-b
+base: 86b5708ed1cfdb2da58e816c09a4723c0635faef
+summary: 设备端过期提示；原生 input.keys/input.type + 白名单 + 旧客户端脚本回退。
+need: 不碰 catalog/docs；platformevents.cpp 只改 close/session-updated 与 input.* 注册区块；QClipboard 恢复；不跑真机。
+```

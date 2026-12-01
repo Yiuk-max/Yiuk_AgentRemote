@@ -205,3 +205,34 @@ commit: none
 - 禁止：catalog 之外的平台代码、`internal/platform/**`、`internal/mcpadapter/surface.go`（字段不新增工具，由 PM 决定）、`todo.md`、`docs/collab/**`、Qt 视觉之外的文件。
 
 验收：schema 接受新参数且旧参数行为不变；有/无快照的 region 错误码正确；裁剪后几何换算正确（单测可用纯函数级断言）；auto_tighten 在构造图上收缩正确、默认关闭不回退。自测：gofmt、`go build ./...`、`go test -count=1 ./internal/agenttools ./internal/mcpadapter`、Qt 只编译 `yiuk-vision`/`yiuk-device-assist`。不真机、不跑全仓。
+
+### b02-final-decision
+
+```text
+id: b02-final-decision
+type: decision
+task: T-25 / T-44
+from: conductor
+to: worker-a
+base: efa8aa2a8bf8e67984614d6c2c96b2c9f997e299
+commit: aa8e13dbaa61817f014df29d515591120189a6ec + a7c1dd617d6f15c1efbc905551f8dbe01cb8a9e5
+summary: T-25/T-44 已通过 Tester 独立验收（b02-m1.md 绑定 c80049d），并合入主线。
+verified: 6 工具三字段、drag 覆盖、Qt inheritedMaxWidth、SESSION_ORPHANED 离线 owner 与在线跨操作者双分支均有实际单测通过。
+unverified: 真机抓屏/点击未跑；不影响本轮离线结论。
+need: A 冻结 b02，继续 b03 的 T-31/T-35。
+```
+
+### b03-dispatch
+
+```text
+id: b03-worker-a-001
+type: assign
+task: T-31 / T-35
+from: conductor
+to: worker-a
+worktree: E:/Yiuk_AgentRemote-worker-a
+branch: work/b03/worker-a
+base: 86b5708ed1cfdb2da58e816c09a4723c0635faef
+summary: take_screenshot region+scale；save_template auto_tighten。文件与验收见 inbox 正文。
+need: catalog/docs 归 A；platformevents.cpp 只改 screen.capture / vision.save_template 区块；不跑真机。
+```
