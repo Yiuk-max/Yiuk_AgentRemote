@@ -267,3 +267,29 @@ verified: region/scale 参数与几何、auto_tighten 默认关闭/收缩/配额
 unverified: 真机抓屏与真实图像收缩未跑。
 need: A 冻结 b03，等 b04 派工。
 ```
+
+### b04-worker-a-001
+
+```text
+id: b04-worker-a-001
+type: assign
+task: T-32 / T-33
+owner: worker-a
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-a
+branch: work/b04/worker-a
+base: 846e9ffc59396a5bcae5e301c8b9909e5f7f473a
+commit: none
+```
+
+目标（无 schema 变更，行为自动生效）：
+- T-33 多尺度：`matchImage` 先按当前 1.0 匹配；若 1.0 的最高分低于阈值，再按 0.75 / 1.25 / 1.5 缩放模板搜索，取归一化最高分。命中项带 `scale`；payload 带 `scales_searched`（如 [1.0] 或 [1.0,0.75,1.25,1.5]）与最终 `matched_scale`。1.0 已达标时不额外搜索，保持现有性能与结果。
+- T-32 alpha 掩膜：模板 PNG 的 alpha 有变化（存在 <255 的像素）时，用 alpha 生成 mask 走 `cv::TM_CCORR_NORMED` + mask；无 alpha 变化时保持现有 `TM_CCOEFF_NORMED` 行为完全不变。掩膜路径的阈值语义写进结果/文档说明；纯色/无纹理 hint 逻辑保留。
+- Go 侧把 `matches[].scale`（命中缩放）与 `scales_searched` / `matched_scale` 透传到 `find_on_screen` 与 `click_target` 的结果；没有该字段时旧客户端输出不变。
+
+可写文件：
+- Qt：`qt-client/src/vision/templatematcher.{h,cpp}`、`qt-client/src/vision/visionservice.cpp` **仅 `matchImage` 及其调用的模板匹配区块**（不要动 `saveTemplate` / `loadTemplate` / 模板索引区块，Worker B 同时改那里）、必要时 `visionservice.h` 的 TemplateOptions/TemplateHit 结构。
+- Go：`internal/agenttools/desktop_vision.go`、`desktop_click_target.go` 及对应测试。
+- 禁止：catalog.go、docs/**、platformevents*.cpp、todo.md、Worker B 的文件。
+
+验收：1.0 命中路径结果与现在一致；1.0 不达标时多尺度能命中并带回 scale；无 alpha 模板走旧算法；Go 输出字段在旧响应上为加性；单测覆盖多尺度选择与 alpha 掩膜分支（可用构造图/QImage 级纯函数，不依赖真实屏幕）。自测：gofmt、`go build ./...`、`go test -count=1 ./internal/agenttools`、Qt 只编译 `yiuk-vision`（OpenCV 静态库已配置）。不真机、不跑全仓。

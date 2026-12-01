@@ -320,3 +320,31 @@ verified: 过期 code/message 透传与去重提示、input.keys/input.type 三�
 unverified: 真机键鼠注入与真实过期弹窗未跑；剪贴板非文本恢复为已知限制。
 need: B 冻结 b03，等 b04 派工。
 ```
+
+### b04-worker-b-001
+
+```text
+id: b04-worker-b-001
+type: assign
+task: T-34
+owner: worker-b
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-b
+branch: work/b04/worker-b
+base: 846e9ffc59396a5bcae5e301c8b9909e5f7f473a
+commit: none
+```
+
+目标（T-34 图标资源作为模板来源）：
+- `save_template` 增加可选 `icon_path`（设备端绝对路径：.exe / .lnk / .ico），与 `region` 二选一（schema 用 anyOf；region 不再顶层必填；`screenshot_id` 只对 region 有效，与 icon_path 同给返回 INVALID_ARGUMENT）。
+- 设备端从文件提取大图标（`SHGetFileInfoW(SHGFI_ICON|SHGFI_LARGEICON)`，.lnk 走 Shell 解析；失败回退 `ExtractIconExW`），HICON→带 alpha 的 QImage→PNG→沿用现有模板目录/索引/配额（100 个/32MiB/单 4MiB/2048×2048）。
+- 返回：`template_id`、`width`、`height`、`size_bytes`、`source:"icon"`、`icon_path`；失败码 `ICON_UNAVAILABLE`（带 hint）、`INVALID_ARGUMENT`（路径/组合非法）。图标模板可直接给 `find_on_screen` / `click_target` 当 `template_id` 用。
+- `auto_tighten` 只对 region 路径生效；图标路径忽略并明确（不静默当作 true）。
+
+可写文件：
+- Qt：`qt-client/src/vision/visionservice.cpp` **仅 `saveTemplate` / 模板保存与索引区块**、`visionservice.h`（新增 icon 方法与 TemplateOutcome 字段）、新增 `qt-client/src/vision/iconloader.{h,cpp}`、`qt-client/CMakeLists.txt`、`qt-client/src/platformevents_vision.cpp`（save_template 入口分发）。
+- Go：`internal/agenttools/desktop_template.go`、`catalog.go`（SaveTemplate schema/描述）、对应测试；`internal/mcpadapter/surface.go` 如字段校验涉及则同步。
+- 文档：`docs/mcp-tools.md` 的 `save_template` 小节。
+- 禁止：templatematcher.*、visionservice 的 matchImage 区块（Worker A 同时改）、todo.md、其它平台/视觉文件。
+
+验收：icon_path 与 region 互斥/必填任一；图标加载失败明确错误；模板配额/路径校验沿用；旧 region 调用完全不变。自测：gofmt、`go build ./...`、`go test -count=1 ./internal/agenttools ./internal/mcpadapter`、Qt 只编译 `yiuk-device-assist`。不真机、不解析真实文件图标。
