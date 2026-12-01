@@ -3,6 +3,30 @@
 > **唯一写者：项目经理（PM / Conductor）**。Worker / Tester 通过子任务结果或各自 outbox 上报，不直接改本表。
 > 状态取值：待办 / 已派发 / 进行中 / 待验收 / 完成 / 打回 / 阻塞。规则见 [protocol.md](protocol.md)。
 
+## 本轮 b05（2026-12-01，进行中）
+
+- 用户指令：熟悉项目，做**客户端断线重连平台**；已知 bug = 平台断联后客户端仍显示已连接、
+  点"断开平台"没反应、实际早已断开。
+- 代码基线：`a3b50c6e394726836d6332fc431d9c9935092055`（main，工作区干净）。
+- 诊断（PM 实测，非推测）：`docs/collab/b05-bug-diagnosis.md`。D1 无入站存活检测
+  （平台静默 60s 后仍 `state=connected`、`isConnected()==true`）；D2 首次建连失败后
+  **零次重试**（32s 后仍卡在 `connecting`，平台恢复也不再上线）；D3 残留 socket 的
+  `connectToPlatform()` 静默 return + 孤儿模态框吞点击。
+- 模型：`.pi/agents/*.md` 固定 `deepseek/deepseek-v4-pro`。
+
+| 角色 | 本轮任务 | 独立工作树 | 分支 | 状态 |
+| --- | --- | --- | --- | --- |
+| worker-a | T-47 `PlatformClient` 存活检测 + 重连闭环 + 假平台离线测试 | `E:/Yiuk_AgentRemote-worker-a` | `work/b05/worker-a` | 已派发 |
+| worker-b | T-48 界面状态/按钮/断线清理（不依赖 A 新 API） | `E:/Yiuk_AgentRemote-worker-b` | `work/b05/worker-b` | 已派发 |
+| tester | T-49 独立验收（A1–A6 + 界面 diff 审查 + 构建） | `E:/Yiuk_AgentRemote-tester` | `test/b05/tester` | 待派（等 A/B 交付） |
+| PM | 集成 `integrate/b05`、文档、todo | 主目录 | `integrate/b05` | 进行中 |
+
+- 契约（PM 锁定，两个 Worker 共同遵守）：`state()` 仍只有
+  `disconnected|connecting|authenticating|connected` 四值；`connecting` 不代表存活；
+  A 保证 `connected` ⇒ 链路活着，B 保证界面文案只由 `state()` 推导。
+- 未验证（本轮不做）：真实平台端到端（Gateway+core+Redis+TLS）、真机界面观感、
+  公网高丢包下的 `linkStaleMs` 取值。
+
 ## 本轮 b02（2026-12-01，完成）
 
 - 用户指令：熟悉项目，PM 派工给子 Agent 修复 `todo.md` 剩余项；**测试从简**，不追求全量与真机复验。

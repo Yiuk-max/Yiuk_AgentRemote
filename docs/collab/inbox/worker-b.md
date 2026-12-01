@@ -360,3 +360,95 @@ to: worker-b
 summary: 用户要求停止使用子 Agent，b04 取消。B 的未提交改动（catalog.go/desktop_template.go/surface.go）已丢弃，工作树恢复干净并切回 work/b03/worker-b；work/b04/worker-b 分支已删除。
 need: 不再派工；T-34 保留在 todo。
 ```
+
+### b05-worker-b-001
+
+```text
+id: b05-worker-b-001
+type: assign
+task: T-48
+owner: worker-b
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-b
+branch: work/b05/worker-b
+base: a3b50c6e394726836d6332fc431d9c9935092055
+commit: none
+phase: 编码 → 自测 → 交付
+```
+
+## 目标
+
+平台断线后，所有者界面**不能继续自称已连接**，且"断开平台 / 连接平台"按钮**永远不能是
+无反应的空点击**；断线时界面要把残留的会话与模态框收干净。根因与实测证据见
+`docs/collab/b05-bug-diagnosis.md`。底层"什么时候算掉线"由另一 Worker 在
+`PlatformClient` 里修（D1/D2），**你不要动 platformclient.{h,cpp}**：你只保证
+`PlatformClient::state()` 一变，界面就一定跟着变，并且按钮行为与状态严格一致。
+
+## 必须实现的契约
+
+1. **单一渲染入口**：新增 `MainWindow::refreshPlatformUi()`（`platformlink.cpp`），
+   由 `updatePlatformState(state)`、按钮点击、以及 `platform->stateChanged` 共同调用；
+   文案只由 `platform->state()` 决定：
+   - `connected` → `平台：已连接`（绿色）/ `设备：平台在线` / 按钮 `断开平台`
+   - `connecting` / `authenticating` → `平台：连接中`（灰）/ `设备：未注册` / 按钮 `断开平台`
+   - `disconnected` → `平台：未连接`（灰）/ `设备：未注册` / 按钮 `连接平台`
+   保留 `updatePlatformState(const QString &state)` 作为对外签名（`platformlink.cpp` 里的
+   lambda 在用它），内部改为"记下 state 后调用 `refreshPlatformUi()`"。
+2. **按钮永不 no-op**（`pages_settings.cpp`）：
+   - 判定用 `platform->state()` + `platform->isConnected()`，与文案完全同源；
+   - 两个分支都要给出可见反馈：`showStatusMessage("正在断开平台连接…")` /
+     `"正在连接平台…"`；
+   - 点击后**无条件**再调用一次 `refreshPlatformUi()`（不要只在状态变了才刷新）；
+   - 不允许出现"既没断开也没连接"的路径：若 `state()` 与 `isConnected()` 互相矛盾，
+     以"能断开就断开，否则连接"为序，并在状态栏说明。
+3. **断线清理**（`sessionflow.cpp`）：
+   - 现成的 `interruptPlatformSessions()` 保留语义（把平台会话标 `interrupted`），
+     另外在链路失效时**关闭所有仍在 `exec()` 的模态对话框**，否则一个孤儿模态框会吞掉
+     主窗口全部点击（这正是"点断开没反应"的一个可达路径：`showApprovalDialog()` 用
+     `YiukDialog::exec()`，`certificateUntrusted` 里的证书框同理）。
+     做法：把待批准的对话框存进 `QPointer<QDialog>` 成员（`mainwindow.h`）并在
+     `exec()` 前后维护，断线时 `reject()`；确保证书框也走同一清理（可在
+     `platformlink.cpp` 的 `certificateUntrusted` lambda 里登记/清理）。
+     关闭必须**不**产生"用户拒绝了会话"的误导行为：`interruptPlatformSessions()` 已经先把
+     状态改成 `interrupted`，`applySessionDecision()` 因此会早退，请保持这个顺序。
+   - 断线时给一次可见提示：状态栏 + `trayIcon->setToolTip("Yiuk Device Assist — 平台未连接")`，
+     恢复 `connected` 时把 tooltip 改回并刷新；窗口在托盘里时用
+     `trayIcon->showMessage(...)` 提示一次（去重，按"每次掉线一次"计）。
+4. **不得回退既有行为**：会话审批、活动面板、用户询问、`hasOtherLiveSession()`、
+   设备页刷新、密码显示等逻辑不变；不要重构超出本任务的代码。
+
+## 文件归属
+
+只可写：
+
+- `qt-client/src/platformlink.cpp`（`updatePlatformState` / 新增 `refreshPlatformUi` /
+  `certificateUntrusted` 的模态登记）
+- `qt-client/src/pages_settings.cpp`（平台按钮与相关连接）
+- `qt-client/src/mainwindow.h`（新增成员/方法声明）
+- `qt-client/src/mainwindow.cpp`（只在需要初始化新成员或托盘提示时）
+- `qt-client/src/sessionflow.cpp`（`interruptPlatformSessions` + `showApprovalDialog` 的
+  模态登记/清理）
+
+禁止：`qt-client/src/platformclient.{h,cpp}`、`qt-client/tests/*`、`qt-client/CMakeLists.txt`、
+任何 Go 文件、`todo.md`、docs/*。**不新增依赖 Worker A 的新 API**（`linkAlive()`、
+`reconnectDelaySeconds()` 等本轮不用），只依赖 `state()` / `isConnected()`。
+
+## 自测命令（在自己的工作树）
+
+```bash
+cd E:/Yiuk_AgentRemote-worker-b
+cmake -S qt-client -B build-b05-b -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=D:/QT/6.11.1/mingw_64 \
+  -DCMAKE_CXX_COMPILER=D:/QT/Tools/mingw1310_64/bin/g++.exe \
+  -DCMAKE_MAKE_PROGRAM=D:/QT/Tools/Ninja/ninja.exe
+cmake --build build-b05-b --target yiuk-device-assist
+```
+
+不要提交 `build-*`。不启动 GUI、不操真实桌面、不连真实平台。
+
+## 交付
+
+分支 `work/b05/worker-b`；报告提交 SHA、修改文件、每个契约点对应的代码位置
+（文件:行）、构建结果、未验证项（界面观感/真机未验证）、与契约的偏差。
+不派生子 Agent，不改 main/看板。

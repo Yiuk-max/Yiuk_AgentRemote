@@ -305,3 +305,119 @@ to: worker-a
 summary: 用户要求停止使用子 Agent，b04 取消。A 的工作树未产生提交（未改文件），已切回 work/b03/worker-a；work/b04/worker-a 分支已删除。
 need: 不再派工；T-32/T-33 保留在 todo。
 ```
+
+### b05-worker-a-001
+
+```text
+id: b05-worker-a-001
+type: assign
+task: T-47
+owner: worker-a
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-a
+branch: work/b05/worker-a
+base: a3b50c6e394726836d6332fc431d9c9935092055
+commit: none
+phase: 编码 → 自测 → 交付
+```
+
+## 目标
+
+Qt 客户端连平台时**能发现自己已经掉线**，并且**失败后一定继续重连**；状态机不允许停在
+`connecting` 或伪装成 `connected`。用户上报的三个现象见
+`docs/collab/b05-bug-diagnosis.md`（PM 已用假平台实测复现 D1、D2，D3 是残留 socket 的静默 return）。
+
+这是**纯客户端**修复，**不改 Go 平台/网关**、不改协议帧格式与消息类型（仍用
+`device_heartbeat`，平台本来就会回 `heartbeat_ack`）。
+
+## 必须实现的契约
+
+1. **入站存活检测**：记录"最近一次收到任意平台帧"的时间（任何 type 都算，包括
+   `heartbeat_ack`/`pong`/`error`）。心跳照旧每 `heartbeatIntervalMs` 发一次；若超过
+   `linkStaleMs` 没有任何入站帧 → 判定链路失效：停心跳、断开 socket、`state` 变
+   `disconnected`、排程重连、发一次 `linkLost(reason)`。不允许依赖 TCP 自身超时
+   （半开连接上写缓冲区能吞掉很久的心跳）。
+2. **重连闭环**：任何一次建连失败（`ConnectionRefusedError`/`HostNotFoundError`/
+   `SocketTimeoutError`/`RemoteHostClosedError`/`SslHandshakeFailedError`/WS 握手失败）都必须
+   **排程下一次重试**，除非 `reconnectSuppressed_`。指数退避 1→2→4→8→16→30s（封顶 30s），
+   连上（`device_registered`）后次数归零。`connecting` 状态不允许无限期悬空。
+3. **建连超时**：单次建连（TCP+TLS+WS 握手+认证+注册）超过 `connectTimeoutMs` 未到
+   `device_registered` → 主动放弃该 socket 并进入重连。
+4. **`connectToPlatform()` 不再静默 return**：有残留 socket 时先清理（abort+deleteLater+
+   置空）再建连；不得出现"既不建连也不改状态"的分支。
+5. **断开必须可观测**：`disconnectFromPlatform()` 在四种状态（disconnected / connecting /
+   authenticating / connected）下都要：停止心跳与重连排程、清空 socket、
+   **总是** `emit stateChanged("disconnected")`（即使 `state_` 本来就是 disconnected），
+   重复调用安全（不崩、不重复建连）。
+6. **状态真实性**：只有"TCP 已连 + WS 握手完成 + 已认证 + 已注册 + 最近 `linkStaleMs` 内有
+   入站帧"才是 `connected`；`isConnected()` 与新增 `linkAlive()` 结果必须一致。
+7. **可测性**：把时间常量放进 `PlatformClient::Config`，默认值保持现有线上行为：
+   `heartbeatIntervalMs=15000`、`linkStaleMs=45000`、`connectTimeoutMs=12000`、
+   `reconnectBaseDelayMs=1000`、`reconnectMaxDelayMs=30000`。
+   新增只读访问器：`bool linkAlive() const`、`int reconnectAttempts() const`、
+   `int reconnectDelaySeconds() const`（无排程返回 0）。
+   新增信号：`void linkLost(const QString &reason)`、
+   `void reconnectScheduled(int delaySeconds, int attempt)`。
+
+保留既有 `state()` 取值集合（`disconnected` / `connecting` / `authenticating` / `connected`），
+不新增状态字符串——UI 侧由另一 Worker 按这四值渲染，PM 已锁定这个契约。
+
+## 文件归属
+
+只可写：
+
+- `qt-client/src/platformclient.h`
+- `qt-client/src/platformclient.cpp`
+- 新建 `qt-client/tests/platform_link_test.cpp`
+- `qt-client/CMakeLists.txt`：**只**在 `if(YIUK_BUILD_TESTS)` 块内新增
+  `yiuk-platform-link-test` 目标与 `add_test`；另外用
+  `if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/platform_link_acceptance_test.cpp")`
+  守护一个同名模式的目标 `yiuk-platform-link-acceptance-test`（Tester 稍后自己放文件，
+  这样 Tester 不必改 CMake）。不改其它 target、不改 install/package 逻辑。
+
+禁止：`qt-client/src/mainwindow.*`、`platformlink.cpp`、`pages_settings.cpp`、
+`sessionflow.cpp`（另一 Worker 的文件）；任何 Go 文件；`todo.md`；docs/*。
+
+## 验收断言（离线、可重复、总时长 < 20s）
+
+测试文件内含**进程内假平台**（`QTcpServer` + 手写 WebSocket 握手与帧编解码，QTcpServer 不做
+WS 升级，需要自己算 `Sec-WebSocket-Accept`），不依赖外网、不依赖 Go、不碰真实桌面：
+
+- A1 正常：`authenticate_player` → `authenticated`，`register_device` → `device_registered`，
+  最终 `state()=="connected"` 且 `linkAlive()` 为 true。
+- A2 **平台静默**（注册后停止回任何帧但保持 TCP）：配置
+  `heartbeatIntervalMs=200, linkStaleMs=600`，断言 ≤2s 内出现 `state=disconnected`
+  且 `linkLost` 被发射、`isConnected()==false`、随后有 `reconnectScheduled`。
+  （回归 D1：现在这条永远不触发。）
+- A3 **平台拒绝连接**（端口闭着，`connectTimeoutMs`/退避缩短）：断言连续出现
+  ≥3 次 `connecting`→失败 循环，且服务端在 t≈1.5s 起来后客户端能自动 `connected`。
+  （回归 D2：现在一次失败后就再也不重试。）
+- A4 **服务端关闭连接**（注册后 RST）：断言自动重连并重新 `connected`，
+  `reconnectAttempts()==0`。
+- A5 `disconnectFromPlatform()`：在 connected 与 connecting 下各调用一次 → 立即
+  `state=disconnected`；再调用一次仍安全且**再发**一次 `stateChanged`；
+  之后 ≥2 个退避周期内不再出现 `connecting`（重连被抑制）。
+- A6 `connectToPlatform()` 在残留 socket（失败后未清理）时仍能正常建连，不静默 return。
+
+断言不得写成"等 45s 看结果"；用上面缩短的 Config 值，避免慢测。
+
+## 自测命令（在自己的工作树）
+
+```bash
+cd E:/Yiuk_AgentRemote-worker-a
+cmake -S qt-client -B build-b05-a -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DYIUK_BUILD_TESTS=ON \
+  -DCMAKE_PREFIX_PATH=D:/QT/6.11.1/mingw_64 \
+  -DCMAKE_CXX_COMPILER=D:/QT/Tools/mingw1310_64/bin/g++.exe \
+  -DCMAKE_MAKE_PROGRAM=D:/QT/Tools/Ninja/ninja.exe
+cmake --build build-b05-a --target yiuk-platform-link-test yiuk-device-assist
+cd build-b05-a && ctest -R yiuk-platform-link-test --output-on-failure
+```
+
+`yiuk-device-assist` 必须能编译链接（证明头文件改动没破坏主程序）。不要提交 `build-*`。
+
+## 交付
+
+分支 `work/b05/worker-a`，只提交上述文件；报告提交 SHA、修改文件、A1–A6 实际输出、
+未验证项（真机/真实平台端到端不做）、任何偏离契约的地方。找不到工具链或构建失败照实报阻塞，
+不降低断言。不派生子 Agent，不操作真实桌面/平台会话，不改 main/看板。

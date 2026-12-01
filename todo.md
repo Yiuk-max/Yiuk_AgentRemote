@@ -9,6 +9,10 @@
 
 > 27/38 的代码已完成但**真机复验仍挂 M4**（`expect_window_title` 不匹配时是否真做到"一个键都不发"）。
 
+## 进行中（b05）
+
+- 47 客户端断线重连：平台静默/半开时客户端没有入站存活检测，界面永远"已连接"；首次建连失败后不再重试，状态卡在"连接中"；残留 socket 下 `connectToPlatform()` 静默 return、孤儿模态框吞点击 → T-47（`PlatformClient`）+ T-48（界面/按钮/断线清理）。诊断见 `docs/collab/b05-bug-diagnosis.md`。
+
 ## 已完成（2026-12-01，b02）
 
 - 25 坐标空间：`take_screenshot` / `find_on_screen` / `click` / `click_target` / `move_mouse` / `drag` 统一返回 `scale`、`coordinate_space:"screenshot"`、`coordinate_note`；设备端视觉抓帧在已有快照时沿用其输出宽度，坐标与用户看到的图同比例 → `aa8e13d`、`a7c1dd6`（drag），合入 `c80049d`。
