@@ -26,9 +26,10 @@
 - 用户要求停止子 Agent，转入收尾、构建与发布；b02/b03 成果合入 main 后打包。
 - 版本：客户端/安装器统一 `0.2.0`（`qt-client/CMakeLists.txt`、`YiukDeviceAssist.iss`）。
 - 构建：Go 全量 `gofmt`/`vet`/`test` 通过；Qt 本地 Release 构建 `yiuk-device-assist` / `yiuk-activity-panel` / `yiuk-mcp` 成功。
-- 产物：`Release/delivery-0.2.0/YiukDeviceAssist-0.2.0-win64.zip`（33.41 MiB，sha256 `b409f56b…20849`）与 `setup/YiukDeviceAssist-0.2.0-setup.exe`（25.86 MiB，sha256 `e8f600a…897f1`）；`build-info.txt` 记录 HEAD `8ec17e8`、工作区干净。
+- 产物：`Release/delivery-0.2.0/YiukDeviceAssist-0.2.0-win64.zip`（35.11 MiB，sha256 `7dd4687a…594b7`）与 `setup/YiukDeviceAssist-0.2.0-setup.exe`（27.04 MiB，sha256 `ca3aa5bf…78743`）；`build-info.txt` 记录 HEAD `8ec17e8`、工作区干净。
 - 冒烟：包内 28 工具 `mcp-surface` 通过；解压后隔离用户目录、PATH 不含 Qt/MinGW 启动成功（标题 0.2.0）；进程与临时目录已清理。
-- 限制：本机 OpenCV 静态库缺失，本包未启用图像模板匹配（`text`/UIA/OCR 可用，`image_path`/`image_b64`/`template_id` 为 `UNSUPPORTED_OPERATION`）；安装器未执行安装，未做代码签名。
+- OpenCV：发现本地静态安装被删，已从 Gitee 镜像恢复 4.12.0 源码并本地静态构建（core+imgproc），重新构建/打包；首次无 OpenCV 的 0.2.0 包已作废替换。Qt 5 项 CTest 全通过。
+- 限制：安装器未执行安装，未做代码签名。
 - 未完成：T-32/T-33/T-34、T-30 复核、T-27/38 真机复验，保留在 `todo.md`。
 
 ## 本轮 b04（2026-12-01，取消）

@@ -13,7 +13,7 @@
 - 客户端：`yiuk-vision`（GDI 抓屏 / 快照 / 节流 / 设备门 / UIA / Windows OCR / OpenCV）+ `yiuk-input`（SendInput / 确定性轨迹 / 按键守卫 / 灰度变化检测）
 - 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` / `list_windows` / `window_at` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）；`press_keys` / `type_text` 原生 `input.keys` / `input.type` 优先，旧客户端回退脚本
 - 没有平台时：本机 bridge 的 `POST /native` 走同一个分发器，`find_on_screen` / `click_target` / `drag` 同样可用
-- 本地交付包 **0.2.0**：绿色 ZIP 在 `Release\delivery-0.2.0\`，安装器在同目录 `setup\`（见 §6）；每个包的 `build-info.txt` 记录打包时的 HEAD、Qt 版本与工作区状态。本机 OpenCV 静态库缺失，本包未启用图像模板匹配。
+- 本地交付包 **0.2.0**：绿色 ZIP 在 `Release\delivery-0.2.0\`，安装器在同目录 `setup\`（见 §6）；每个包的 `build-info.txt` 记录打包时的 HEAD、Qt 版本与工作区状态。OpenCV 4.12.0（core+imgproc 静态）已链接进客户端，图像模板匹配可用。
 
 ## 2. 能做什么
 
@@ -183,8 +183,8 @@ Start-Process cmd.exe -Verb RunAs -ArgumentList '/c','set "PATH=D:\QT\6.11.1\min
 | 构建与测试分工 | 已移除整个 `windows-qt` job（含 Qt/OpenCV 下载构建、Windows 打包上传）。CI 仅保留 Go build/vet/test/gofmt 与 Linux 产物；Qt 使用本地 Qt 6.11.1 + MinGW 13.1 构建和验收 |
 | 安装器 0.1.9 | 新包在 `Release\delivery-setup\setup\YiukDeviceAssist-0.1.9-setup.exe`，使用本机已有 Inno Setup 7 编译，含许可与构建信息，附 SHA-256；文件版本 0.1.9.0。新包仅编译与校验，**未执行安装**；早期包有临时目录安装/卸载回归记录，不能替代本次安装验收 |
 | 本地交付包 0.1.9 | `Release\delivery\YiukDeviceAssist-0.1.9-win64.zip`，35.04 MiB / 45 个文件（含说明、许可与构建信息）；sha256 `c1c461f5…3ed1f`。已验证 ZIP CRC/哈希、三个 exe 与当前构建一致、无 `data\` 或凭据；解压到临时目录、隔离用户配置，在**不含 Qt/MinGW 的 PATH** 下启动成功（标题 0.1.9），临时目录已清理。包内 MCP 初始化与 26 个工具清单通过；Go 全量测试、vet、Qt 4 项非鼠标注入测试通过。完整 CI、平台端到端与鼠标注入测试本次未重验 |
-| 本地交付包 0.2.0 | `Release\delivery-0.2.0\YiukDeviceAssist-0.2.0-win64.zip`，33.41 MiB / 45 文件；sha256 `b409f56b…20849`；源 HEAD `8ec17e8`、工作区干净。ZIP 哈希校验通过、不含 `data\`/身份/配置；解压到临时目录并隔离 APPDATA/LOCALAPPDATA、PATH 不含 Qt/MinGW 后启动成功（标题 `Yiuk Device Assist 0.2.0`），测试进程与临时目录已清理。包内 `yiuk-mcp.exe` 的 `mcp-surface` 校验 28 工具通过；Go 全量 gofmt/vet/test 通过。**本包未启用 OpenCV**：`find_on_screen` 的 `image_path`/`image_b64`/`template_id` 返回 `UNSUPPORTED_OPERATION`，`text`/UIA/OCR 正常 |
-| 安装器 0.2.0 | `Release\delivery-0.2.0\setup\YiukDeviceAssist-0.2.0-setup.exe`，25.86 MiB；sha256 `e8f600a…897f1`；Inno Setup 7 编译，文件版本 0.2.0.0。仅编译与校验，**未执行安装** |
+| 本地交付包 0.2.0 | `Release\delivery-0.2.0\YiukDeviceAssist-0.2.0-win64.zip`，35.11 MiB / 45 文件；sha256 `7dd4687a…594b7`；源 HEAD `02fdfdf`、工作区干净。ZIP 哈希校验通过、不含 `data\`/身份/配置；解压到临时目录并隔离 APPDATA/LOCALAPPDATA、PATH 不含 Qt/MinGW 后启动成功（标题 `Yiuk Device Assist 0.2.0`），测试进程与临时目录已清理。包内 `yiuk-mcp.exe` 的 `mcp-surface` 校验 28 工具通过；Go 全量 gofmt/vet/test 通过；Qt 5 项 CTest 全通过。**OpenCV 4.12.0（core+imgproc 静态）已链接**，`find_on_screen` 的 `image_path`/`image_b64`/`template_id` 可用；OpenCV 源码来自 Gitee 镜像、本地静态构建在 `spike/vision/third_party/`（gitignored） |
+| 安装器 0.2.0 | `Release\delivery-0.2.0\setup\YiukDeviceAssist-0.2.0-setup.exe`，27.04 MiB；sha256 `ca3aa5bf…78743`；Inno Setup 7 编译，文件版本 0.2.0.0。仅编译与校验，**未执行安装** |
 | 绿色化 | `data\` 内出现配置/身份/`screenshots\`/`templates\`/`tmp\`；C 盘旧目录不再写入 |
 
 ## 7. 踩过的坑（改输入/视觉前必读）
