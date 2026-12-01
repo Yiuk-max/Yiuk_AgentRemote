@@ -21,13 +21,21 @@
 - PM 已核对实际 diff、报告文件范围、`git diff --check`；候选包含 docs/todo 同步（`86b5708`）与测试报告，代码树与被测候选一致。
 - 未验证（不以通过论）：上传覆盖的实机连续 overwrite/被占用场景；`window.list`/`window.at` 真机枚举与多显示器/DPI；平台端到端。均单列为风险。
 
-## 本轮 b03（2026-12-01，进行中，基于 b02 候选）
+## 本轮 b03（2026-12-01，完成）
 
-- 基线：`86b5708ed1cfdb2da58e816c09a4723c0635faef`（含 b02 代码与文档）。
-- worker-a：T-31 `take_screenshot` `region`+`scale`；T-35 `save_template` `auto_tighten`（vision 子系统，独占 catalog/docs）。
-- worker-b：T-41 设备端会话过期可见提示；T-46 原生 `input.keys`/`input.type`（平台白名单 + Qt 输入层）。
-- 文件重叠裁定：`platformevents.cpp` 由 A 独占 `screen.capture`/`vision.save_template` 区块，B 独占 close/session-updated 与 `input.*` 注册区块；`catalog.go`/`docs/mcp-tools.md` 仅 A 可写。
-- 非目标：T-32/T-33/T-34（下一轮）、真实桌面/平台/安装/提权。
+- 基线：`86b5708ed1cfdb2da58e816c09a4723c0635faef`；`integrate/b03` 从 main `17752c0` 切出。
+- 模型：`.pi/agents/*.md` 固定 `deepseek/deepseek-v4-pro`。
+
+| 角色 | 本轮任务 | 独立工作树 | 分支 | 最终状态 |
+| --- | --- | --- | --- | --- |
+| worker-a | T-31 `take_screenshot` region+scale / T-35 `save_template` auto_tighten | `E:/Yiuk_AgentRemote-worker-a` | `work/b03/worker-a` | 完成：`45b225b` + `19c5faa` |
+| worker-b | T-41 设备端过期提示 / T-46 原生 `input.keys`/`input.type` | `E:/Yiuk_AgentRemote-worker-b` | `work/b03/worker-b` | 完成：`6a3d30f` |
+| tester | 合并树编译 + 四包定向测试 + 四条断言 | `E:/Yiuk_AgentRemote-tester` | `test/b03/tester` | 完成：报告 `45f481b`（绑定 `36e82bc`） |
+| PM | 集成、文档、todo | 主目录 / `../Yiuk_AgentRemote-integration` | `integrate/b03` | 完成：候选 `d6a3b22`，集成/报告 `45f481b` |
+
+- 独立结论：T-31/T-35/T-41/T-46 全部通过（离线）；Qt 合并树 `yiuk-device-assist` 编译链接成功；Go 四包 build/vet/test 通过。
+- 未验证：真机 region/scale 几何、真实图像 auto_tighten、真实键鼠注入与零事件、真实平台过期弹窗；剪贴板非文本时恢复为已知限制。
+- 记录性观察（不阻断）：`input.keys`/`input.type` 白名单新增无专门单测；`save_template` 默认 false 响应新增 `original_region`/`tightened` 为加性字段。
 
 ## 本轮 b01（2026-12-01）
 

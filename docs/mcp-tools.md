@@ -37,13 +37,17 @@
 - **坐标基于最近一次截图**。`take_screenshot` 返回 12 位 `screenshot_id`；`click` / `move_mouse` 带上它可避免用过期基准，不匹配返回 `STALE_SCREENSHOT`。坐标/视觉类工具的结果统一带 `scale`（输出宽/物理宽，4 位小数）、`coordinate_space:"screenshot"`、`coordinate_note`；`find_on_screen` / `click_target` 抓帧时若会话已有快照会沿用其输出宽度，返回的 bbox/center 与用户看到的那张图同比例。
 - **会话错误码区分**。`SESSION_EXPIRED`：进行中的会话已过期，重新 `request_connection`；`SESSION_ORPHANED`：平台抖动重连后，旧 connection 拥有的会话已不可用，重新申请（不自动恢复所有权、不重放操作）；`PERMISSION_DENIED`：会话仍被另一个在线操作者持有。
 - **设备可以用名字指定**。`device_id` 或 `device_name` 二选一；name 先精确（大小写不敏感）再包含匹配，命中多个返回 `DEVICE_AMBIGUOUS` 和候选。平台是内存态，重启后 id 会变，所以名字更稳。
-- **抓屏与鼠标操作优先原生通道**。`take_screenshot` / `click` / `move_mouse` 在设备上报对应能力
-  （`screen.capture` / `input.click` / `input.move`）时由客户端执行，不再启动 PowerShell；
-  不可用时回退脚本。结果里的 `capture_source` / `input_source` 说明这次走了哪条路径。
+- **抓屏、鼠标与键盘/文本输入优先原生通道**。`take_screenshot` / `click` / `move_mouse` / `press_keys` / `type_text` 在设备上报对应能力（`screen.capture` / `input.click` / `input.move` / `input.keys` / `input.type`）时由客户端执行，不再启动 PowerShell；不可用时回退脚本（`input.keys` / `input.type` 缺失时 `press_keys` / `type_text` 仍走脚本）。结果里的 `capture_source` / `input_source` 说明这次走了哪条路径。`type_text` 的 `paste` 走剪贴板 Ctrl+V 并在结束后恢复原文本（原剪贴板不是文本时保持粘贴内容）。
 - **`take_screenshot` 优先原生通道**。设备上报 `screen.capture` 能力时由客户端抓屏并落盘，
   MCP 用既有的 `download_file` 取图；不可用（旧客户端 / 本地 bridge）才回退 PowerShell 脚本。
   结果里的 `capture_source`（`native` / `script`）说明这次走了哪条路径，返回字段与
   `screenshot_id` 语义不变。图片取走后客户端会用 `screen.release` 删掉临时文件。
+  可选 `region`（`[left,top,right,bottom]`，最近截图坐标，右下开区间）+ `scale`（0.1–4.0，默认 1.0，
+  相对裁剪区物理像素的倍率）：先裁物理矩形再缩放，返回的 `screen_left` / `screen_top` /
+  `screen_width` / `screen_height` 是裁剪区的物理矩形、`width` / `height` 是输出图尺寸，
+  这样用新 `screenshot_id` 做 `click` / `window_at` 换算仍然正确。没有快照时 `region` 返回
+  `SCREENSHOT_REQUIRED`；越界或空区返回 `INVALID_ARGUMENT`；`region` 与 `max_width` 同时给返回
+  `INVALID_ARGUMENT`；region 裁剪只走原生通道，旧客户端返回 `UNSUPPORTED_CLIENT`。
 - **`find_on_screen` 只走原生通道**。UIA 查询是设备本地能力，脚本做不到，所以旧客户端返回
   `UNSUPPORTED_CLIENT`（带升级提示），不会回退脚本假装"找不到"。返回的 `matches[].center` 就是
   截图坐标，直接把 `screenshot_id` 一起交给 `click` / `drag`。`region` 用 `[left,top,right,bottom]`
@@ -88,7 +92,9 @@
   之后 `find_on_screen` / `click_target` 直接给 `template_id`，省掉每次上传 PNG。模板只能从**最近一张**
   截图保留的像素裁剪：旧 `screenshot_id` 或已换帧时返回 `STALE_SCREENSHOT`，不会悄悄重抓一张冒充旧图。
   配额 100 个 / 32 MiB / 单个 4 MiB / 2048×2048，超了是 `TEMPLATE_QUOTA_EXCEEDED`；清理 = 删设备上的
-  `data\templates` 目录。
+  `data\templates` 目录。可选 `auto_tighten`（默认 false）：为 true 时把裁剪区收缩到非背景包围盒
+  （alpha 有变化时用 alpha 包围盒，否则以裁剪区边缘最常见颜色为背景，去掉非背景像素占比 <1% 的行/列，
+  至少保留 1×1），返回实际 `region` 并带 `original_region` / `tightened`；配额与尺寸上限按收缩后的图判断。
 - **图像查找会用 ROI 缓存**。`limit=1` 时，重复查同一个模板会先在上次命中位置附近（±64 px）找，
   命中就带 `roi_cached:true` 与 `searched_area` 返回；没命中就回全屏并刷新缓存。
   缓存键含模板像素摘要、阈值、region 与桌面布局版本，TTL 10 秒。`click_target` **不用**缓存——

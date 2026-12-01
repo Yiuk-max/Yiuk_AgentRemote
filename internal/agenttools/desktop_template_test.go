@@ -85,6 +85,45 @@ func TestSaveTemplateValidatesArgumentsAndResult(t *testing.T) {
 	}
 }
 
+func TestSaveTemplateForwardsAutoTightenAndReturnsTightened(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	var forwarded map[string]any
+	backend.nativeImpl = func(_ string, operation string, arguments json.RawMessage) (json.RawMessage, error) {
+		if operation != nativeSaveTemplateOperation {
+			t.Fatalf("unexpected native operation %q", operation)
+		}
+		_ = json.Unmarshal(arguments, &forwarded)
+		return json.RawMessage(`{"template_id":"aabbccddeeff","width":120,"height":60,"size_bytes":1024,` +
+			`"region":[50,50,170,110],"original_region":[40,40,200,120],"tightened":true}`), nil
+	}
+	core := NewCore(backend)
+	response := core.Call(context.Background(), SaveTemplate, json.RawMessage(
+		`{"session_id":"s1","region":[40,40,200,120],"auto_tighten":true}`))
+	if !response.OK {
+		t.Fatalf("save_template with auto_tighten failed: %#v", response)
+	}
+	if forwarded["auto_tighten"] != true {
+		t.Fatalf("auto_tighten was not forwarded: %#v", forwarded)
+	}
+	data, _ := response.Data.(map[string]any)
+	if data["region"] == nil || data["original_region"] == nil || data["tightened"] != true {
+		t.Fatalf("tightened fields missing: %#v", data)
+	}
+	if original, ok := data["original_region"].([]int); !ok || len(original) != 4 {
+		t.Fatalf("original_region must be [l,t,r,b]: %#v", data["original_region"])
+	}
+
+	// 默认 false：不要凭空塞 auto_tighten 参数。
+	forwarded = nil
+	if response := core.Call(context.Background(), SaveTemplate,
+		json.RawMessage(`{"session_id":"s1","region":[0,0,10,10]}`)); !response.OK {
+		t.Fatalf("save_template default failed: %#v", response)
+	}
+	if _, sent := forwarded["auto_tighten"]; sent {
+		t.Fatalf("auto_tighten must not be invented: %#v", forwarded)
+	}
+}
+
 // find / click_target 的第四种来源：template_id，且与其它来源互斥。
 func TestLocateToolsForwardTemplateID(t *testing.T) {
 	backend := nativeBackendWithImage(t)

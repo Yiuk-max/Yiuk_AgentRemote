@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QImage>
 #include <QThread>
 #include <QJsonArray>
@@ -207,12 +208,43 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
     QString error;
     if (!captureDesktop(&shot, &error)) return fail(QStringLiteral("SCREENSHOT_FAILED"), error);
 
-    const int maxWidth = qBound(0, options.maxWidth, kMaxOutputWidth);
-    const QImage image = scaleToWidth(shot.image, maxWidth);
-    if (image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));
-
-    shot.geometry.width = image.width();
-    shot.geometry.height = image.height();
+    // 局部裁剪：region 是最近一张截图的坐标，先换成物理矩形，再裁 + 按 scale 缩放。
+    // 结果几何用裁剪区的物理矩形 + 输出图尺寸，后续 click / window_at 换算是正确的。
+    QImage image;
+    if (options.hasRegion) {
+        if (options.region.width() <= 0 || options.region.height() <= 0)
+            return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须有正面积"));
+        SnapshotRef ref;
+        if (!store_.latest(sessionId, &ref))
+            return fail(QStringLiteral("SCREENSHOT_REQUIRED"),
+                        QStringLiteral("该会话还没有截图；region 坐标必须以最近一次截图为基准"));
+        if (ref.geometry.width <= 0 || ref.geometry.height <= 0)
+            return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("快照缺少有效的输出尺寸"));
+        const QRect bounds(0, 0, ref.geometry.width, ref.geometry.height);
+        const QRect area = options.region.intersected(bounds);
+        if (area.width() <= 0 || area.height() <= 0 || area != options.region)
+            return fail(QStringLiteral("INVALID_ARGUMENT"),
+                        QStringLiteral("region 必须完整落在最近一张截图内（%1x%2）")
+                            .arg(ref.geometry.width)
+                            .arg(ref.geometry.height));
+        const QRect physicalRect = screenshotRectToScreen(ref.geometry, options.region);
+        image = cropToScreenRect(shot.image, shot.geometry, physicalRect);
+        if (image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("裁剪结果为空"));
+        image = scaleByFactor(image, qBound(0.1, options.scale, 4.0));
+        if (image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));
+        shot.geometry.left = physicalRect.left();
+        shot.geometry.top = physicalRect.top();
+        shot.geometry.screenWidth = physicalRect.width();
+        shot.geometry.screenHeight = physicalRect.height();
+        shot.geometry.width = image.width();
+        shot.geometry.height = image.height();
+    } else {
+        const int maxWidth = qBound(0, options.maxWidth, kMaxOutputWidth);
+        image = scaleToWidth(shot.image, maxWidth);
+        if (image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));
+        shot.geometry.width = image.width();
+        shot.geometry.height = image.height();
+    }
 
     const QString id = SnapshotStore::newId();
     SnapshotRef ref;
@@ -975,6 +1007,103 @@ bool VisionService::screenRectToScreenshot(const QString &sessionId, const QRect
 
 namespace {
 
+// 判断裁剪块里 alpha 是否有变化。全 0 / 全 255 的 alpha（如 GDI 抓屏）不算"有 alpha"，
+// 此时改用边缘颜色法收缩，而不是拿一个空的 alpha 包围盒。
+bool alphaVaries(const QImage &crop) {
+    int minA = 255;
+    int maxA = 0;
+    for (int y = 0; y < crop.height(); ++y) {
+        const QRgb *line = reinterpret_cast<const QRgb *>(crop.constScanLine(y));
+        for (int x = 0; x < crop.width(); ++x) {
+            const int a = qAlpha(line[x]);
+            if (a < minA) minA = a;
+            if (a > maxA) maxA = a;
+        }
+    }
+    return minA < maxA;
+}
+
+// 裁剪区内四边像素里出现最多的颜色（精确 RGB）。1×1 时就是那一个像素。
+QRgb mostCommonEdgeColor(const QImage &crop, const QRect &rect) {
+    QHash<QRgb, int> counts;
+    const int left = rect.left();
+    const int top = rect.top();
+    const int right = rect.right();
+    const int bottom = rect.bottom();
+    for (int x = left; x <= right; ++x) {
+        counts[crop.pixel(x, top)]++;
+        counts[crop.pixel(x, bottom)]++;
+    }
+    for (int y = top + 1; y < bottom; ++y) {
+        counts[crop.pixel(left, y)]++;
+        counts[crop.pixel(right, y)]++;
+    }
+    QRgb best = crop.pixel(left, top);
+    int bestCount = -1;
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
+        if (it.value() > bestCount) {
+            best = it.key();
+            bestCount = it.value();
+        }
+    }
+    return best;
+}
+
+// 把裁剪区收缩到非背景包围盒。image 是整张快照，rect 是待收缩的裁剪区（截图坐标）。
+QRect tightenToContent(const QImage &image, const QRect &rect) {
+    if (rect.width() <= 0 || rect.height() <= 0) return rect;
+    const QImage crop = image.copy(rect).convertToFormat(QImage::Format_ARGB32);
+    const int w = crop.width();
+    const int h = crop.height();
+    if (w <= 0 || h <= 0) return rect;
+
+    if (crop.hasAlphaChannel() && alphaVaries(crop)) {
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        bool found = false;
+        for (int y = 0; y < h; ++y) {
+            const QRgb *line = reinterpret_cast<const QRgb *>(crop.constScanLine(y));
+            for (int x = 0; x < w; ++x) {
+                if (qAlpha(line[x]) > 0) {
+                    found = true;
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (!found) return QRect(rect.left(), rect.top(), 1, 1);
+        return QRect(rect.left() + minX, rect.top() + minY, maxX - minX + 1, maxY - minY + 1);
+    }
+
+    const QRgb bg = mostCommonEdgeColor(crop, QRect(0, 0, w, h));
+    const QRgb bgRgb = bg & 0x00ffffff;
+    QVector<int> keptRows;
+    QVector<int> keptCols;
+    for (int y = 0; y < h; ++y) {
+        const QRgb *line = reinterpret_cast<const QRgb *>(crop.constScanLine(y));
+        int nonBg = 0;
+        for (int x = 0; x < w; ++x) {
+            if ((line[x] & 0x00ffffff) != bgRgb) ++nonBg;
+        }
+        if (static_cast<double>(nonBg) / w >= 0.01) keptRows.append(y);
+    }
+    for (int x = 0; x < w; ++x) {
+        int nonBg = 0;
+        for (int y = 0; y < h; ++y) {
+            const QRgb *line = reinterpret_cast<const QRgb *>(crop.constScanLine(y));
+            if ((line[x] & 0x00ffffff) != bgRgb) ++nonBg;
+        }
+        if (static_cast<double>(nonBg) / h >= 0.01) keptCols.append(x);
+    }
+    if (keptRows.isEmpty() || keptCols.isEmpty()) return QRect(rect.left(), rect.top(), 1, 1);
+    const int minX = keptCols.first();
+    const int maxX = keptCols.last();
+    const int minY = keptRows.first();
+    const int maxY = keptRows.last();
+    return QRect(rect.left() + minX, rect.top() + minY, maxX - minX + 1, maxY - minY + 1);
+}
+
 // 模板目录内的索引：只放元数据，用来做配额统计与尺寸/缩放查询。
 QString templateIndexPath() {
     return QDir(VisionService::templatesDirectory()).filePath(QStringLiteral("index.json"));
@@ -1026,6 +1155,11 @@ QString VisionService::templatesDirectory() {
 
 bool VisionService::saveTemplate(const QString &sessionId, const QString &screenshotId, const QRect &region,
                                  TemplateOutcome *outcome, QString *code, QString *message) {
+    return saveTemplate(sessionId, screenshotId, region, false, outcome, code, message);
+}
+
+bool VisionService::saveTemplate(const QString &sessionId, const QString &screenshotId, const QRect &region,
+                                 bool autoTighten, TemplateOutcome *outcome, QString *code, QString *message) {
     const auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
         if (code) *code = failureCode;
         if (message) *message = failureMessage;
@@ -1059,11 +1193,14 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
                     QStringLiteral("region 必须完整落在最近一张截图内（%1x%2）")
                         .arg(imageRect.width())
                         .arg(imageRect.height()));
-    if (area.width() > 2048 || area.height() > 2048)
+    // auto_tighten：先把裁剪区收缩到非背景包围盒，之后所有尺寸/配额判断都按收缩后的图。
+    QRect cropArea = area;
+    if (autoTighten) cropArea = tightenToContent(ref.image, area);
+    if (cropArea.width() > 2048 || cropArea.height() > 2048)
         return fail(QStringLiteral("INVALID_ARGUMENT"),
-                    QStringLiteral("模板 %1x%2 超过 2048x2048 上限").arg(area.width()).arg(area.height()));
+                    QStringLiteral("模板 %1x%2 超过 2048x2048 上限").arg(cropArea.width()).arg(cropArea.height()));
 
-    const QImage crop = ref.image.copy(area);
+    const QImage crop = ref.image.copy(cropArea);
     QByteArray png;
     {
         QBuffer buffer(&png);
@@ -1109,8 +1246,8 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
                              ? static_cast<double>(ref.geometry.width) / ref.geometry.screenWidth
                              : 1.0;
     templates.insert(id, QJsonObject{
-                             {QStringLiteral("width"), area.width()},
-                             {QStringLiteral("height"), area.height()},
+                             {QStringLiteral("width"), cropArea.width()},
+                             {QStringLiteral("height"), cropArea.height()},
                              {QStringLiteral("bytes"), static_cast<double>(png.size())},
                              {QStringLiteral("scale"), scale},
                              {QStringLiteral("created_ms"),
@@ -1126,10 +1263,12 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
     }
 
     outcome->templateId = id;
-    outcome->width = area.width();
-    outcome->height = area.height();
+    outcome->width = cropArea.width();
+    outcome->height = cropArea.height();
     outcome->sizeBytes = png.size();
-    outcome->region = area;
+    outcome->region = cropArea;
+    outcome->originalRegion = area;
+    outcome->tightened = cropArea != area;
     return true;
 }
 

@@ -77,27 +77,51 @@ func (n *nativeCapture) UnmarshalJSON(data []byte) error {
 
 func (c *Core) takeScreenshot(ctx context.Context, raw json.RawMessage) (any, []Image, error) {
 	var input struct {
-		SessionID string `json:"session_id"`
-		MaxWidth  int    `json:"max_width"`
-		Format    string `json:"format"`
+		SessionID string  `json:"session_id"`
+		MaxWidth  int     `json:"max_width"`
+		Format    string  `json:"format"`
+		Region    []int   `json:"region"`
+		Scale     float64 `json:"scale"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil, nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
-	}
-	if input.MaxWidth == 0 {
-		input.MaxWidth = defaultScreenshotMaxWidth
 	}
 	if input.Format == "" {
 		input.Format = "png"
 	}
 
-	// 新客户端优先走原生通道：抓屏、缩放、写盘都在客户端内部完成，
+	// region 是最近一张截图坐标里的裁剪区（右下开区间）；scale 是相对裁剪区物理像素的倍率。
+	// 只在有 region 时生效；没有 region 时保留原有的 max_width 行为，二者互斥。
+	hasRegion := len(input.Region) > 0
+	if hasRegion {
+		latest, ok := c.desktop.latest(input.SessionID)
+		if err := validateCaptureRegion(input.MaxWidth, input.Region, latest.Geometry, ok); err != nil {
+			return nil, nil, err
+		}
+	} else if input.MaxWidth == 0 {
+		input.MaxWidth = defaultScreenshotMaxWidth
+	}
+	if input.Scale == 0 {
+		input.Scale = 1.0
+	}
+
+	// 新客户端优先走原生通道：抓屏、裁剪、缩放、写盘都在客户端内部完成，
 	// 会话级互斥与 500ms 最小间隔也由客户端负责，不再启动 PowerShell。
-	if shot, ok, err := c.tryNativeScreenshot(ctx, input.SessionID, input.MaxWidth, input.Format); err != nil {
+	if shot, ok, err := c.tryNativeScreenshot(ctx, input.SessionID, input.MaxWidth, input.Format, input.Region, input.Scale); err != nil {
 		return nil, nil, err
 	} else if ok {
 		return c.finishScreenshot(ctx, input.SessionID, shot.Path, shot.Geometry, shot.ScreenshotID,
 			shot.Format, "native")
+	}
+
+	// region 裁剪只在原生通道（Qt 客户端）内完成；旧客户端 / 本地后端没有这个能力，
+	// 明确拒绝而不是悄悄退回整屏截图，否则返回的几何和调用方请求的坐标系对不上。
+	if hasRegion {
+		return nil, nil, &Error{
+			Code:    "UNSUPPORTED_CLIENT",
+			Message: "device does not support region cropping; the region parameter requires the native screen.capture channel",
+			Hint:    "升级 Qt 客户端，或去掉 region 改用 max_width 抓整屏",
+		}
 	}
 
 	// 旧客户端 / 本地后端：沿用脚本抓屏（Path 由设备上的 PowerShell 写出）。
@@ -125,12 +149,18 @@ func (c *Core) takeScreenshot(ctx context.Context, raw json.RawMessage) (any, []
 //
 // 返回 (shot, true, nil) 表示成功；(_, false, nil) 表示应回退脚本路径（后端或设备没有原生通道）；
 // 其它情况是真实失败，必须原样上报——尤其不能在 result_unknown 之后偷偷重跑脚本。
-func (c *Core) tryNativeScreenshot(ctx context.Context, sessionID string, maxWidth int, format string) (nativeCapture, bool, error) {
+// region 为空时按 maxWidth 整屏缩放；region 非空时按截图坐标裁剪再按 scale 缩放，两者互斥。
+func (c *Core) tryNativeScreenshot(ctx context.Context, sessionID string, maxWidth int, format string, region []int, scale float64) (nativeCapture, bool, error) {
 	arguments := map[string]any{
-		"max_width": maxWidth,
-		"format":    format,
+		"format": format,
 		// 图片必须落盘：MCP 侧通过既有的 download_file 通路取文件，原生信封里不带像素。
 		"save": true,
+	}
+	if len(region) > 0 {
+		arguments["region"] = region
+		arguments["scale"] = scale
+	} else {
+		arguments["max_width"] = maxWidth
 	}
 	raw, err := c.invokeNative(ctx, sessionID, nativeScreenshotOperation, arguments, nativeScreenshotTimeoutSeconds)
 	if err != nil {
@@ -228,6 +258,36 @@ func (c *Core) releaseNativeScreenshot(ctx context.Context, sessionID, path stri
 	defer cancel()
 	_, _ = c.invokeNative(cleanupCtx, sessionID, nativeScreenshotReleaseOperation,
 		map[string]any{"path": path}, nativeReleaseTimeoutSeconds)
+}
+
+// validateCaptureRegion 校验 take_screenshot 的 region/scale 组合（纯函数，便于单测钉住错误分支）。
+//
+// latest 是最近一张截图的几何；hasLatest 表示该会话是否已有快照。region 为截图坐标
+// [left,top,right,bottom]（右下开区间）。返回 nil 表示合法，否则是可直接上报的业务错误。
+func validateCaptureRegion(maxWidth int, region []int, latest screenGeometry, hasLatest bool) error {
+	if len(region) == 0 {
+		return nil
+	}
+	if maxWidth != 0 {
+		return &Error{Code: "INVALID_ARGUMENT", Message: "region and max_width are mutually exclusive"}
+	}
+	if len(region) != 4 {
+		return &Error{Code: "INVALID_ARGUMENT", Message: "region must be [left,top,right,bottom]"}
+	}
+	if region[2] <= region[0] || region[3] <= region[1] {
+		return &Error{Code: "INVALID_ARGUMENT", Message: "region must have a positive area"}
+	}
+	if region[0] < 0 || region[1] < 0 {
+		return &Error{Code: "INVALID_ARGUMENT", Message: "region must not be negative"}
+	}
+	if !hasLatest {
+		return &Error{Code: "SCREENSHOT_REQUIRED", Message: "call take_screenshot for this session first; region coordinates are pixels in the latest screenshot"}
+	}
+	if region[2] > latest.Width || region[3] > latest.Height {
+		return &Error{Code: "INVALID_ARGUMENT", Message: fmt.Sprintf(
+			"region must be inside the latest screenshot (%dx%d)", latest.Width, latest.Height)}
+	}
+	return nil
 }
 
 // requireFreshScreenshot 校验调用方声明的坐标基准；省略 id 时沿用最新一张。

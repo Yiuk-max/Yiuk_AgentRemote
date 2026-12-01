@@ -135,14 +135,17 @@ func (c *Core) screenPoint(sessionID string, x, y int) (int, int, screenGeometry
 	return screenX, screenY, geometry, nil
 }
 
+// pressKeysInput 是 press_keys 的入参；原生分支与脚本分支都要把它传给结果构造函数。
+type pressKeysInput struct {
+	SessionID         string `json:"session_id"`
+	Keys              string `json:"keys"`
+	Repeat            int    `json:"repeat"`
+	IntervalMS        int    `json:"interval_ms"`
+	ExpectWindowTitle string `json:"expect_window_title"`
+}
+
 func (c *Core) pressKeys(ctx context.Context, raw json.RawMessage) (any, error) {
-	var input struct {
-		SessionID         string `json:"session_id"`
-		Keys              string `json:"keys"`
-		Repeat            int    `json:"repeat"`
-		IntervalMS        int    `json:"interval_ms"`
-		ExpectWindowTitle string `json:"expect_window_title"`
-	}
+	var input pressKeysInput
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
 	}
@@ -157,6 +160,28 @@ func (c *Core) pressKeys(ctx context.Context, raw json.RawMessage) (any, error) 
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: err.Error()}
 	}
 	expectTitle := strings.TrimSpace(input.ExpectWindowTitle)
+
+	// 原生优先：parseKeyChord 已经把 chord 解析成 VK 码，这里直接传数组，
+	// 不再在设备端重复解析规则；repeat / interval_ms 原样透传。
+	nativeCodes := make([]int, len(codes))
+	for i, code := range codes {
+		nativeCodes[i] = int(code)
+	}
+	arguments := map[string]any{
+		"keys":        nativeCodes,
+		"repeat":      input.Repeat,
+		"interval_ms": input.IntervalMS,
+	}
+	if expectTitle != "" {
+		arguments["expect_window_title"] = expectTitle
+	}
+	if nativeRaw, nativeErr := c.invokeNative(ctx, input.SessionID, nativeKeysOperation, arguments,
+		nativeInputTimeoutSeconds); nativeErr == nil {
+		return c.nativePressKeysResult(input, expectTitle, nativeRaw)
+	} else if !isUnsupportedNative(nativeErr) {
+		return nil, nativeErr
+	}
+
 	parts := make([]string, len(codes))
 	for i, code := range codes {
 		parts[i] = fmt.Sprintf("0x%02X", code)

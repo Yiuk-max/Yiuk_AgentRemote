@@ -120,6 +120,17 @@ void MainWindow::onPlatformSessionUpdated(const QJsonObject &session) {
                        ActivityKind::Session);
     persistSessionState();
     const QString status = session.value("status").toString();
+    // 平台也会在过期时推送 session_status expired：与 close_session 的提示合并成
+    // 一次性可见提示，避免每次刷新/重推都重弹。普通 closed/rejected 不弹。
+    if (status == QLatin1String("expired") && !expiredNotifiedSessions.contains(sessionId)) {
+        expiredNotifiedSessions.insert(sessionId);
+        showStatusMessage(QStringLiteral("会话已过期，远程协助已停止"), 5000);
+        if (trayIcon && QSystemTrayIcon::supportsMessages()) {
+            trayIcon->showMessage(QStringLiteral("远程协助已停止"),
+                                  QStringLiteral("会话已过期，远程协助已停止"),
+                                  QSystemTrayIcon::Warning, 10000);
+        }
+    }
     if (status != "active" && status != "approved" && status != "pending_approval") {
         cancelSessionCommands(sessionId, status == "closed" ? "cancelled" : "result_unknown");
         if (nativeOps) nativeOps->cancelSession(sessionId);
@@ -157,19 +168,33 @@ void MainWindow::onPlatformSessionCreated(const QJsonObject &session) {
 }
 
 
-void MainWindow::onPlatformCloseRequested(const QString &sessionId) {
-    appendActivity(sessionId, "平台已请求结束会话", ActivityKind::Session);
+void MainWindow::onPlatformCloseRequested(const QString &sessionId, const QString &code, const QString &message) {
+    Q_UNUSED(message)
+    const bool expired = code == QLatin1String("SESSION_EXPIRED");
+    appendActivity(sessionId, expired ? QStringLiteral("会话已过期，远程协助已停止")
+                                      : QStringLiteral("平台已请求结束会话"),
+                   ActivityKind::Session);
     cancelSessionCommands(sessionId, "cancelled");
     // 原生操作也要停：会话没了，它们的截图与输入都不该继续。
     if (nativeOps) nativeOps->cancelSession(sessionId);
     if (vision) vision->forgetSession(sessionId);
     QJsonObject session = sessions.value(sessionId);
-    session.insert("status", "closed");
+    // 过期不是普通的关闭：把状态明确标成 expired，而不是 closed。
+    session.insert("status", expired ? QStringLiteral("expired") : QStringLiteral("closed"));
     sessions.insert(sessionId, session);
     persistSessionState();
     refreshPendingRequests();
     refreshActiveSessions();
     refreshSessionsPage();
+    if (expired && !expiredNotifiedSessions.contains(sessionId)) {
+        expiredNotifiedSessions.insert(sessionId);
+        showStatusMessage(QStringLiteral("会话已过期，远程协助已停止"), 5000);
+        if (trayIcon && QSystemTrayIcon::supportsMessages()) {
+            trayIcon->showMessage(QStringLiteral("远程协助已停止"),
+                                  QStringLiteral("会话已过期，远程协助已停止"),
+                                  QSystemTrayIcon::Warning, 10000);
+        }
+    }
 }
 
 
@@ -688,6 +713,18 @@ void MainWindow::setupNativeOperations() {
             options.saveToDisk = arguments.value(QStringLiteral("save")).toBool(true);
             const QJsonValue quality = arguments.value(QStringLiteral("jpeg_quality"));
             if (quality.isDouble()) options.jpegQuality = quality.toInt();
+            // region（截图坐标，右下开区间）+ scale：局部裁剪与放大。region 非空时忽略 max_width。
+            const QJsonArray regionArray = arguments.value(QStringLiteral("region")).toArray();
+            if (regionArray.size() == 4) {
+                options.hasRegion = true;
+                options.region = QRect(regionArray.at(0).toInt(), regionArray.at(1).toInt(),
+                                       regionArray.at(2).toInt() - regionArray.at(0).toInt(),
+                                       regionArray.at(3).toInt() - regionArray.at(1).toInt());
+            }
+            double scale = 1.0;
+            const QJsonValue scaleValue = arguments.value(QStringLiteral("scale"));
+            if (scaleValue.isDouble()) scale = qBound(0.1, scaleValue.toDouble(), 4.0);
+            options.scale = scale;
 
             yiuk::vision::CaptureOutcome outcome;
             QString code;
@@ -778,6 +815,76 @@ void MainWindow::setupNativeOperations() {
                 {QStringLiteral("foreground_title"), foreground},
             };
             return NativeOperationDispatcher::envelopeOk(data);
+        });
+
+    // input.keys：原生按键。parseKeyChord 已在 Go 侧把 chord 解析成 VK 码数组，
+    // 这里直接按 modify→主键→反向抬起发送，不在设备端重复解析规则。
+    nativeOps->registerOperation(
+        QStringLiteral("input.keys"),
+        [](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
+            Q_UNUSED(sessionId)
+            const QJsonArray keys = arguments.value(QStringLiteral("keys")).toArray();
+            if (keys.isEmpty() || keys.size() > 64)
+                return NativeOperationDispatcher::envelopeError(
+                    QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("keys 必须是非空的 VK 码数组"));
+            QVector<int> vks;
+            vks.reserve(keys.size());
+            for (const QJsonValue &value : keys) {
+                if (!value.isDouble())
+                    return NativeOperationDispatcher::envelopeError(
+                        QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("keys 数组必须都是整数"));
+                const int vk = value.toInt();
+                if (vk < 0 || vk > 255)
+                    return NativeOperationDispatcher::envelopeError(
+                        QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("VK 码必须在 0..255 之间"));
+                vks.append(vk);
+            }
+            const int repeat = qBound(1, arguments.value(QStringLiteral("repeat")).toInt(1), 20);
+            const int intervalMs = qBound(0, arguments.value(QStringLiteral("interval_ms")).toInt(60), 1000);
+
+            const QString foreground = yiuk::input::foregroundTitle();
+            QString error;
+            if (!yiuk::input::keys(vks, repeat, intervalMs, cancelled, &error)) {
+                const bool cancelledByCaller = cancelled != nullptr && cancelled->load();
+                return NativeOperationDispatcher::envelopeError(
+                    cancelledByCaller ? QStringLiteral("CANCELLED") : QStringLiteral("INPUT_FAILED"), error,
+                    nativeHintForCode(QStringLiteral("INPUT_FAILED")));
+            }
+            return NativeOperationDispatcher::envelopeOk(QJsonObject{
+                {QStringLiteral("sent"), true},
+                {QStringLiteral("repeat"), repeat},
+                {QStringLiteral("interval_ms"), intervalMs},
+                {QStringLiteral("foreground_title"), foreground},
+            });
+        });
+
+    // input.type：原生文本输入。method=type 用 KEYEVENTF_UNICODE 逐 UTF-16 单元发送
+    // （换行 Shift+Enter，与脚本一致）；method=paste 走剪贴板 Ctrl+V 并恢复原文本。
+    nativeOps->registerOperation(
+        QStringLiteral("input.type"),
+        [](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
+            Q_UNUSED(sessionId)
+            const QString text = arguments.value(QStringLiteral("text")).toString();
+            QString method = arguments.value(QStringLiteral("method")).toString();
+            if (method.isEmpty()) method = QStringLiteral("type");
+            if (method != QLatin1String("type") && method != QLatin1String("paste"))
+                return NativeOperationDispatcher::envelopeError(
+                    QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("method 只能是 type 或 paste"));
+            const bool pressEnter = arguments.value(QStringLiteral("press_enter")).toBool();
+
+            const QString foreground = yiuk::input::foregroundTitle();
+            QString error;
+            if (!yiuk::input::typeText(text, method, pressEnter, cancelled, &error)) {
+                const bool cancelledByCaller = cancelled != nullptr && cancelled->load();
+                return NativeOperationDispatcher::envelopeError(
+                    cancelledByCaller ? QStringLiteral("CANCELLED") : QStringLiteral("INPUT_FAILED"), error,
+                    nativeHintForCode(QStringLiteral("INPUT_FAILED")));
+            }
+            return NativeOperationDispatcher::envelopeOk(QJsonObject{
+                {QStringLiteral("method"), method},
+                {QStringLiteral("press_enter"), pressEnter},
+                {QStringLiteral("foreground_title"), foreground},
+            });
         });
 
     // vision.find：UIA 文本定位 / OpenCV 模板匹配。坐标以最近一张截图为准，返回里的

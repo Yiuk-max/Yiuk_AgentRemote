@@ -2,6 +2,7 @@ package agenttools
 
 import (
 	"encoding/json"
+	"unicode/utf8"
 )
 
 // 原生输入操作的名称与超时。与 screen.capture 一样，这些是协议层的内部操作，
@@ -9,6 +10,8 @@ import (
 const (
 	nativeClickOperation = "input.click"
 	nativeMoveOperation  = "input.move"
+	nativeKeysOperation  = "input.keys"
+	nativeTypeOperation  = "input.type"
 
 	// 一次点击包含"移动 → 按下 → 抬起 → settle"，给足余量但不超过平台 25 秒硬限制。
 	nativeInputTimeoutSeconds = 20
@@ -82,6 +85,69 @@ func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX,
 		}
 	}
 	geometry.annotateCoordinates(result)
+	return result, nil
+}
+
+// nativeKeysResult 是 input.keys 返回的业务数据。
+type nativeKeysResult struct {
+	Foreground string `json:"foreground_title"`
+	// 前台断言的回执（todo 27/38）：客户端在 SendInput 之前校验并回报。
+	// 用指针区分"没这个字段"与"false"——旧客户端不会给这个字段。
+	ForegroundVerified *bool `json:"foreground_verified"`
+}
+
+// nativeTypeResult 是 input.type 返回的业务数据。
+type nativeTypeResult struct {
+	Foreground         string `json:"foreground_title"`
+	ForegroundVerified *bool  `json:"foreground_verified"`
+}
+
+// nativePressKeysResult 把原生按键业务信封转换成与脚本路径一致的响应字段。
+func (c *Core) nativePressKeysResult(input pressKeysInput, expectTitle string, raw json.RawMessage) (any, error) {
+	var pressed nativeKeysResult
+	if err := json.Unmarshal(raw, &pressed); err != nil {
+		return nil, &Error{Code: "DESKTOP_COMMAND_FAILED", Message: "device returned an unexpected native input.keys result"}
+	}
+	result := map[string]any{
+		"session_id":       input.SessionID,
+		"keys":             input.Keys,
+		"repeat":           input.Repeat,
+		"sent":             true,
+		"foreground_title": pressed.Foreground,
+		"input_source":     "native",
+	}
+	// expect_window_title 是新加的契约：设备没有回报"校验过"就不能当成校验通过。
+	if expectTitle != "" {
+		if pressed.ForegroundVerified == nil || !*pressed.ForegroundVerified {
+			return nil, foregroundUnverifiedError(PressKeys, expectTitle, pressed.Foreground)
+		}
+		result["expect_window_title"] = expectTitle
+		result["foreground_verified"] = true
+	}
+	return result, nil
+}
+
+// nativeTypeTextResult 同理：字符数按 UTF-8 rune 计算，与脚本路径的契约一致。
+func (c *Core) nativeTypeTextResult(input typeTextInput, expectTitle string, raw json.RawMessage) (any, error) {
+	var typed nativeTypeResult
+	if err := json.Unmarshal(raw, &typed); err != nil {
+		return nil, &Error{Code: "DESKTOP_COMMAND_FAILED", Message: "device returned an unexpected native input.type result"}
+	}
+	result := map[string]any{
+		"session_id":       input.SessionID,
+		"characters":       utf8.RuneCountInString(input.Text),
+		"method":           input.Method,
+		"press_enter":      input.PressEnter,
+		"foreground_title": typed.Foreground,
+		"input_source":     "native",
+	}
+	if expectTitle != "" {
+		if typed.ForegroundVerified == nil || !*typed.ForegroundVerified {
+			return nil, foregroundUnverifiedError(TypeText, expectTitle, typed.Foreground)
+		}
+		result["expect_window_title"] = expectTitle
+		result["foreground_verified"] = true
+	}
 	return result, nil
 }
 

@@ -115,7 +115,9 @@ signals:
                                  const QString &data, bool eof);
     void fileUploadCanceled(const QString &sessionId, const QString &requestId);
     void cancelRequested(const QString &sessionId, const QString &requestId);
-    void closeRequested(const QString &sessionId);
+    // code/message 来自平台的 close_session 帧（例如 SESSION_EXPIRED）。
+    // 普通关闭时 code 为空，设备端按 closed 处理；过期用 code 区分出来。
+    void closeRequested(const QString &sessionId, const QString &code, const QString &message);
     void temporaryPasswordUpdated(const QString &password, int version, qint64 expiresAt);
     void credentialsRenewed(const QString &password, int version);
     void platformError(const QString &code, const QString &message);

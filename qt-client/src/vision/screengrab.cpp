@@ -180,6 +180,24 @@ QImage scaleToWidth(const QImage &image, int maxWidth) {
     return image.scaled(maxWidth, targetHeight, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }
 
+QImage cropToScreenRect(const QImage &image, const ScreenGeometry &geometry, const QRect &screenRect) {
+    if (image.isNull() || screenRect.isNull()) return QImage();
+    const QRect imageRect(0, 0, image.width(), image.height());
+    const QRect cropInImage(screenRect.left() - geometry.left, screenRect.top() - geometry.top,
+                            screenRect.width(), screenRect.height());
+    const QRect area = cropInImage.intersected(imageRect);
+    if (area.width() <= 0 || area.height() <= 0) return QImage();
+    return image.copy(area);
+}
+
+QImage scaleByFactor(const QImage &image, double factor) {
+    if (image.isNull() || factor <= 0) return image;
+    const int targetWidth = qMax(1, qRound(image.width() * factor));
+    const int targetHeight = qMax(1, qRound(image.height() * factor));
+    if (targetWidth == image.width() && targetHeight == image.height()) return image;
+    return image.scaled(targetWidth, targetHeight, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
 bool saveImage(const QImage &image, const QString &path, const QString &format, int quality, QString *error) {
     if (image.isNull()) {
         if (error) *error = QStringLiteral("没有可保存的图像");

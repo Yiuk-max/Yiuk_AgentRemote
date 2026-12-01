@@ -24,6 +24,7 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 		SessionID    string `json:"session_id"`
 		ScreenshotID string `json:"screenshot_id"`
 		Region       []int  `json:"region"`
+		AutoTighten  bool   `json:"auto_tighten"`
 	}
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
@@ -42,6 +43,10 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 	if screenshotID := strings.TrimSpace(input.ScreenshotID); screenshotID != "" {
 		arguments["screenshot_id"] = screenshotID
 	}
+	// auto_tighten 默认 false；为 true 时客户端把裁剪区收缩到非背景包围盒。
+	if input.AutoTighten {
+		arguments["auto_tighten"] = true
+	}
 
 	rawResult, err := c.invokeNative(ctx, input.SessionID, nativeSaveTemplateOperation, arguments,
 		nativeSaveTemplateTimeoutSeconds)
@@ -57,11 +62,13 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 	}
 
 	var result struct {
-		TemplateID string `json:"template_id"`
-		Width      int    `json:"width"`
-		Height     int    `json:"height"`
-		SizeBytes  int    `json:"size_bytes"`
-		Region     []int  `json:"region"`
+		TemplateID     string `json:"template_id"`
+		Width          int    `json:"width"`
+		Height         int    `json:"height"`
+		SizeBytes      int    `json:"size_bytes"`
+		Region         []int  `json:"region"`
+		OriginalRegion []int  `json:"original_region"`
+		Tightened      bool   `json:"tightened"`
 	}
 	if err := json.Unmarshal(rawResult, &result); err != nil {
 		return nil, &Error{Code: "NATIVE_RESULT_INVALID",
@@ -75,13 +82,15 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 	}
 
 	return map[string]any{
-		"session_id":  input.SessionID,
-		"template_id": result.TemplateID,
-		"width":       result.Width,
-		"height":      result.Height,
-		"size_bytes":  result.SizeBytes,
-		"region":      result.Region,
-		"hint":        fmt.Sprintf("find_on_screen / click_target with template_id=%s", result.TemplateID),
+		"session_id":      input.SessionID,
+		"template_id":     result.TemplateID,
+		"width":           result.Width,
+		"height":          result.Height,
+		"size_bytes":      result.SizeBytes,
+		"region":          result.Region,
+		"original_region": result.OriginalRegion,
+		"tightened":       result.Tightened,
+		"hint":            fmt.Sprintf("find_on_screen / click_target with template_id=%s", result.TemplateID),
 	}, nil
 }
 
