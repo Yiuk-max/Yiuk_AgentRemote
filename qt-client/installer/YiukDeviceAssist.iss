@@ -1,4 +1,4 @@
-; Yiuk Device Assist —— Windows x64 安装包脚本（Inno Setup 6.x / 7.x）
+﻿; Yiuk Device Assist —— Windows x64 安装包脚本（Inno Setup 6.x / 7.x）
 ;
 ; 前置：先按 docs/development.md 第 5 节生成绿色目录
 ;       Release\YiukDeviceAssist-<version>-win64
@@ -13,7 +13,7 @@
 ; 卸载保留运行期数据（含设备身份），不使用 UninstallDelete 清除它。
 
 #define MyAppName "Yiuk Device Assist"
-#define MyAppVersion "0.1.9"
+#define MyAppVersion "0.2.0"
 #define MyAppPublisher "Yiuk"
 #define MyAppExeName "yiuk-device-assist.exe"
 

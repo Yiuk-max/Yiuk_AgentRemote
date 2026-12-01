@@ -293,3 +293,15 @@ commit: none
 - 禁止：catalog.go、docs/**、platformevents*.cpp、todo.md、Worker B 的文件。
 
 验收：1.0 命中路径结果与现在一致；1.0 不达标时多尺度能命中并带回 scale；无 alpha 模板走旧算法；Go 输出字段在旧响应上为加性；单测覆盖多尺度选择与 alpha 掩膜分支（可用构造图/QImage 级纯函数，不依赖真实屏幕）。自测：gofmt、`go build ./...`、`go test -count=1 ./internal/agenttools`、Qt 只编译 `yiuk-vision`（OpenCV 静态库已配置）。不真机、不跑全仓。
+
+### b04-cancelled
+
+```text
+id: b04-cancelled
+type: decision
+task: T-32 / T-33
+from: conductor
+to: worker-a
+summary: 用户要求停止使用子 Agent，b04 取消。A 的工作树未产生提交（未改文件），已切回 work/b03/worker-a；work/b04/worker-a 分支已删除。
+need: 不再派工；T-32/T-33 保留在 todo。
+```

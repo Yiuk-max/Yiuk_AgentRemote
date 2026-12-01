@@ -348,3 +348,15 @@ commit: none
 - 禁止：templatematcher.*、visionservice 的 matchImage 区块（Worker A 同时改）、todo.md、其它平台/视觉文件。
 
 验收：icon_path 与 region 互斥/必填任一；图标加载失败明确错误；模板配额/路径校验沿用；旧 region 调用完全不变。自测：gofmt、`go build ./...`、`go test -count=1 ./internal/agenttools ./internal/mcpadapter`、Qt 只编译 `yiuk-device-assist`。不真机、不解析真实文件图标。
+
+### b04-cancelled
+
+```text
+id: b04-cancelled
+type: decision
+task: T-34
+from: conductor
+to: worker-b
+summary: 用户要求停止使用子 Agent，b04 取消。B 的未提交改动（catalog.go/desktop_template.go/surface.go）已丢弃，工作树恢复干净并切回 work/b03/worker-b；work/b04/worker-b 分支已删除。
+need: 不再派工；T-34 保留在 todo。
+```
