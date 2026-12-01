@@ -107,3 +107,20 @@ verified: git范围/status/diff-check及报告内容已核对；已通过Agent�
 unverified: T24 M1 未出结论，T45 R1 未交付，M2未开始，M3未授权。
 need: 仅范围内工作，精确提交与证据交付，不自行合入main。
 ```
+
+### b01-worker-b-005
+
+```text
+id: b01-worker-b-005
+type: decision
+task: T-45 R1
+from: conductor
+to: worker-b
+branch: work/b01/worker-b
+base: cba85273e26fd01e67b922b6fc14e8f278fd33c7
+commit: 5814ea8faa6fa6147284b3e16a36712a27d8dba5
+summary: 已处理 R1 handoff；PM 核对完整真实 diff，仅获准两文件，独立测试未改，交付转待验收。
+verified: clean/diff-check；生产只新增显式 change 分支的 foreground_title 一行；Worker 自测原失败用例/相关包test/vet/gofmt/new surface上报通过。
+unverified: 独立R1复验未运行；Qt真机仍未授权。
+need: 已纳入集成暂存136f5574a9e8ecb3bb7278ce63aabd0cf0a06cb5；Tester当前T24 M1仍固定f88971f，已steer通知不切版本。等T24报告纳入后再派新候选复验及M2。B保持冻结，不连做新todo。
+```
