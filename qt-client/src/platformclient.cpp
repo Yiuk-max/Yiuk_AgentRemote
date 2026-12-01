@@ -626,7 +626,9 @@ void PlatformClient::dispatchPlatformMessage(const QJsonObject &message) {
         return;
     }
     if (type == QLatin1String("close_session")) {
-        emit closeRequested(message.value(QStringLiteral("session_id")).toString());
+        emit closeRequested(message.value(QStringLiteral("session_id")).toString(),
+                            message.value(QStringLiteral("code")).toString(),
+                            message.value(QStringLiteral("message")).toString());
         return;
     }
     if (type == QLatin1String("temporary_password_updated")) {

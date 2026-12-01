@@ -155,14 +155,17 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 	return result, nil
 }
 
+// typeTextInput 是 type_text 的入参；原生分支与脚本分支都要把它传给结果构造函数。
+type typeTextInput struct {
+	SessionID         string `json:"session_id"`
+	Text              string `json:"text"`
+	Method            string `json:"method"`
+	PressEnter        bool   `json:"press_enter"`
+	ExpectWindowTitle string `json:"expect_window_title"`
+}
+
 func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
-	var input struct {
-		SessionID         string `json:"session_id"`
-		Text              string `json:"text"`
-		Method            string `json:"method"`
-		PressEnter        bool   `json:"press_enter"`
-		ExpectWindowTitle string `json:"expect_window_title"`
-	}
+	var input typeTextInput
 	if err := json.Unmarshal(raw, &input); err != nil {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
 	}
@@ -170,6 +173,24 @@ func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
 		input.Method = "type"
 	}
 	expectTitle := strings.TrimSpace(input.ExpectWindowTitle)
+
+	// 原生优先：设备用 KEYEVENTF_UNICODE 逐 UTF-16 单元发送（换行 Shift+Enter），
+	// paste 走剪贴板 Ctrl+V 并恢复原文。旧客户端回退脚本。
+	arguments := map[string]any{
+		"text":        input.Text,
+		"method":      input.Method,
+		"press_enter": input.PressEnter,
+	}
+	if expectTitle != "" {
+		arguments["expect_window_title"] = expectTitle
+	}
+	if nativeRaw, nativeErr := c.invokeNative(ctx, input.SessionID, nativeTypeOperation, arguments,
+		nativeInputTimeoutSeconds); nativeErr == nil {
+		return c.nativeTypeTextResult(input, expectTitle, nativeRaw)
+	} else if !isUnsupportedNative(nativeErr) {
+		return nil, nativeErr
+	}
+
 	script := strings.NewReplacer(
 		"{{TEXT_BASE64}}", base64.StdEncoding.EncodeToString([]byte(input.Text)),
 		"{{METHOD}}", input.Method,

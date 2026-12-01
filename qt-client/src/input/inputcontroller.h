@@ -79,6 +79,17 @@ bool drag(int fromX, int fromY, int toX, int toY, int durationMs, int holdMs, co
 // 用于触发依赖中间 mousemove 的悬停菜单 / dock / tooltip。
 bool move(int screenX, int screenY, int durationMs, const std::atomic_bool *cancelled, QString *error);
 
+// 原生按键：按 modify→主键→反向抬起发送一轮 chord，再按 repeat/interval 重复。
+// vks 是已经解析好的 VK 码数组（Go 侧 parseKeyChord 负责解析，这里不重复规则）。
+// 任何可处理路径都保证不把按键留在按下状态；失败/取消时抬起已按下的键。
+bool keys(const QVector<int> &vks, int repeat, int intervalMs, const std::atomic_bool *cancelled, QString *error);
+
+// 原生文本输入：method=type 用 KEYEVENTF_UNICODE 逐 UTF-16 单元发送（换行 Shift+Enter，
+// 与脚本语义一致）；method=paste 用剪贴板 Ctrl+V 并在结束后恢复原文本；press_enter 最后发 Enter。
+// 与 keys 一样，任何 SendInput / 剪贴板动作之前都会先走前台窗口断言。
+bool typeText(const QString &text, const QString &method, bool pressEnter, const std::atomic_bool *cancelled,
+              QString *error);
+
 // 把直线路径拆成 ease-in-out 的中间点（含起点与终点）。
 // 纯函数：不碰系统 API，供测试验证端点、单调性与可复现性。
 QVector<QPoint> buildPath(int fromX, int fromY, int toX, int toY, int durationMs);
