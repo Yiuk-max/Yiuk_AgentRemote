@@ -236,7 +236,7 @@ func (c *Core) findOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		matches = append(matches, entry)
 	}
 
-	return map[string]any{
+	response := map[string]any{
 		"session_id":       input.SessionID,
 		"screenshot_id":    result.ScreenshotID,
 		"matches":          matches,
@@ -261,7 +261,9 @@ func (c *Core) findOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		"screen_height":    result.ScreenHeight,
 		// 明确的下一步：把 center 直接喂给 click，坐标基准就是 screenshot_id。
 		"hint": fmt.Sprintf("click or drag with screenshot_id=%s and the center of the chosen match", result.ScreenshotID),
-	}, nil
+	}
+	geometry.annotateCoordinates(response)
+	return response, nil
 }
 
 func firstNonEmpty(values ...string) string {

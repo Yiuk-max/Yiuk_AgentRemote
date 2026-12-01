@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 )
@@ -26,6 +27,29 @@ type screenGeometry struct {
 type screenshotRef struct {
 	ID       string
 	Geometry screenGeometry
+}
+
+// 坐标空间契约（T-25）：所有视觉/坐标类工具的结果都带这三个字段，
+// 让 Agent 不必自己猜坐标是相对哪张图、缩放到什么比例。
+const (
+	coordinateSpaceScreenshot = "screenshot"
+	coordinateNoteScreenshot  = "coordinates are pixels in the screenshot identified by screenshot_id; pass the same screenshot_id to click, move_mouse or drag"
+)
+
+// scale 输出像素 / 物理像素，保留 4 位小数。几何无效时返回 0。
+func (g screenGeometry) scale() float64 {
+	if g.Width <= 0 || g.ScreenWidth <= 0 {
+		return 0
+	}
+	return math.Round(float64(g.Width)/float64(g.ScreenWidth)*10000) / 10000
+}
+
+// annotateCoordinates 把 scale / coordinate_space / coordinate_note 写进结果。
+// 只新增字段，不改动调用方已经写好的任何字段。
+func (g screenGeometry) annotateCoordinates(result map[string]any) {
+	result["scale"] = g.scale()
+	result["coordinate_space"] = coordinateSpaceScreenshot
+	result["coordinate_note"] = coordinateNoteScreenshot
 }
 
 // sessionGate 让同一会话的截屏串行执行并保持最小间隔，

@@ -56,6 +56,14 @@ var composedTools = map[string]func(ctx context.Context, core *Core, raw json.Ra
 		data, err := core.moveMouse(ctx, raw)
 		return data, nil, err
 	},
+	ListWindows: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
+		data, err := core.listWindows(ctx, raw)
+		return data, nil, err
+	},
+	WindowAt: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
+		data, err := core.windowAt(ctx, raw)
+		return data, nil, err
+	},
 	WaitFor: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
 		data, err := core.waitFor(ctx, raw)
 		return data, nil, err

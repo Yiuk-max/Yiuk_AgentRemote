@@ -286,6 +286,13 @@ bool VisionService::latestScreenshot(const QString &sessionId, SnapshotRef *out)
     return store_.latest(sessionId, out);
 }
 
+int VisionService::inheritedMaxWidth(const QString &sessionId) const {
+    SnapshotRef ref;
+    if (!store_.latest(sessionId, &ref)) return 0;  // 没有快照：保持物理全宽。
+    if (ref.geometry.width <= 0) return 0;
+    return qMin(ref.geometry.width, kMaxOutputWidth);
+}
+
 namespace {
 
 // 可取消的等待：点击后的 settle 期间取消也要立刻生效。
@@ -435,10 +442,12 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
     DeviceLock lock(*this, cancelled, code, message);
     if (!lock.held()) return false;
 
-    // 1. 抓一帧作为坐标基准。不落盘、不缩放：点击坐标必须与像素一一对应。
+    // 1. 抓一帧作为坐标基准。不落盘。若会话已有最近一张快照，沿用它的输出宽度，
+    // 让定位/点击坐标与用户看到的那张图同比例；没有快照时保持物理全宽。
     CaptureOptions captureOptions;
     captureOptions.saveToDisk = false;
     captureOptions.keepImage = true;
+    captureOptions.maxWidth = inheritedMaxWidth(sessionId);
     CaptureOutcome shot;
     if (!captureLocked(sessionId, captureOptions, cancelled, &shot, code, message)) return false;
 
@@ -680,6 +689,7 @@ bool VisionService::matchImage(const QString &sessionId, const QImage &needle, c
     CaptureOptions captureOptions;
     captureOptions.saveToDisk = false;
     captureOptions.keepImage = true;
+    captureOptions.maxWidth = inheritedMaxWidth(sessionId);
     CaptureOutcome shot;
     if (!capture(sessionId, captureOptions, cancelled, &shot, code, message)) return false;
     if (shot.image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("抓屏结果为空"));
@@ -817,9 +827,11 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
 
     if (hits.isEmpty() && wanted != QLatin1String("uia")) {
         // OCR 要像素：抓一帧不落盘的画面，并让它成为新的坐标基准。
+        // 沿用会话已有快照的输出宽度，让 OCR 框与用户看到的图同比例。
         CaptureOptions captureOptions;
         captureOptions.saveToDisk = false;
         captureOptions.keepImage = true;
+        captureOptions.maxWidth = inheritedMaxWidth(sessionId);
         CaptureOutcome shot;
         if (!capture(sessionId, captureOptions, cancelled, &shot, code, message)) return false;
         ref = SnapshotRef{};

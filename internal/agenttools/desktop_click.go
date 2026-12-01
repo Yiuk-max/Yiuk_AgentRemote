@@ -78,7 +78,7 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 	}
 	if nativeRaw, nativeErr := c.invokeNative(ctx, input.SessionID, nativeClickOperation, arguments,
 		nativeInputTimeoutSeconds); nativeErr == nil {
-		return c.nativeClickResult(input, latest.ID, screenX, screenY, nativeRaw)
+		return c.nativeClickResult(input, latest.ID, screenX, screenY, latest.Geometry, nativeRaw)
 	} else if !isUnsupportedNative(nativeErr) {
 		return nil, nativeErr
 	}
@@ -151,6 +151,7 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 			result["verified"] = changed
 		}
 	}
+	latest.Geometry.annotateCoordinates(result)
 	return result, nil
 }
 

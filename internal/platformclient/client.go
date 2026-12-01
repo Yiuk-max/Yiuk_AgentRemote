@@ -200,6 +200,10 @@ func (c *Client) sendStreamingRequest(ctx context.Context, request protocol.Mess
 					// 过期不可通过重放原操作恢复：提示重新申请会话，不自动重试。
 					toolErr.Hint = "session has expired; call request_connection to start a new session (do not retry the same session)"
 				}
+				if code == "SESSION_ORPHANED" {
+					// 重连后旧连接已失效：会话属于之前的连接，重新 request_connection，不自动重试。
+					toolErr.Hint = "the session belongs to a previous connection; call request_connection to start a new session (do not retry the same session)"
+				}
 				return message, toolErr
 			}
 			if matchesResponse(message) {

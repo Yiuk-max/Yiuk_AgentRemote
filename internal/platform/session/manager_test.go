@@ -134,6 +134,39 @@ func TestAuthorizeBindsOperatorPermissionAndExpiry(t *testing.T) {
 	}
 }
 
+func TestAuthorizeReturnsNotOwnerContext(t *testing.T) {
+	now := time.Unix(1000, 0)
+	m := newTestManager(&now)
+	if _, err := m.Create("s", CreateRequest{
+		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
+		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var notOwner *NotOwnerError
+	_, err := m.Authorize("s", "op2", PermissionExecuteCommand)
+	if !errors.As(err, &notOwner) {
+		t.Fatalf("wrong operator error = %T, want *NotOwnerError", err)
+	}
+	if !errors.Is(err, ErrNotOwner) {
+		t.Fatalf("NotOwnerError must wrap ErrNotOwner: %v", err)
+	}
+	if notOwner.SessionID != "s" || notOwner.OwnerConnectionID != "op1" || !notOwner.LiveSession {
+		t.Fatalf("unexpected NotOwnerError context: %#v", notOwner)
+	}
+
+	// 终态会话：LiveSession 必须为 false，平台层据此不把它当孤儿会话。
+	if _, err := m.Close("s", "done"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Authorize("s", "op2", PermissionExecuteCommand); err != nil {
+		if !errors.As(err, &notOwner) || notOwner.LiveSession {
+			t.Fatalf("terminal session NotOwnerError = %#v, want LiveSession=false", notOwner)
+		}
+	}
+}
+
 func TestLimitsInterruptAndRevoke(t *testing.T) {
 	now := time.Unix(1000, 0)
 	m := newTestManager(&now)

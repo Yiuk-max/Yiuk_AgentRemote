@@ -219,6 +219,27 @@ func (s *Server) Alive(connectionID string) bool {
 	return s.connectionByID(connectionID) != nil
 }
 
+// ConnectionIDs 返回当前连接表中的全部连接 ID。
+// 用于诊断与测试：确认某条连接是否还挂在表里。
+func (s *Server) ConnectionIDs() []string {
+	s.connectionsMu.Lock()
+	defer s.connectionsMu.Unlock()
+	ids := make([]string, 0, len(s.connections))
+	for id := range s.connections {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// ForgetConnection 把一条连接从本节点连接表移除，但不关闭它、也不通知业务层。
+// 它复现「socket 已经断开、业务层的 Detach 还没来得及收敛会话」的那一小段时间窗口，
+// 正是孤儿会话（SESSION_ORPHANED）出现的时机。仅测试使用，生产代码绝不调用。
+func (s *Server) ForgetConnection(connectionID string) {
+	s.connectionsMu.Lock()
+	delete(s.connections, connectionID)
+	s.connectionsMu.Unlock()
+}
+
 func newID() string {
 	var randomBytes [16]byte
 	if _, err := rand.Read(randomBytes[:]); err != nil {

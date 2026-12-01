@@ -8,6 +8,39 @@ import (
 	"time"
 )
 
+func TestScreenGeometryScaleAndCoordinateFields(t *testing.T) {
+	// 1568/3840 = 0.40833…，保留 4 位小数应为 0.4083。
+	geometry := screenGeometry{Width: 1568, ScreenWidth: 3840}
+	if got := geometry.scale(); got != 0.4083 {
+		t.Fatalf("scale = %v, want 0.4083", got)
+	}
+	// 无缩放时 scale 必须为 1。
+	if got := (screenGeometry{Width: 2560, ScreenWidth: 2560}).scale(); got != 1 {
+		t.Fatalf("full-width scale = %v, want 1", got)
+	}
+	// 几何无效时返回 0，而不是除零 panic。
+	if got := (screenGeometry{}).scale(); got != 0 {
+		t.Fatalf("invalid geometry scale = %v, want 0", got)
+	}
+
+	result := map[string]any{"width": 1568}
+	geometry.annotateCoordinates(result)
+	if result["coordinate_space"] != "screenshot" {
+		t.Fatalf("coordinate_space = %#v, want screenshot", result["coordinate_space"])
+	}
+	if result["scale"] != 0.4083 {
+		t.Fatalf("scale = %#v, want 0.4083", result["scale"])
+	}
+	note, _ := result["coordinate_note"].(string)
+	if !strings.Contains(note, "screenshot_id") {
+		t.Fatalf("coordinate_note must point at screenshot_id: %q", note)
+	}
+	// annotateCoordinates 只新增字段，不得覆盖既有字段。
+	if result["width"] != 1568 {
+		t.Fatalf("annotateCoordinates must not overwrite existing fields: %#v", result["width"])
+	}
+}
+
 func TestScreenshotIDIsBoundToLatestShot(t *testing.T) {
 	core := NewCore(nil)
 	geometry := screenGeometry{Left: 0, Top: 0, ScreenWidth: 2000, ScreenHeight: 1000, Width: 1000, Height: 500}

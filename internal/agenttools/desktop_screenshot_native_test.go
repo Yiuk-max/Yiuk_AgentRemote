@@ -122,6 +122,16 @@ func TestTakeScreenshotPrefersNativeChannel(t *testing.T) {
 	if data["capture_source"] != "native" {
 		t.Fatalf("capture_source = %#v, want native", data["capture_source"])
 	}
+	// T-25：结果必须带统一坐标空间标注；scale = 1568/3840 = 0.4083。
+	if data["scale"] != 0.4083 {
+		t.Fatalf("scale = %#v, want 0.4083", data["scale"])
+	}
+	if data["coordinate_space"] != "screenshot" {
+		t.Fatalf("coordinate_space = %#v, want screenshot", data["coordinate_space"])
+	}
+	if note, _ := data["coordinate_note"].(string); note == "" {
+		t.Fatal("coordinate_note must be present")
+	}
 	if data["screen_left"] != -1920 || data["screen_width"] != 3840 {
 		t.Fatalf("negative virtual-screen origin was lost: %#v", data)
 	}

@@ -18,7 +18,7 @@ type ToolSurface struct {
 	RequiredFields []string // 必须出现在 inputSchema.properties 里的字段
 }
 
-// ExpectedToolSurface 是当前 26 个工具及其关键字段的期望值。
+// ExpectedToolSurface 是当前 28 个工具及其关键字段的期望值。
 // 新增/删除工具、或给关键工具加/改参数时，必须同步本表与 docs/mcp-tools.md。
 var ExpectedToolSurface = []ToolSurface{
 	// 设备与会话
@@ -45,6 +45,8 @@ var ExpectedToolSurface = []ToolSurface{
 	{Name: "click", RequiredFields: []string{"session_id", "x", "y"}},
 	{Name: "move_mouse", RequiredFields: []string{"session_id", "x", "y"}},
 	{Name: "drag", RequiredFields: []string{"session_id", "from", "to", "expect_window_title", "expect_foreground_change"}},
+	{Name: "list_windows", RequiredFields: []string{"session_id", "include_hidden", "limit"}},
+	{Name: "window_at", RequiredFields: []string{"session_id", "x", "y", "screenshot_id"}},
 	{Name: "press_keys", RequiredFields: []string{"session_id", "keys"}},
 	{Name: "type_text", RequiredFields: []string{"session_id", "text"}},
 

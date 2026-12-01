@@ -1,6 +1,6 @@
 # MCP 工具参考
 
-26 个工具。本文是**工具语义与使用约束的唯一依据**（原 `mcp-tools-improvement-plan.md` 已更名为本文；视觉/鼠标的两份实施计划已归档到 [`archive/`](archive/)）。
+28 个工具。本文是**工具语义与使用约束的唯一依据**（原 `mcp-tools-improvement-plan.md` 已更名为本文；视觉/鼠标的两份实施计划已归档到 [`archive/`](archive/)）。
 
 客户端缺陷与实现层问题记在仓库根 [`todo.md`](../todo.md)，本文只留工具能力缺口。
 
@@ -13,6 +13,7 @@
 | 命令 | `run_command`、`execute_command`、`get_command_result`、`cancel_command` |
 | 文件 | `download_file`、`upload_file`、`list_dir`、`stat_path` |
 | 桌面 | `take_screenshot`、`click`、`move_mouse`、`drag`、`press_keys`、`type_text` |
+| 窗口 | `list_windows`（枚举顶层窗口）、`window_at`（截图坐标查窗口） |
 | 视觉 | `find_on_screen`（UIA 文本 / OCR / OpenCV 模板或 `template_id`）、`click_target`（定位+点击一笔事务）、`save_template`（从最近一帧裁模板） |
 | 等待 | `wait`、`wait_for` |
 | 交互 | `ask_user`、`get_user_reply` |
@@ -33,7 +34,8 @@
 - **`expect_foreground_change` 只对 `click` / `click_target` / `drag` 有意义**。操作后前台没变仍然是 `ok:true`，但 `data.foreground_changed:false`、`verified:false`，并附 `foreground_title`（操作前）与 `foreground_after`（操作后）；变了才 `verified:true`。它和 `detect_change` 是两件事：`changed` / `changed_ratio` 仍然只表示像素变化。
 - **旧客户端不会静默通过断言**。设了 `expect_window_title` / `expect_foreground_change` 但设备没有回报"校验过"时返回 `FOREGROUND_UNVERIFIED`（并说明这次输入**可能已经发出**），不会把"没校验"回报成"已校验"；升级设备端客户端后才真正生效。
 - **每个工具单次 ≤30 秒**。等待参数（`wait_seconds` / `timeout_seconds` / `wait_for_approval_seconds`）上限统一 25 秒；更久的等待由 Agent 多次调用。
-- **坐标基于最近一次截图**。`take_screenshot` 返回 12 位 `screenshot_id`；`click` / `move_mouse` 带上它可避免用过期基准，不匹配返回 `STALE_SCREENSHOT`。
+- **坐标基于最近一次截图**。`take_screenshot` 返回 12 位 `screenshot_id`；`click` / `move_mouse` 带上它可避免用过期基准，不匹配返回 `STALE_SCREENSHOT`。坐标/视觉类工具的结果统一带 `scale`（输出宽/物理宽，4 位小数）、`coordinate_space:"screenshot"`、`coordinate_note`；`find_on_screen` / `click_target` 抓帧时若会话已有快照会沿用其输出宽度，返回的 bbox/center 与用户看到的那张图同比例。
+- **会话错误码区分**。`SESSION_EXPIRED`：进行中的会话已过期，重新 `request_connection`；`SESSION_ORPHANED`：平台抖动重连后，旧 connection 拥有的会话已不可用，重新申请（不自动恢复所有权、不重放操作）；`PERMISSION_DENIED`：会话仍被另一个在线操作者持有。
 - **设备可以用名字指定**。`device_id` 或 `device_name` 二选一；name 先精确（大小写不敏感）再包含匹配，命中多个返回 `DEVICE_AMBIGUOUS` 和候选。平台是内存态，重启后 id 会变，所以名字更稳。
 - **抓屏与鼠标操作优先原生通道**。`take_screenshot` / `click` / `move_mouse` 在设备上报对应能力
   （`screen.capture` / `input.click` / `input.move`）时由客户端执行，不再启动 PowerShell；
@@ -92,6 +94,7 @@
   缓存键含模板像素摘要、阈值、region 与桌面布局版本，TTL 10 秒。`click_target` **不用**缓存——
   歧义判断必须基于全域。
 - **错误自带现场**。失败回复带 `hint`（下一步建议）和 `data.devices`（最多 20 台在线设备）。
+- **`list_windows` / `window_at` 只走原生通道**。窗口枚举与坐标查窗口是设备本地能力（物理屏幕坐标、进程名、前台/最小化状态），脚本做不到，旧客户端返回 `UNSUPPORTED_CLIENT`。两者只读、幂等，不会移动或激活窗口。`list_windows` 默认排除不可见窗口（`include_hidden: true` 时包含），`limit` 1–500（默认 200），结果带 `count` / `truncated` / `coordinate_space:"screen"`。`window_at` 的 `x`/`y` 与 `click` 同一坐标基准（最近一张 `take_screenshot` 的像素，可选 `screenshot_id` 固定基准），设备换算成物理坐标后用 `WindowFromPoint` 返回该点下的顶层窗口，附 `screen_x` / `screen_y`；没有截图返回 `SCREENSHOT_REQUIRED`，坐标越界返回 `INVALID_ARGUMENT`。每个窗口的 `rect` 是物理屏幕坐标 `[left,top,right,bottom]`，`handle` 是十进制字符串，`pid` / `process_name` 用于进程归属（打不开进程时 `process_name` 为空串）。
 - **schema 是唯一校验来源**。`validateInput` 直接把 `InputSchema` 交给 JSON Schema 校验器，不再手写一遍约束。
 - **分发走注册表**。agenttools 分本地工具（`localTools`）、组合工具（`composedTools`）、后端工具（`BackendTools()`）三层；`TestEveryToolHasExactlyOneHandler` 与 `TestEveryBackendToolHasAHandler` 拦“加了工具忘实现”。
 
@@ -103,7 +106,7 @@
 | P1 | 按键落地验收：`press_keys` / `type_text` 本机测试时前台被子系统通知窗口抢走，需在安静的桌面重跑 | 未验证 |
 | P2 | `take_screenshot` 的 `window` / `region`（含裁剪放大，便于定位小目标） | 待做（`todo.md` 31） |
 | P2 | 图像模板匹配加掩膜 + 多尺度，消除背景与 DPI 对 NCC 分数的稀释 | 待做（`todo.md` 32/33） |
-| P2 | `list_windows` / `window_at`：应用与控件类目标优先用窗口枚举，而非像素 | 待做（`todo.md` 36/37） |
+| P2 | `list_windows` / `window_at`：应用与控件类目标优先用窗口枚举，而非像素 | 已实现（`window.list` / `window.at`，待真机复验） |
 | P2 | `drag` 只接受原生通道，脚本路径返回 `UNSUPPORTED_CLIENT`（P4 遗留验收） | 待真机复验 |
 | P3 | 多显示器与混合 DPI：独立 `monitor_id` 参数与互斥规则，不悄悄改变 `region` 语义 | 待做 |
 | P3 | 固定素材入库：约 30 类控件 × 3 DPI × 2 主题 + ≥15 负样本（自建界面，不含真实桌面隐私） | 待做 |

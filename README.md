@@ -37,7 +37,7 @@ Agent: get_command_result(session_id, request_id)
 
 ## 能力
 
-MCP 共 26 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tools.md)。
+MCP 共 28 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tools.md)。
 
 **授权与会话**
 
@@ -58,6 +58,7 @@ MCP 共 26 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tool
 * `find_on_screen`：用 UIA 按文本找控件、OpenCV 灰度模板找图标，UIA 没命中时还能用 Windows OCR 兜底（`source=auto|uia|ocr`）；返回截图坐标与 `screenshot_id`，可直接交给 `click` / `drag`；`wait_until_found` 让它等到目标出现（超时是正常结果，带 `timed_out`）
 * `save_template`：把最近一帧截图里的一块像素存成模板（`template_id`），之后 `find_on_screen` / `click_target` 直接引用，不用每次上传图片
 * `click_target`：在设备端一笔事务里完成「定位 → 选择 → 点击」；默认 `pick=unique`，歧义或未命中时**一次鼠标按下都不发**，并带回候选与得分供 Agent 换参数。可等目标出现，等待期间每轮释放设备锁
+* `list_windows` / `window_at`：枚举顶层窗口，或按截图坐标查窗口，返回句柄、标题、类名、进程名与物理屏幕坐标矩形；只读且幂等，旧客户端返回 `UNSUPPORTED_CLIENT`
 * `wait` / `wait_for`：本地等待与设备侧条件等待
 * `ask_user` / `get_user_reply`：在已授权会话中弹窗询问设备用户，提供单选项并始终允许自由输入，明确区分回复、取消、超时和断线
 * 设备可给 `device_id` 或 `device_name`（平台重启后 id 会变，名字更稳）
