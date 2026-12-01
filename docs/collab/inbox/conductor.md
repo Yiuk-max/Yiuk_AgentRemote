@@ -161,3 +161,22 @@ verified: T24报告/test实际内容、范围、clean与diff-check；integration
 unverified: R1复验/M2尚无结果，M3未授权；T24 active TTL/无隐式重放精确计数待补强。
 need: 测试树clean HEAD=a688462后ff-only本候选。仅改两份Tester expiry独立测试与新建reports/b01-m1-t45-r1.md、b01-m2.md；drag独立测试只读。补active边界、janitor前后owner优先、业务单次发送/无隐式request_connection、INVALID_SESSION_STATE不误标。R1复验后同候选gofmt/build/vet/test全量、platform全包和platformclient race、新构建surface。清空Qt opt-in，记录SKIP，禁止真机/真实平台/生产修改。完整细则已通过Agent送达。新测试提交纳入后须再验最终候选，不自宣M4。
 ```
+
+### b01-conductor-009
+
+```text
+id: b01-conductor-009
+type: review-request
+task: T-45 M3
+from: conductor
+to: tester
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-tester
+branch: test/b01/tester
+base: 1e380c0aa49285e27333c8c1222ca18243816c6f
+commit: 1e380c0aa49285e27333c8c1222ca18243816c6f
+summary: 已处理离线收尾交付1e380c0（四文件diff已核对，ff纳入），用户已授权真机，device-session.lock独占给Tester。已resume正式M3：本机受控Qtfixture+真实MainWindow handler+localbridge+Go Core。
+verified: T45 R1及Go M2离线通过报告已核对；新增active/owner/帧计数/Hint测试已读。
+unverified: 真机零down/匹配drag/change/title尚无结果；Qt空标题风险待真机，生产未合main。
+need: 仅userquestion_interop.cpp新增--drag fixture、pm_b01_drag_qt_test.go、新M3报告和M2准确性更正可写；新建Tester build-b01-m3编译当前Qt，不用旧exe。优先复现Qt成功无foreground_title，失败保留证据不修production。M2不得凭非verbose输出声称无SKIP，Qt opt-in默认skip须明记；用户已授权不再误写未授权。操作只限fixture、自有进程/临时bridge，无安装提权外部设备无关应用，恢复清理并上报精确SHA与实际证据。完整命令/范围已Agent送达。
+```

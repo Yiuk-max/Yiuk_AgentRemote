@@ -7,17 +7,17 @@
 
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
 - 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
-- 当前阶段：**T-24 M1 在 `f88971f` 离线通过（报告 `a688462`）；已冻结组合候选 `0ccf965` 并派 Tester 先做 T-45 R1 复验，通过后在同一候选上开展 M2，同时补强 T24 证据。M2/M3/M4 尚未通过。**
+- 当前阶段：**Tester 已交付 `1e380c0`：T45 R1 和组合候选 `0ccf965` 的 Go M2 离线通过，T24 证据已补强；PM 已核对实际四文件并 ff 纳入。用户已授权真机，M3 正式派发，当前生产候选 `1e380c0`，M3/M4 尚无通过结论。**
 - 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
-- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前冻结候选：`0ccf965c844d34dcb2c232c50413640d04ecb111`；主线生产代码合入：无。
+- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前冻结候选：`1e380c0aa49285e27333c8c1222ca18243816c6f`；主线生产代码合入：无。
 - 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
 
 | 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 / 阶段 |
 | --- | --- | --- | --- | --- |
 | worker-a | T-24 会话过期错误明确化 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 待验收 / M1 离线通过，等待最新候选 M2；冻结 `64db790`，未派下一任务 |
 | worker-b | T-45 drag 前台断言参数接线 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 待验收 / R1 `5814ea8` 已冻结；两文件范围合规，未派下一任务 |
-| tester | T-45 R1 复验 → M2 集成回归 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / 已派候选 `0ccf965`；R1 通过才运行 M2 |
-| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 最新冻结 `0ccf965` 含全部交付与报告；未合入 main |
+| tester | T-45 M3 真实 Qt bridge + fixture | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / 已派候选 `1e380c0`，独占设备锁，独立Qt构建 |
+| PM | 候选核对、M3协调、最终候选复验 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 最新冻结 `1e380c0`；未合入 main |
 
 派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
 
@@ -38,12 +38,21 @@
 - 最新候选 `0ccf965c844d34dcb2c232c50413640d04ecb111` 已合入 A688462 的报告/测试和 B R1，integration clean。Tester 已获 ff-only 同步命令：先 T45 R1 独立复验，再同版本全量 M2（gofmt/build/vet/test/race/new MCP surface）。新补充测试提交纳入后仍需最终候选复验。
 - 此阶段仅准 Tester 修改两份独立 expiry 测试并新增 `reports/b01-m1-t45-r1.md`、`reports/b01-m2.md`；不改生产/Worker测试/既有报告。无真实桌面或实际平台许可，所有 Qt opt-in SKIP 必须单列，不计真机通过。
 
+### 最新离线交付与真机派工
+
+- Tester 提交 `1e380c0aa49285e27333c8c1222ca18243816c6f`，仅两报告与两独立 expiry 测试增强，工作树 clean、diff-check 干净；PM 核对新增 active边界、owner优先、mock精确帧计数与INVALID_SESSION_STATE Hint测试，已 ff 纳入。
+- T45 R1 的原失败断言已由 Tester 独立闭环，Go 全量 build/vet/test/race 和新构建 surface 通过；报告绑定 `0ccf965`，补强测试包含在执行工作树内。新增提交后的最终版本仍需复验。
+- 报告有准确性问题：非verbose go test 无法证明“无SKIP”，现有三个 Qt opt-in 在无env时会跳过；已要求明确记录这些未启用用例，且把“未授权”更正为用户已授权、待执行，不改既有实际测试结果。
+- M3 派工 `b01-tester-009`：真实 MainWindow/native dispatcher/SendInput + Go Core(localbridge)，独立fixture计数零down/匹配drag/前台change与非空标题。优先确认 Qt 成功信封空标题风险；如复现则保留证据打回，不让 Tester 改生产。
+- M3 可写：`qt-client/tests/userquestion_interop.cpp` 仅新增 `--drag` fixture、`internal/platformclient/pm_b01_drag_qt_test.go`、`reports/b01-m3-t45.md`、M2报告准确性更正。构建仅当前Tester树 `build-b01-m3` 的 yiuk-question-interop，不用旧exe，不操作无关应用。输入未完成不报通过。
+
 ### 范围 / 集成约束
 
 - A：Authorize 识别已 expired 状态；保持 owner 优先与 janitor 清理；SESSION_EXPIRED 提示重申请。T-44/T-41/T-26 不自动连做。
 - B：drag 参数与回执接线；独占 catalog 的 Drag 条目、surface 的 drag 字段和文档 drag 小节；不改 Qt，不重构其他工具。
 - Tester：M0 初版 `a719b6bdec14708f905b71c01e19f31a9226a172` 与修订 `7dde7eb4bc940fe010bfa1b97b86e018540546bb` 均仅改报告，测试分支干净；PM 核对 5 项修正实际 diff 后已 ff 纳入 integration。M0 计划确认完成，不代表任何代码用例通过。任一完整 Worker SHA 到达即可 M1；测试树可在干净状态 ff 到包含该报告历史的候选，不 reset 丢提交；报告/补充测试合入新候选后复验。
-- T-45 的真实 zero-down/拖动行为需获准后 M3；未授权、未运行不记通过，M4 暂不放行。
+- 用户已明确授权本轮真机测试（“tester有点久了，可以真机测试”）。PM 限定为本机受控 fixture/临时 bridge 的 T45 zero-down、匹配拖动、前台变化测试；不安装/提权/操作无关应用。已登记 `locks/device-session.lock` 并正式派 M3 给 Tester 独占，当前尚无真机执行结果，M4 暂不放行。
+- PM 真机准备时发现 Qt 真正 handler（platformevents.cpp input.drag）成功信封不含 foreground_title，nativeops.cpp 成功 wrapper 也未补；Go R1 的 mock 可能掩盖空标题。已通知 Tester 将此列为 M3 重点，未擅自改生产或宣布缺陷通过。
 - T-22/T-23 按 todo 明确暂不做；其他视觉/窗口增强保留后续批次，不抢占本轮。
 
 ## 历史任务快照（保留追溯，不代表本轮角色已启动）
@@ -65,6 +74,6 @@
 
 ## 共享资源与待确认
 
-- 本轮持久工作树及模型预检已完成；后续发现模型 unavailable/fallback 仍须停止。当前没有真机/共享 Qt 锁，无实际设备操作许可。
+- 本轮持久工作树及模型预检已完成；后续发现模型 unavailable/fallback 仍须停止。真机授权及 M3 执行指令已送达；`device-session.lock` owner=Tester，仅限受控本机 fixture。主机已有 yiuk-mcp 进程不动，无远程设备列表；不连接外部平台。Qt 只在 Tester 的 `build-b01-m3` 新构建，不共享主树 build-ci/build-qt。
 - 独立工作树采用独立 Qt 构建目录。确需共享构建或真机时，由 PM 在**主工作树**登记 `locks/`；真机须先获用户许可。锁超时先核实，不自动抢占。
 - 历史 T-42/T-27 的真机验收状态需读报告复核，不因代码已提交就标记验收完成。
