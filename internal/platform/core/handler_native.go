@@ -25,6 +25,8 @@ var nativeOperations = map[string]struct{}{
 	"vision.find":          {}, // 文字 / 图像定位
 	"vision.click_target":  {}, // 定位 + 点击（客户端内原子执行）
 	"vision.save_template": {}, // 从最近快照裁剪模板
+	"window.list":          {}, // 枚举顶层窗口
+	"window.at":            {}, // 截图坐标查窗口
 }
 
 // 原生操作的超时：默认 10 秒、上限 25 秒，都要小于单次工具调用 30 秒预算。
