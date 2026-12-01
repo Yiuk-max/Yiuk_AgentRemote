@@ -51,6 +51,7 @@
 #include <QSharedPointer>
 #include <QDateTime>
 #include <QDialog>
+#include <QPointer>
 #include <QScrollArea>
 #include <QSaveFile>
 #include <QTimer>
@@ -152,6 +153,11 @@ private:
     QSet<QString> expiredNotifiedSessions;
     // 平台连接曾经可用时为 true，用于区分连接断开与尚未连接的初始状态
     bool platformWasConnected = false;
+    // 本次掉线是否已给过托盘/状态栏提示：每次掉线只提示一次，恢复 connected 后复位
+    bool platformDisconnectNotified = false;
+    // 正在 exec() 的模态框登记，断线时关闭，避免孤儿模态框吞掉主窗口点击
+    QPointer<QDialog> approvalDialog;
+    QPointer<QDialog> certificateDialog;
     // 远程会话日志保存在面板进程中，所有者可随时关闭或重新打开面板
     // 面板是独立窗口，此类中的任何操作都不能主动将它置于前台
     ActivityPanel *activityPanel = nullptr;
@@ -194,6 +200,7 @@ private:
     void copyMcpSetupPrompt();
     void initializePlatformClient();
     void updatePlatformState(const QString &state);
+    void refreshPlatformUi();
     void lookupDeviceBeforeConnecting(const QString &deviceId);
     void promptAndRequestConnection(const QString &deviceId);
     void onDeviceListReceived(const QJsonArray &devices, const QString &correlationId);

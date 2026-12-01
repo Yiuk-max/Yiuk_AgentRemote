@@ -22,8 +22,6 @@
 namespace {
 constexpr int kProtocolVersion = 1;
 constexpr int kMaxMessageBytes = 256 * 1024;
-constexpr int kHeartbeatIntervalMs = 15000;
-constexpr int kMaxReconnectDelayMs = 30000;
 // 限流是 1 分钟窗口的临时状态：用比普通重连更长的固定退避，等窗口滑过去。
 constexpr int kRateLimitedRetryDelayMs = 60000;
 
@@ -40,24 +38,39 @@ QString makeTemporaryPassword() {
 
 PlatformClient::PlatformClient(QObject *parent) : QObject(parent) {
     QNetworkProxyFactory::setUseSystemConfiguration(true);
-    heartbeatTimer_.setInterval(kHeartbeatIntervalMs);
+    heartbeatTimer_.setInterval(15000);
     connect(&heartbeatTimer_, &QTimer::timeout, this, &PlatformClient::sendDeviceHeartbeat);
     reconnectTimer_.setSingleShot(true);
     connect(&reconnectTimer_, &QTimer::timeout, this, &PlatformClient::reconnectIfNeeded);
+    linkWatchdogTimer_.setSingleShot(true);
+    connect(&linkWatchdogTimer_, &QTimer::timeout, this, &PlatformClient::checkLinkAlive);
+    connectTimeoutTimer_.setSingleShot(true);
+    connect(&connectTimeoutTimer_, &QTimer::timeout, this, &PlatformClient::onConnectTimeout);
 }
 
 void PlatformClient::setConfig(const Config &config) {
     config_ = config;
     proxyFallbackAttempted_ = false;
     forceDirectConnection_ = false;
+    // 时间常量可能是调用方漏填的 0（旧代码只设置字段的一部分），统一兜回线上默认，
+    // 避免 0 毫秒心跳或 0 毫秒看门狗把正常连接当成掉线。
+    if (config_.heartbeatIntervalMs <= 0) config_.heartbeatIntervalMs = 15000;
+    if (config_.linkStaleMs <= 0) config_.linkStaleMs = 45000;
+    if (config_.connectTimeoutMs <= 0) config_.connectTimeoutMs = 12000;
+    if (config_.reconnectBaseDelayMs <= 0) config_.reconnectBaseDelayMs = 1000;
+    if (config_.reconnectMaxDelayMs <= 0) config_.reconnectMaxDelayMs = 30000;
+    if (config_.reconnectMaxDelayMs < config_.reconnectBaseDelayMs)
+        config_.reconnectMaxDelayMs = config_.reconnectBaseDelayMs;
+    heartbeatTimer_.setInterval(config_.heartbeatIntervalMs);
 }
 
 void PlatformClient::connectToPlatform() {
     reconnectSuppressed_ = false;
     reconnectTimer_.stop();
-    if (socket_ && socket_->state() != QAbstractSocket::UnconnectedState)
-        return;
+    // 残留 socket（上次建连失败 / 被中止后未清理）先彻底清理再建连：
+    // 这里绝不静默 return，避免“既不建连也不改状态”的分支。
     if (socket_) {
+        socket_->abort();
         socket_->deleteLater();
         socket_ = nullptr;
     }
@@ -70,6 +83,9 @@ void PlatformClient::connectToPlatform() {
     certificateErrorsSeen_ = false;
     tlsErrorReported_ = false;
     usingProxy_ = false;
+    lastInboundFrameMs_ = 0;
+    linkWatchdogTimer_.stop();
+    connectTimeoutTimer_.stop();
 
     if (config_.address.trimmed().isEmpty()) {
         emit connectionError(QStringLiteral("未配置平台服务器地址"));
@@ -126,6 +142,8 @@ void PlatformClient::connectToPlatform() {
     });
 
     setState(QStringLiteral("connecting"));
+    // 单次建连（TCP+TLS+WS 握手+认证+注册）超时保护：不依赖 TCP 自身的长时间超时。
+    connectTimeoutTimer_.start(config_.connectTimeoutMs);
     if (config_.tls) {
         // TLS 握手完成后，根据证书的 DER 指纹精确验证固定证书
         // 此处避免依赖不同后端的 CA 验证：Schannel 可能在 encrypted() 触发前中止自签名证书握手，并只报告容易误导的“远程主机已关闭”错误
@@ -163,22 +181,43 @@ void PlatformClient::connectToPlatform() {
 }
 
 void PlatformClient::disconnectFromPlatform() {
+    // 主动断开：禁止自动重连，停掉所有排程；四种状态下都要可观察地回到 disconnected，
+    // 并且每次都显式发射 stateChanged，即使 state_ 本来就是 disconnected。
     reconnectSuppressed_ = true;
     reconnectTimer_.stop();
     heartbeatTimer_.stop();
+    linkWatchdogTimer_.stop();
+    connectTimeoutTimer_.stop();
     QTcpSocket *socket = socket_;
     socket_ = nullptr;
     if (socket) {
         socket->abort();
         socket->deleteLater();
     }
+    receiveBuffer_.clear();
     authenticated_ = false;
     registered_ = false;
-    setState(QStringLiteral("disconnected"));
+    lastInboundFrameMs_ = 0;
+    scheduledReconnectDelayMs_ = 0;
+    reconnectAttempts_ = 0;
+    state_ = QStringLiteral("disconnected");
+    emit stateChanged(state_);
+}
+
+bool PlatformClient::linkAlive() const {
+    if (!socket_ || socket_->state() != QAbstractSocket::ConnectedState) return false;
+    if (!authenticated_ || !registered_) return false;
+    return lastInboundFrameMs_ > 0 &&
+           (QDateTime::currentMSecsSinceEpoch() - lastInboundFrameMs_) <= config_.linkStaleMs;
 }
 
 bool PlatformClient::isConnected() const {
-    return socket_ && socket_->state() == QAbstractSocket::ConnectedState && authenticated_;
+    return linkAlive();
+}
+
+int PlatformClient::reconnectDelaySeconds() const {
+    if (!reconnectTimer_.isActive()) return 0;
+    return (scheduledReconnectDelayMs_ + 999) / 1000;
 }
 
 void PlatformClient::onSocketConnected() {
@@ -219,6 +258,8 @@ void PlatformClient::rejectCertificate(const QString &fingerprint, const QString
     tlsErrorReported_ = true;
     reconnectTimer_.stop();
     heartbeatTimer_.stop();
+    linkWatchdogTimer_.stop();
+    connectTimeoutTimer_.stop();
     if (socket_) socket_->abort();
     setState(QStringLiteral("disconnected"));
     emit connectionError(QStringLiteral("服务器证书未被信任：%1").arg(subject));
@@ -272,6 +313,7 @@ void PlatformClient::sendPlatformAuthentication() {
 void PlatformClient::onSocketReadyRead() {
     auto *socket = qobject_cast<QTcpSocket *>(sender());
     if (!socket || socket != socket_) return;
+    touchLinkAlive();
     receiveBuffer_ += socket->readAll();
     if (!websocketHandshakeComplete_) {
         const int headersEnd = receiveBuffer_.indexOf("\r\n\r\n");
@@ -345,13 +387,7 @@ void PlatformClient::onSocketDisconnected() {
         retryWithoutProxy();
         return;
     }
-    socket_ = nullptr;
-    socket->deleteLater();
-    heartbeatTimer_.stop();
-    authenticated_ = false;
-    registered_ = false;
-    setState(QStringLiteral("disconnected"));
-    if (!reconnectSuppressed_) scheduleReconnect();
+    handleSocketFailure();
 }
 
 void PlatformClient::onSocketError(QAbstractSocket::SocketError error) {
@@ -399,6 +435,8 @@ void PlatformClient::onSocketError(QAbstractSocket::SocketError error) {
         }
     }
     if (!connectionErrorText.isEmpty()) emit connectionError(connectionErrorText);
+    // 任何一次失败建连都必须排程下一次重试（除非被抑制），不能停在 connecting 悬空。
+    if (!reconnectSuppressed_) handleSocketFailure();
 }
 
 void PlatformClient::sendDeviceHeartbeat() {
@@ -430,8 +468,57 @@ void PlatformClient::retryWithoutProxy() {
 void PlatformClient::scheduleReconnect() {
     if (reconnectSuppressed_) return;
     ++reconnectAttempts_;
-    const int reconnectDelayMs = qMin(kMaxReconnectDelayMs, 1000 * (1 << qMin(reconnectAttempts_ - 1, 5)));
+    const int attempt = reconnectAttempts_;
+    const int reconnectDelayMs = qMin(config_.reconnectMaxDelayMs,
+                                      config_.reconnectBaseDelayMs * (1 << qMin(attempt - 1, 5)));
+    scheduledReconnectDelayMs_ = reconnectDelayMs;
     reconnectTimer_.start(reconnectDelayMs);
+    emit reconnectScheduled((reconnectDelayMs + 999) / 1000, attempt);
+}
+
+// 统一清理当前 socket 并回到 disconnected；未抑制时排程重连。可重复调用：
+// socket_ 置空后第二次调用只做状态收敛，不会重复排程。
+void PlatformClient::handleSocketFailure() {
+    QTcpSocket *socket = socket_;
+    socket_ = nullptr;
+    if (socket) {
+        socket->abort();
+        socket->deleteLater();
+    }
+    heartbeatTimer_.stop();
+    linkWatchdogTimer_.stop();
+    connectTimeoutTimer_.stop();
+    authenticated_ = false;
+    registered_ = false;
+    lastInboundFrameMs_ = 0;
+    setState(QStringLiteral("disconnected"));
+    if (!reconnectSuppressed_) scheduleReconnect();
+}
+
+void PlatformClient::touchLinkAlive() {
+    lastInboundFrameMs_ = QDateTime::currentMSecsSinceEpoch();
+    if (state_ == QStringLiteral("connected"))
+        linkWatchdogTimer_.start(config_.linkStaleMs);
+}
+
+void PlatformClient::checkLinkAlive() {
+    if (state_ != QStringLiteral("connected")) return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (lastInboundFrameMs_ > 0 && (now - lastInboundFrameMs_) <= config_.linkStaleMs) {
+        // 有迟到的新帧：按剩余时间重新排程，避免误判。
+        linkWatchdogTimer_.start(static_cast<int>(config_.linkStaleMs - (now - lastInboundFrameMs_)));
+        return;
+    }
+    emit linkLost(QStringLiteral("平台心跳超时"));
+    handleSocketFailure();
+}
+
+void PlatformClient::onConnectTimeout() {
+    // 只有"建连中"才算超时：已经连上（connected）或已经收敛到 disconnected 时
+    // 不再重复触发，避免第二次排程把重试计数抬高。
+    if (state_ != QStringLiteral("connecting") && state_ != QStringLiteral("authenticating")) return;
+    emit connectionError(QStringLiteral("连接超时，请检查网络或防火墙"));
+    handleSocketFailure();
 }
 
 void PlatformClient::setState(const QString &state) {
@@ -521,8 +608,12 @@ void PlatformClient::dispatchPlatformMessage(const QJsonObject &message) {
             updateTemporaryPassword(pendingTemporaryPassword_, config_.passwordVersion + 1, config_.ttlSeconds);
         }
         reconnectAttempts_ = 0;
+        scheduledReconnectDelayMs_ = 0;
+        connectTimeoutTimer_.stop();
+        lastInboundFrameMs_ = QDateTime::currentMSecsSinceEpoch();
         setState(QStringLiteral("connected"));
         heartbeatTimer_.start();
+        linkWatchdogTimer_.start(config_.linkStaleMs);
         const QJsonObject device = message.value(QStringLiteral("device")).toObject();
         emit registered(device);
         return;

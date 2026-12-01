@@ -286,7 +286,10 @@ void MainWindow::initializePlatformClient() {
         QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
         QObject::connect(trust, &QPushButton::clicked, &dialog, &QDialog::accept);
         dialog.adjustSize();
-        if (dialog.exec() != QDialog::Accepted) {
+        certificateDialog = &dialog;
+        const int result = dialog.exec();
+        certificateDialog = nullptr;
+        if (result != QDialog::Accepted) {
             showStatusMessage("已取消连接：服务器证书未被信任", 5000);
             return;
         }
@@ -346,14 +349,36 @@ void MainWindow::onPlatformRequestFailed(const QString &correlationId, const QSt
 
 void MainWindow::updatePlatformState(const QString &state) {
     const bool connected = state == "connected";
-    const bool connecting = state == "connecting" || state == "authenticating";
     const bool linkLost = platformWasConnected && !connected;
     platformWasConnected = connected;
     if (linkLost) {
-        // 连接已断开，因此平台会话不可能仍在运行
-        // 否则平台断开连接后，所有者界面仍会显示“远程协助进行中”
+        // 会话中断在前、关闭模态框在后：interruptPlatformSessions() 已先把会话
+        // 标为 interrupted，applySessionDecision() 会因此早退，不会误报“用户拒绝”。
         interruptPlatformSessions();
+        if (!platformDisconnectNotified) {
+            platformDisconnectNotified = true;
+            showStatusMessage(QStringLiteral("平台连接已断开"), 5000);
+            if (trayIcon) trayIcon->setToolTip(QStringLiteral("Yiuk Device Assist — 平台未连接"));
+            if (trayIcon && !isVisible() && QSystemTrayIcon::supportsMessages())
+                trayIcon->showMessage(QStringLiteral("平台连接已断开"),
+                                      QStringLiteral("Yiuk Device Assist 已与平台断开连接。"),
+                                      QSystemTrayIcon::Warning, 8000);
+        }
+    } else if (connected) {
+        // 恢复连接：复位“掉线提示”去重标记并恢复托盘 tooltip
+        platformDisconnectNotified = false;
+        if (trayIcon) trayIcon->setToolTip(QStringLiteral("Yiuk Device Assist"));
     }
+    refreshPlatformUi();
+}
+
+// 平台状态的唯一渲染入口：文案只由 platform->state() 推导，按钮文案与颜色同步。
+// updatePlatformState、按钮点击、platform->stateChanged 都汇到这里，避免界面与状态脱节。
+void MainWindow::refreshPlatformUi() {
+    if (!platform) return;
+    const QString state = platform->state();
+    const bool connected = state == "connected";
+    const bool connecting = state == "connecting" || state == "authenticating";
     if (platformState) {
         platformState->setText(connected ? "平台：已连接" : (connecting ? "平台：连接中" : "平台：未连接"));
         platformState->setStyleSheet(connected ? "font-size: 11px; color: #16825d; padding: 2px 5px;"

@@ -252,7 +252,7 @@ if(YIUK_BUILD_TESTS)
     # CTest：把不依赖"看着桌面"的测试接进来（CI 上 ctest 要能跑）。
     # click-target 会真的动鼠标：拿不到前台窗口时它返回 2，CTest 按 SKIP 计（红色只在真失败时）。
     enable_testing()
-    foreach(YIUK_CTEST_TARGET yiuk-vision-test yiuk-input-test yiuk-nativeops-test yiuk-localbridge-test)
+    foreach(YIUK_CTEST_TARGET yiuk-vision-test yiuk-input-test yiuk-nativeops-test yiuk-localbridge-test yiuk-platform-link-test)
         add_test(NAME ${YIUK_CTEST_TARGET} COMMAND ${YIUK_CTEST_TARGET})
     endforeach()
     add_test(NAME yiuk-click-target-test COMMAND yiuk-click-target-test)
@@ -287,6 +287,17 @@ if(YIUK_BUILD_TESTS)
     if(WIN32)
         target_link_libraries(yiuk-platform-interop PRIVATE crypt32)
     endif()
+
+    # 平台链路存活 / 重连状态机的离线测试：进程内 QTcpServer 假平台 + 手写 WebSocket 握手与帧。
+    # 覆盖 "平台静默要能发现极线"、"建连失败要持续重试"、"断开必须可观测且不再自动重连"。
+    qt_add_executable(yiuk-platform-link-test
+        tests/platform_link_test.cpp
+        src/platformclient.cpp
+        src/platformclient.h
+    )
+    set_target_properties(yiuk-platform-link-test PROPERTIES WIN32_EXECUTABLE FALSE)
+    target_include_directories(yiuk-platform-link-test PRIVATE src)
+    target_link_libraries(yiuk-platform-link-test PRIVATE Qt6::Core Qt6::Network)
 endif()
 
 if(MINGW)

@@ -99,7 +99,10 @@ void MainWindow::showApprovalDialog(const QString &sessionId) {
     QObject::connect(reject, &QPushButton::clicked, &dialog, &QDialog::reject);
     QObject::connect(approve, &QPushButton::clicked, &dialog, &QDialog::accept);
     dialog.adjustSize();
+    // 登记正在 exec() 的模态框：断线时 interruptPlatformSessions() 会 reject() 它。
+    approvalDialog = &dialog;
     const bool approved = dialog.exec() == QDialog::Accepted;
+    approvalDialog = nullptr;
     applySessionDecision(sessionId, approved);
     showNormal();
     activateWindow();
@@ -239,11 +242,21 @@ void MainWindow::interruptPlatformSessions() {
         appendActivity(sessionId, "平台连接已断开，会话中断", ActivityKind::Session);
         changed = true;
     }
-    if (!changed) return;
+    if (!changed) {
+        // 即使没有活动平台会话，也要关闭仍在 exec() 的孤儿模态框：
+        // 链路已失效，一个证书/审批模态框会吞掉主窗口全部点击。
+        if (approvalDialog) approvalDialog->reject();
+        if (certificateDialog) certificateDialog->reject();
+        return;
+    }
     persistSessionState();
     refreshPendingRequests();
     refreshActiveSessions();
     refreshSessionsPage();
     refreshOpenActivityPanel();
     showStatusMessage("平台连接已断开，远程协助已中断", 5000);
+    // 关闭模态框必须发生在会话已被标为 interrupted 之后：applySessionDecision()
+    // 会因状态不再是 pending_approval 而早退，不会误报“用户拒绝了会话”。
+    if (approvalDialog) approvalDialog->reject();
+    if (certificateDialog) certificateDialog->reject();
 }
