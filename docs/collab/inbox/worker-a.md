@@ -137,3 +137,39 @@ verified: report-only diff核对，main与被测internal/qt-client/cmd/go.mod/go
 unverified: 安装发布、外部平台端到端、其他三个旧Qt opt-in及历史T27/T38真机不纳入通过；本轮未重复全仓build/vet/test。
 need: 本轮完成，角色停止，分支工作树保留不清理；后续todo重新派工。
 ```
+
+### b02-worker-a-001
+
+```text
+id: b02-worker-a-001
+type: assign
+task: T-25 / T-44
+owner: worker-a
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-a
+branch: work/b02/worker-a
+base: b5335fc30e9fa8c9d34d707a9389ad6fe118f98c
+commit: none
+```
+
+目标（T-25 坐标空间）：
+- take_screenshot / find_on_screen / click / click_target / move_mouse / drag 的结果统一带 `scale`（输出像素/物理像素，保留 4 位小数）、`coordinate_space:"screenshot"`、`coordinate_note`；原有几何字段与 screenshot_id 语义不变。
+- 统一设备侧视觉抓帧：find / click_target / OCR 兜底抓帧时，若该会话已有最近一张快照，则沿用它的输出宽度（maxWidth），没有快照时才保持物理全宽。这样 bbox/center 与用户看到的那张图同一比例。
+- 不改 STALE_SCREENSHOT / SCREENSHOT_REQUIRED 语义，不重抓冒充旧图，不改歧义窗口与模板配额。
+- 具体字段形状、四舍五入和 Qt 抓帧入口由你按现有代码风格定；报告里写清楚实际契约。
+
+目标（T-44 孤儿会话）：
+- 当前连接已不再拥有一个仍在 approved/active 的会话（典型：平台抖动重连后 connection id 变了）时，返回 `SESSION_ORPHANED`，message 说明会话属于旧连接，hint 要求重新 request_connection；不自动恢复所有权、不改授权。
+- 若 owner 连接仍然在线（真正的跨操作者访问）继续 `PERMISSION_DENIED`；SESSION_NOT_FOUND / SESSION_EXPIRED / INVALID_SESSION_STATE 不变。
+- 需要新增只读查询（session 状态/owner、连接是否在线），保持并发安全，不泄露会话内容给非 owner。
+
+可写文件（其它一律只读，越界先问 PM）：
+- T-25：`internal/agenttools/desktop_state.go`、`desktop_screenshot.go`、`desktop_vision.go`、`desktop_click.go`、`desktop_click_target.go`、`desktop_input.go`、`desktop_input_native.go` 及对应 `_test.go`；`qt-client/src/vision/visionservice.cpp`（及必要的 `.h`）。
+- T-44：`internal/platform/session/manager.go` 及 `manager_test.go`；`internal/platform/core/errors.go` 及 `errors_session_expiry_test.go`；`internal/platform/gateway/server.go`、`routes.go`、`session_expiry_test.go`；必要时 `internal/platformclient/client.go` 的 `SESSION_ORPHANED` Hint 与 `session_expiry_test.go`。
+- 禁止：`internal/agenttools/catalog.go`、`docs/mcp-tools.md`、`README.md`、`todo.md`、`docs/collab/**`、Qt 的 platformevents / 上传 / 窗口枚举代码（Worker B 范围）。
+
+验收（可实际验证）：
+- T-25：响应含上述三字段且 scale 计算正确；find 在有旧快照时仍返回与旧快照同宽的帧（可用单测断言 maxWidth 透传）；旧字段与错误码不回退。
+- T-44：gateway 测试覆盖「重连后旧会话 → SESSION_ORPHANED」与「另一在线连接 → PERMISSION_DENIED」两条分支，core 映射表更新；不连接真实平台。
+- 自测只需：gofmt、`go build ./...`、`go vet` 改动包、`go test -count=1` 改动包（可含 race 但不必全量）、Qt 只编译（不跑抓屏/真机）。不要求全仓测试。
+- 提交精确文件（不 `git add .`），`git diff --check` 干净；交付报告给出 commit SHA、文件、命令与结果、未验证项。

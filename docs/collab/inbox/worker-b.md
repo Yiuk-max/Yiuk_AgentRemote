@@ -188,3 +188,41 @@ verified: report-only diff核对，main与被测internal/qt-client/cmd/go.mod/go
 unverified: 安装发布、外部平台端到端、其他三个旧Qt opt-in及历史T27/T38真机不纳入通过；本轮未重复全仓build/vet/test。
 need: 本轮完成，角色停止，分支工作树保留不清理；后续todo重新派工。
 ```
+
+### b02-worker-b-001
+
+```text
+id: b02-worker-b-001
+type: assign
+task: T-26 / T-36 / T-37
+owner: worker-b
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-b
+branch: work/b02/worker-b
+base: b5335fc30e9fa8c9d34d707a9389ad6fe118f98c
+commit: none
+```
+
+目标（T-26 上传覆盖偶发失败）：
+- 排查 `onPlatformFileUploadRequested` / `onPlatformFileUploadChunk` 的落盘收尾。当前是「先 QFile::remove(target) 再 QFile::rename(temp,target)」，Windows 上目标被占用/只读时会偶发失败，重试才好。
+- 改成原子替换（例如 Windows `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)`，或等价实现）并对瞬态共享冲突做有界重试（3 次、间隔 50ms）；失败时保留原目标、删除临时文件并报明确错误，不静默成功。空文件路径复用同一 helper。
+- 非 overwrite 的既有拒绝语义、分块序号/校验/配额逻辑不变；不改 Go 侧 upload 契约。
+
+目标（T-36 list_windows）：
+- 新增原生操作 `window.list`：EnumWindows 枚举顶层窗口，返回 handle、title、class、pid、process_name、rect（物理屏幕坐标 [left,top,right,bottom]）、minimized、visible、foreground；默认排除不可见窗口，可选 include_hidden、limit（1..500，默认 200）、truncated。
+- 新增 Go 工具 `list_windows`（composed，走 NativeInvoker，无脚本回退；旧客户端 UNSUPPORTED_CLIENT），输出 `coordinate_space:"screen"`。
+
+目标（T-37 window_at）：
+- 新增原生操作 `window.at`：输入截图坐标 x/y + 可选 screenshot_id，复用最近快照几何换算为物理坐标，WindowFromPoint + GetAncestor(GA_ROOT) 返回该点下的窗口（同上字段）与 screen_x/screen_y；无快照 SCREENSHOT_REQUIRED，坐标越界 INVALID_ARGUMENT。
+- 新增 Go 工具 `window_at`，输入与 click 同样的坐标基准（session_id、x、y、可选 screenshot_id），annotations 只读幂等。
+
+可写文件（其它只读）：
+- Qt：`qt-client/src/platformevents.cpp`（上传收尾 + 注册两个 window 操作）、新增窗口枚举实现文件（如 `qt-client/src/windowenum.cpp/.h`）、`qt-client/CMakeLists.txt`；需要时可在 `qt-client/tests` 加一个不碰真实桌面的纯函数测试。
+- Go：新增 `internal/agenttools/desktop_windows.go` 及测试、`internal/agenttools/catalog.go`、`internal/mcpadapter/surface.go`（期望工具面 28 个与新字段）。
+- 文档：`docs/mcp-tools.md` 两个工具小节、`README.md` 工具数量。
+- 禁止：Qt 视觉/抓屏/共享上传以外的文件、`todo.md`、`docs/collab/**`、Worker A 的 agenttools 文件。
+
+验收：
+- 上传覆盖：同一目标连续 overwrite 上传多次成功；失败路径不破坏原文件；非 overwrite 仍报存在。Qt 客户端可编译。
+- 窗口工具：schema 通过 `go test ./internal/agenttools`；`go build ./...`；重新构建当前 SHA 的 `bin/yiuk-mcp.exe` 后 `go run ./cmd/mcp-surface` 报 28 工具且新字段存在；Qt 目标编译通过。无真实键鼠/抓屏/平台测试，不要求真机。
+- 提交精确文件，`git diff --check` 干净；报告 commit SHA、文件、命令与结果、未验证项。

@@ -3,6 +3,27 @@
 > **唯一写者：项目经理（PM / Conductor）**。Worker / Tester 通过子任务结果或各自 outbox 上报，不直接改本表。
 > 状态取值：待办 / 已派发 / 进行中 / 待验收 / 完成 / 打回 / 阻塞。规则见 [protocol.md](protocol.md)。
 
+## 本轮 b02（2026-12-01，进行中）
+
+- 用户指令：熟悉项目，PM 派工给子 Agent 修复 `todo.md` 剩余项；**测试从简**，不追求全量与真机复验。
+- 代码基线：`b5335fc30e9fa8c9d34d707a9389ad6fe118f98c`（todo.md 文档同步后）。本轮不改安装/发布，不操作真实桌面。
+- 模型：沿用 `.pi/agents/*.md` 固定 `deepseek/deepseek-v4-pro`；PM 调用后核对实际模型，回退即停止。
+
+| 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 |
+| --- | --- | --- | --- | --- |
+| worker-a | T-25 坐标空间标注与统一 / T-44 孤儿会话显式错误 | `E:/Yiuk_AgentRemote-worker-a` | `work/b02/worker-a` | 已派发 |
+| worker-b | T-26 上传覆盖原子替换 / T-36 `list_windows` / T-37 `window_at` | `E:/Yiuk_AgentRemote-worker-b` | `work/b02/worker-b` | 已派发 |
+| tester | 本轮从简：仅在候选提交后做一次编译 + 受影响包定向验证 | `E:/Yiuk_AgentRemote-tester` | `test/b02/tester` | 待派 |
+| PM | 控制面、集成与文档同步 | 主目录 / `../Yiuk_AgentRemote-integration` | `integrate/b02` | 进行中 |
+
+派工详情：`inbox/worker-a.md` 的 `b02-worker-a-001`、`inbox/worker-b.md` 的 `b02-worker-b-001`。
+
+### b02 范围与非目标
+
+- Worker A：只改 Go `internal/agenttools`（坐标元数据/抓帧比例）与 Go 平台会话错误（`SESSION_ORPHANED`，不自动恢复所有权）；Qt 仅 `vision/visionservice.cpp` 的抓帧宽度统一。
+- Worker B：Qt 上传收尾（原子替换+重试）与窗口枚举/命中两个原生操作，加上 Go 工具、catalog、surface、`docs/mcp-tools.md`、README。
+- 明确不做：T-22/T-23、真实桌面/平台/安装/提权、T-32/T-33/T-34/T-41/T-46（留待下一轮），不改歧义阈值、模板配额、会话授权边界。
+
 ## 本轮 b01（2026-12-01）
 
 ### 最终裁定（此前过程记录仅供追溯）
