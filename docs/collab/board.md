@@ -7,17 +7,17 @@
 
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
 - 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
-- 当前阶段：**M3 关键路径已复现 Qt 成功回包空标题，报告/测试 `062f41e` 已核对并纳入，T45 正式打回 R2。B 最小修 Qt wrapper；Tester 并行收紧现有 fixture 断言，不运行新输入、不重跑 Go 全量。M3/M4 未通过。**
+- 当前阶段：**M3 空标题缺陷已打回 R2，B 最小修 Qt wrapper；Tester 测试修订 `de36b79` 已核对并纳入，未运行新输入，等待 B 精确修复 SHA 后一次定向复验。M3/M4 未通过。**
 - 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
-- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前集成版本：`062f41e310038d9a027ab228ce164fc075db4808`（含失败证据，非放行候选）；主线生产代码合入：无。
+- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前集成版本：`de36b79ac83b7b3cebc9f76dd94f691561a1e0f9`（含失败证据与测试修订，非放行候选）；主线生产代码合入：无。
 - 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
 
 | 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 / 阶段 |
 | --- | --- | --- | --- | --- |
 | worker-a | T-24 会话过期错误明确化 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 待验收 / M1 离线通过，等待最新候选 M2；冻结 `64db790`，未派下一任务 |
 | worker-b | T-45 R2 Qt 成功标题 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 进行中 / base `062f41e`，仅 nativeops.cpp/nativeops_test.cpp |
-| tester | 真机 fixture 可靠性修订 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / base `062f41e`，不运行新输入，等修复后定向复验 |
-| PM | 候选核对、M3协调 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 当前 `062f41e`，失败证据已保留；未合入 main |
+| tester | 真机 fixture 可靠性修订 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 完成 / 准备提交 `de36b79` 已接收，等待 R2 复验派工，非 M3 通过 |
+| PM | 候选核对、M3协调 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 当前 `de36b79`；等 B 修复后派一次增量定向验收，未合入 main |
 
 派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
 
@@ -44,7 +44,9 @@
 - 真机只跑 change_true 单分支，真实响应 `foreground_verified=true, changed=true, after=Secondary, foreground_title="", released=true`，复现空标题，**打回**。mismatch零事件、matching计数、unchanged分支均未运行，不当通过。进程已由Tester清理，PM确认无fixture残留。
 - R2：B 仅在 Qt wrapper checked+expectChange 成功分支返回 actualTitle，并补 dispatcher 无输入回归；不重建全套、不重跑Go，不占用设备。
 - Tester 测试修订：matching传真实title；changed显式arm-switch；补unchanged；物理button-up、cursor恢复、窗口避让和子测试错误归属。只改已建fixture/Go测试和新notes，准备完成即交，不再次扩建设施。修复合并后复用build-b01-m3增量构建、一次定向测试。
-- PM注意：原change_true未显式arm-switch，因此旧证据只证明空标题，不宣称已控制验证完整change矩阵。旧M2无SKIP表述亦须新notes澄清（默认四Qt opt-in未启用）。
+- PM注意：原change_true未显式arm-switch，因此旧证据只证明空标题，不宣称已控制验证完整change矩阵。
+- Tester 修订 `de36b79ac83b7b3cebc9f76dd94f691561a1e0f9`：PM 核对三文件完整 diff、报告，clean/diff-check 干净，已 ff 纳入。受控switch、matching title、unchanged、物理button-up、cursor恢复、窗口避让和子测试错误归属已实现；未运行新输入，仅上报vet/增量fixture构建成功。
+- 新notes澄清旧M2默认未启用Qt不等于无SKIP；时间边界注意：原0ccf965的M2当时仅三个既有Qt opt-in，第四个drag测试是后续062f41e新增，不能反推它当时已被跳过。准备提交不代表M3通过。
 
 ### 时效调整（用户反馈“测试太慢了”）
 

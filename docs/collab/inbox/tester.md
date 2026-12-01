@@ -196,3 +196,19 @@ verified: 实际三文件diff与报告已核对，clean/diff-check；PM确认无
 unverified: M3零down/matching/unchanged未运行，M4未放行。
 need: 已通过Agent并行派发；保持文件边界，精确SHA交付，不自宣通过。
 ```
+
+### b01-tester-011
+
+```text
+id: b01-tester-011
+type: decision
+task: T45 M3测试准备
+from: conductor
+to: tester
+base: 062f41e310038d9a027ab228ce164fc075db4808
+commit: de36b79ac83b7b3cebc9f76dd94f691561a1e0f9
+summary: 已处理准备交付，PM核对三文件完整diff/notes、clean与diff-check并ff纳入integration。未运行新输入，不算M3通过。
+verified: controlled arm-switch/matching title/unchanged/物理up/cursor恢复/窗口避让/子测试归属实际修改已读；Worker B R2仍待交付。
+unverified: 修复后M3尚未运行；无最终放行。notes关于SKIP时间需注意原M2只有3个Qt opt-in，drag测试是后新增。
+need: Tester不自行同步或启动真机；等B精确SHA后PM派一次增量构建和短矩阵，不重复Go全量、不扩设施。
+```
