@@ -56,3 +56,20 @@ verified: clean branch/HEAD 由角色预检核对；PM 读取子会话模型元�
 unverified: 尚无生产代码交付与验收结果；真机未授权。
 need: 按 001 的文件边界/断言执行；交付即结束，不自动连做。
 ```
+
+### b01-tester-003
+
+```text
+id: b01-tester-003
+type: decision
+task: T-24 / T-45 M0
+from: conductor
+to: tester
+branch: test/b01/tester
+base: 4874521642539c89e93489341681c09fa9817542
+commit: a719b6bdec14708f905b71c01e19f31a9226a172
+summary: 已处理 M0 交付；实际仅报告一个文件，clean；integration 已 ff 纳入以保留历史。报告为计划，不是验收结果。
+verified: git show/diff-tree/status 与完整报告已核对。
+unverified: 无生产候选或测试执行；M3 未授权。
+need: 已 resume 修正 5 项表述：B1 用 Core.Call 校验入口；B3 不强求 mismatch=true；B5 区分请求 expect_foreground_change 与回执 foreground_changed；B6 旧截图预期 STALE_SCREENSHOT、无截图才 SCREENSHOT_REQUIRED；风险2不称 Expire 是整个状态机唯一终态入口。仅追加报告提交，不测试。
+```

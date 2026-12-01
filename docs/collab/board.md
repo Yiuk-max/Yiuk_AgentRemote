@@ -16,8 +16,8 @@
 | --- | --- | --- | --- | --- |
 | worker-a | T-24 会话过期错误明确化 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 进行中 / 已批准编码；agent `f99b6e52-2ea7-4a9` |
 | worker-b | T-45 drag 前台断言参数接线 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 进行中 / 已批准编码；agent `ff132bd0-d1a5-4ed` |
-| tester | T-24/T-45 M0 检查表 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / M0 计划；agent `662250e1-a2e3-4db` |
-| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 待办 / 等交付 |
+| tester | T-24/T-45 M0 检查表 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / M0 报告 `a719b6b` 已核对；5 处契约表述待修正，非验收通过 |
+| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 已 ff 纳入 M0 报告 `a719b6b`；无生产候选 |
 
 派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
 
@@ -25,7 +25,7 @@
 
 - A：Authorize 识别已 expired 状态；保持 owner 优先与 janitor 清理；SESSION_EXPIRED 提示重申请。T-44/T-41/T-26 不自动连做。
 - B：drag 参数与回执接线；独占 catalog 的 Drag 条目、surface 的 drag 字段和文档 drag 小节；不改 Qt，不重构其他工具。
-- Tester：先提交 M0 计划；任一完整 Worker SHA 到达即可 M1，报告/补充测试合入新候选后复验。
+- Tester：M0 报告 `a719b6bdec14708f905b71c01e19f31a9226a172` 已确认只改报告，测试分支干净；PM 已纳入 integration 保留报告历史。已要求追加修正：Core.Call 校验入口、mismatch data 不强加字段、请求/回执 change 语义、STALE_SCREENSHOT、janitor 清理表述。任一完整 Worker SHA 到达即可 M1，报告/补充测试合入新候选后复验。
 - T-45 的真实 zero-down/拖动行为需获准后 M3；未授权、未运行不记通过，M4 暂不放行。
 - T-22/T-23 按 todo 明确暂不做；其他视觉/窗口增强保留后续批次，不抢占本轮。
 

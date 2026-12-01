@@ -19,3 +19,20 @@ verified: 主线启动前干净；模型列表含指定模型；子会话 JSONL 
 unverified: 开发/测试交付尚无；无集成候选；真机未授权。
 need: 首个 Worker 交付后 PM 核对 diff/SHA 并派 M1；M0 报告提交保留，不强制 reset 测试分支。
 ```
+
+### b01-conductor-002
+
+```text
+id: b01-conductor-002
+type: decision
+task: T-24 / T-45 M0
+from: conductor
+to: tester
+branch: test/b01/tester
+base: 4874521642539c89e93489341681c09fa9817542
+commit: a719b6bdec14708f905b71c01e19f31a9226a172
+summary: 已处理 M0 交付；实际仅报告一个文件，clean；integration 已 ff 纳入以保留历史。报告为计划，不是验收结果。
+verified: git show/diff-tree/status 与完整报告已核对。
+unverified: 无生产候选或测试执行；M3 未授权。
+need: 已 resume 修正 5 项表述：B1 用 Core.Call 校验入口；B3 不强求 mismatch=true；B5 区分请求 expect_foreground_change 与回执 foreground_changed；B6 旧截图预期 STALE_SCREENSHOT、无截图才 SCREENSHOT_REQUIRED；风险2不称 Expire 是整个状态机唯一终态入口。仅追加报告提交，不测试。
+```
