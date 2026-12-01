@@ -143,6 +143,7 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 			if result.ForegroundChanged == nil {
 				return nil, foregroundUnverifiedError(Drag, expectTitle, result.ForegroundTitle)
 			}
+			response["foreground_title"] = result.ForegroundTitle
 			response["foreground_after"] = result.ForegroundAfter
 			response["foreground_changed"] = *result.ForegroundChanged
 			response["verified"] = *result.ForegroundChanged

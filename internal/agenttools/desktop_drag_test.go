@@ -236,7 +236,7 @@ func TestDragForegroundVerifiedFalseOrAbsentFailsClosed(t *testing.T) {
 func TestDragExpectForegroundChangeReportsUnchanged(t *testing.T) {
 	core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
 		return json.RawMessage(`{"from":[1,2],"to":[30,40],"screen_from":[1,2],"screen_to":[30,40],"duration_ms":400,"hold_ms":50,"released":true,` +
-			`"foreground_verified":true,"foreground_changed":false,"foreground_after":"记事本"}`), nil
+			`"foreground_verified":true,"foreground_changed":false,"foreground_title":"记事本","foreground_after":"记事本"}`), nil
 	})
 	response := core.Call(context.Background(), Drag, json.RawMessage(
 		`{"session_id":"s1","from":[1,2],"to":[30,40],"expect_foreground_change":true}`))
@@ -250,12 +250,15 @@ func TestDragExpectForegroundChangeReportsUnchanged(t *testing.T) {
 	if data["foreground_after"] != "记事本" {
 		t.Fatalf("foreground_after = %#v", data["foreground_after"])
 	}
+	if data["foreground_title"] != "记事本" {
+		t.Fatalf("foreground_title（操作前）= %#v", data["foreground_title"])
+	}
 }
 
 func TestDragVerifiedTitleAndChangeSuccess(t *testing.T) {
 	core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
 		return json.RawMessage(`{"from":[1,2],"to":[30,40],"screen_from":[1,2],"screen_to":[30,40],"duration_ms":400,"hold_ms":50,"released":true,` +
-			`"foreground_verified":true,"foreground_changed":true,"foreground_after":"无标题 - 记事本"}`), nil
+			`"foreground_verified":true,"foreground_changed":true,"foreground_title":"记事本","foreground_after":"无标题 - 记事本"}`), nil
 	})
 	response := core.Call(context.Background(), Drag, json.RawMessage(
 		`{"session_id":"s1","from":[1,2],"to":[30,40],"expect_window_title":"记事本","expect_foreground_change":true}`))
@@ -268,6 +271,9 @@ func TestDragVerifiedTitleAndChangeSuccess(t *testing.T) {
 	}
 	if data["expect_window_title"] != "记事本" || data["foreground_changed"] != true || data["foreground_after"] != "无标题 - 记事本" {
 		t.Fatalf("guarded success fields missing: %#v", data)
+	}
+	if data["foreground_title"] != "记事本" {
+		t.Fatalf("foreground_title（操作前）= %#v", data["foreground_title"])
 	}
 }
 
@@ -303,5 +309,22 @@ func TestDragRejectsMalformedResult(t *testing.T) {
 		`{"session_id":"s1","from":[1,2],"to":[30,40]}`))
 	if response.OK || response.Code != "NATIVE_RESULT_INVALID" {
 		t.Fatalf("got %#v, want NATIVE_RESULT_INVALID", response)
+	}
+}
+
+func TestDragNoGuardKeepsLegacyResponse(t *testing.T) {
+	core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(`{"from":[1,2],"to":[30,40],"screen_from":[1,2],"screen_to":[30,40],"duration_ms":400,"hold_ms":50,"released":true}`), nil
+	})
+	response := core.Call(context.Background(), Drag, json.RawMessage(
+		`{"session_id":"s1","from":[1,2],"to":[30,40]}`))
+	if !response.OK {
+		t.Fatalf("drag failed: %#v", response)
+	}
+	data, _ := response.Data.(map[string]any)
+	for _, field := range []string{"foreground_title", "foreground_verified", "verified", "foreground_after", "foreground_changed", "expect_window_title"} {
+		if _, has := data[field]; has {
+			t.Fatalf("un-guarded response must not contain %s: %#v", field, data)
+		}
 	}
 }
