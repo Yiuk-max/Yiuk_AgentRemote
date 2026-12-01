@@ -123,3 +123,22 @@ verified: A 实际 diff 与范围已核对；已通过 steer 发送保持当前�
 unverified: T-24 M1 / 组合 M2 尚未启动。
 need: 先完成并提交 T-45 M1；PM 纳入测试/报告历史后明确派发新候选与 ff-only 同步命令，不 reset 丢提交。
 ```
+
+### b01-tester-007
+
+```text
+id: b01-tester-007
+type: review-request
+task: T-24 M1
+from: conductor
+to: tester
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-tester
+branch: test/b01/tester
+base: f88971f51843dc3675f6ce6a84539c8fb017b040
+commit: f88971f51843dc3675f6ce6a84539c8fb017b040
+summary: 已处理 T45 打回 cba8527，PM 核对三文件范围/报告/独立用例并合入候选，B 并行修复。先 clean HEAD=cba8527 再 ff-only 到 f88971f；此候选冻结验 A=64db790，不中途同步B。仅 session/platformclient 的 pm_b01_expiry_acceptance_test.go 和 reports/b01-m1-t24.md 可写。按 M0 A1-A5 和 resume 指令执行四包 test/vet、session/platformclient race；纯内存/受控回环，无真实设备许可。已知T45失败不冒充T24新缺陷。
+verified: git范围/status/diff-check及报告内容已核对；已通过Agent并行派发。
+unverified: T24 M1 未出结论，T45 R1 未交付，M2未开始，M3未授权。
+need: 仅范围内工作，精确提交与证据交付，不自行合入main。
+```

@@ -88,3 +88,22 @@ verified: 文件边界合规、工作树 clean、自测证据已接收。
 unverified: 独立验收与真机尚未通过。
 need: 保持提交冻结；不自行修复/新增任务，收到正式打回后再继续。
 ```
+
+### b01-worker-b-004
+
+```text
+id: b01-worker-b-004
+type: assign
+task: T-45 R1
+from: conductor
+to: worker-b
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-b
+branch: work/b01/worker-b
+base: cba85273e26fd01e67b922b6fc14e8f278fd33c7
+commit: none
+summary: M1 正式打回已处理，Tester cba8527 报告及失败断言已核对并保留。PM 已 ff 同步 B 到 cba8527。仅改 desktop_drag.go 在显式 change 成功路径回 foreground_title=result.ForegroundTitle，及 Worker desktop_drag_test.go 回归；不改未 guarded 旧响应、不改独立测试/报告。按 Agent resume 已送达的自测命令交付新 SHA。
+verified: git范围/status/diff-check及报告内容已核对；已通过Agent并行派发。
+unverified: T24 M1 未出结论，T45 R1 未交付，M2未开始，M3未授权。
+need: 仅范围内工作，精确提交与证据交付，不自行合入main。
+```

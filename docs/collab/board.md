@@ -7,7 +7,7 @@
 
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
 - 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
-- 当前阶段：**A/B 均已交付并经 PM 核对实际 diff。Tester 继续对冻结的 `5908e3a` 执行 T-45 M1；T-24 排队待验收，不中途改变被测版本。M0 完成，尚无 M1 验收结论。**
+- 当前阶段：**T-45 M1 已打回（成功响应缺 foreground_title），B 已获派 R1 修复；Tester 并行转验 T-24 的冻结候选 `f88971f`。M0 完成；T-24 尚无独立验收结论。**
 - 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
 - 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。候选：未生成；主线合入：无。
 - 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
@@ -15,9 +15,9 @@
 | 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 / 阶段 |
 | --- | --- | --- | --- | --- |
 | worker-a | T-24 会话过期错误明确化 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 待验收 / 冻结交付 `64db790`；工作树 clean，未派下一任务 |
-| worker-b | T-45 drag 前台断言参数接线 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 待验收 / 冻结交付 `f390a3a`；工作树 clean，未派下一任务 |
-| tester | T-45 M1 独立验收（M0 已完成） | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / 已派候选 `5908e3a`；agent `662250e1-a2e3-4db` |
-| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 集成暂存 `ec88278` 含 A+B；Tester 当前被测仍 `5908e3a`，未合入 main |
+| worker-b | T-45 drag 前台断言参数接线 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 进行中 / M1 打回后 R1；base `cba8527`，仅 drag.go 与 Worker drag_test.go |
+| tester | T-24 M1 独立验收（T-45 已出打回报告） | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / 已派候选 `f88971f`，不等待 B 修复 |
+| PM | 冻结候选、diff 核对、组织 M1/M2 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 候选 `f88971f` 含 A+B 初版和 T45 失败证据；未合入 main |
 
 派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
 
@@ -30,7 +30,10 @@
 - Tester M1 可写仅 `pm_b01_drag_acceptance_test.go`、`pm_b01_surface_acceptance_test.go`（各自包目录）和 `reports/b01-m1-t45.md`；M1 未完成。
 - A 交付：`64db79048f6a8ce0ac888f31ed4a5ae9abd09595`，7 文件均在获准范围，工作树 clean、diff --check 干净；PM 已核对全部生产 diff 与新增测试。owner 优先及 janitor 清理机会保留。
 - Worker A 上报 gofmt/vet/build、session/core/gateway/platformclient 的 test、session/platformclient 的 race 通过；真实时间等待约 10–12s 的 harness 有调度抖动风险，由 Tester 独立评估，不靠重复成功掩盖失败。真机/Qt 未验证。
-- A+B 集成暂存：`ec88278873d16b9944a73a044ccbf6a2f017b7b3`；尚未作为 Tester 被测版本，M2 未启动。T-45 报告到达后先纳入 Tester 测试/报告历史，再派新候选验 T-24，禁止 reset 或中途切版本。
+- A+B 集成暂存 `ec88278873d16b9944a73a044ccbf6a2f017b7b3` 已进一步合入 Tester 的 `cba85273e26fd01e67b922b6fc14e8f278fd33c7`（只含获准两份独立测试和 T45 报告，clean/diff-check 干净），形成 T24 M1 候选 `f88971f51843dc3675f6ce6a84539c8fb017b040`；M2 未启动。
+- T45 M1 结论：**打回**，报告 `reports/b01-m1-t45.md` 绑定 `5908e3a`。独立测试 `TestPMDragGuardedChangeReportsForegroundTitle` 的 changed/unchanged 均缺操作前标题，其他列明离线断言通过；M3 未授权。失败测试保留，不删除/削弱。
+- B R1：PM 已 ff 同步 Worker B 到 `cba8527`（完整保留原交付与独立失败测试），仅准在显式 change 成功路径返回 `result.ForegroundTitle` 并补 Worker 回归测试；旧未 guarded 响应不新增字段。独立测试/报告只读，修复后须 Tester 新候选复验。
+- T24 M1：已派 Tester ff-only 同步 `f88971f`，只写 session/platformclient 的 `pm_b01_expiry_acceptance_test.go` 和 `reports/b01-m1-t24.md`，执行四相关包 test/vet、session/platformclient race。当前候选含已知 T45 失败，不把全量失败混作 T24 新缺陷。
 
 ### 范围 / 集成约束
 

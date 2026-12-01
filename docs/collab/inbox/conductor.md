@@ -87,3 +87,41 @@ verified: 工作树 clean；diff --check 干净；owner 优先及 Authorize 不�
 unverified: 尚无独立 M1 结论；真实时钟等待用例待评估抖动风险；Qt/真机未授权未验证。
 need: 已纳入 integration=ec88278873d16b9944a73a044ccbf6a2f017b7b3。Tester 先完成冻结版本 5908e3a 的 T-45 M1；PM 保留其测试报告历史后再派 T-24 新候选。A 保持冻结，不自动做后续 todo。
 ```
+
+### b01-conductor-006-worker-b
+
+```text
+id: b01-worker-b-004
+type: assign
+task: T-45 R1
+from: conductor
+to: worker-b
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-b
+branch: work/b01/worker-b
+base: cba85273e26fd01e67b922b6fc14e8f278fd33c7
+commit: none
+summary: M1 正式打回已处理，Tester cba8527 报告及失败断言已核对并保留。PM 已 ff 同步 B 到 cba8527。仅改 desktop_drag.go 在显式 change 成功路径回 foreground_title=result.ForegroundTitle，及 Worker desktop_drag_test.go 回归；不改未 guarded 旧响应、不改独立测试/报告。按 Agent resume 已送达的自测命令交付新 SHA。
+verified: git范围/status/diff-check及报告内容已核对；已通过Agent并行派发。
+unverified: T24 M1 未出结论，T45 R1 未交付，M2未开始，M3未授权。
+need: 仅范围内工作，精确提交与证据交付，不自行合入main。
+```
+
+### b01-conductor-006-tester
+
+```text
+id: b01-tester-007
+type: review-request
+task: T-24 M1
+from: conductor
+to: tester
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-tester
+branch: test/b01/tester
+base: f88971f51843dc3675f6ce6a84539c8fb017b040
+commit: f88971f51843dc3675f6ce6a84539c8fb017b040
+summary: 已处理 T45 打回 cba8527，PM 核对三文件范围/报告/独立用例并合入候选，B 并行修复。先 clean HEAD=cba8527 再 ff-only 到 f88971f；此候选冻结验 A=64db790，不中途同步B。仅 session/platformclient 的 pm_b01_expiry_acceptance_test.go 和 reports/b01-m1-t24.md 可写。按 M0 A1-A5 和 resume 指令执行四包 test/vet、session/platformclient race；纯内存/受控回环，无真实设备许可。已知T45失败不冒充T24新缺陷。
+verified: git范围/status/diff-check及报告内容已核对；已通过Agent并行派发。
+unverified: T24 M1 未出结论，T45 R1 未交付，M2未开始，M3未授权。
+need: 仅范围内工作，精确提交与证据交付，不自行合入main。
+```
