@@ -152,9 +152,9 @@ func TestDragGuardFieldRemovalIsDetected(t *testing.T) {
 			t.Fatalf("删除 drag.%s 应被报为缺失字段，实际 %v", field, report.MissingFields["drag"])
 		}
 	}
-	// guard 字段只是新增参数，不是新增工具：工具总数仍 26。
-	if len(full) != ExpectedToolCount() || ExpectedToolCount() != 26 {
-		t.Fatalf("工具总数漂移：实际 %d，期望 26", len(full))
+	// guard 字段只是新增参数，不是新增工具：工具总数仍 28。
+	if len(full) != ExpectedToolCount() || ExpectedToolCount() != 28 {
+		t.Fatalf("工具总数漂移：实际 %d，期望 28", len(full))
 	}
 }
 

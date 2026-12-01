@@ -117,6 +117,8 @@ qt_add_executable(yiuk-device-assist WIN32
     src/powershellrunner.h
     src/nativeops.cpp
     src/nativeops.h
+    src/windowenum.cpp
+    src/windowenum.h
     src/localbridge.cpp
     src/localbridge.h
     src/platformclient.cpp

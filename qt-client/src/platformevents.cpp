@@ -4,11 +4,16 @@
 #include "nativeops.h"
 #include "vision/screengrab.h"
 #include "vision/visionservice.h"
+#include "windowenum.h"
 
 #include "powershellrunner.h"
 
 #include <QDateTime>
 #include <QThread>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 
 // storeIncomingDeviceSession 记录本客户端作为被协助设备参与的会话
@@ -365,6 +370,49 @@ QString sanitizeUploadFileName(const QString &fileName) {
     return sanitizedName.left(160);
 }
 
+// 上传收尾：把写满的临时文件落到目标位置。
+//
+// overwrite 为真时用原子替换（Windows：MoveFileExW + MOVEFILE_REPLACE_EXISTING），
+// 一步完成「覆盖旧文件」，避免「先 remove 再 rename」两个步骤之间目标被占用/只读导致偶发失败；
+// overwrite 为假时不带 REPLACE_EXISTING：目标已存在就失败，保持「拒绝覆盖」语义。
+// 瞬态共享冲突做有界重试（3 次、间隔 50ms）；失败时保留原目标，临时文件由调用方删除。
+bool finalizeUploadFile(const QString &temporaryPath, const QString &targetPath, bool overwrite, QString *error) {
+    constexpr int kMaxAttempts = 3;
+    constexpr int kRetryDelayMs = 50;
+    for (int attempt = 1; attempt <= kMaxAttempts; ++attempt) {
+#ifdef Q_OS_WIN
+        const auto *temporary = reinterpret_cast<const wchar_t *>(temporaryPath.utf16());
+        const auto *target = reinterpret_cast<const wchar_t *>(targetPath.utf16());
+        DWORD flags = MOVEFILE_WRITE_THROUGH;
+        if (overwrite) flags |= MOVEFILE_REPLACE_EXISTING;
+        if (MoveFileExW(temporary, target, flags)) return true;
+        const DWORD lastError = GetLastError();
+        const bool transient = lastError == ERROR_SHARING_VIOLATION || lastError == ERROR_LOCK_VIOLATION;
+        if (attempt < kMaxAttempts && transient) {
+            QThread::msleep(kRetryDelayMs);
+            continue;
+        }
+        if (error) {
+            if (!overwrite && lastError == ERROR_ALREADY_EXISTS)
+                *error = QStringLiteral("目标文件已存在；如需覆盖请设置 overwrite=true");
+            else
+                *error = QStringLiteral("无法替换目标文件（Windows 错误码 %1）").arg(lastError);
+        }
+        return false;
+#else
+        Q_UNUSED(kRetryDelayMs)
+        if (overwrite && QFile::exists(targetPath) && !QFile::remove(targetPath)) {
+            if (error) *error = QStringLiteral("无法替换已存在的目标文件");
+            return false;
+        }
+        if (QFile::rename(temporaryPath, targetPath)) return true;
+        if (error) *error = QStringLiteral("无法写入目标文件");
+        return false;
+#endif
+    }
+    return false;
+}
+
 }  // namespace
 
 
@@ -496,10 +544,14 @@ void MainWindow::onPlatformFileUploadRequested(const QString &sessionId, const Q
                    ActivityKind::Upload);
     refreshActiveSessions();
     if (fileSize == 0) {
-        // 空文件不包含数据分块；文件信息由请求元数据携带
-        QFile::remove(targetPath);
-        if (!QFile::rename(tempPath, targetPath)) {
-            appendActivity(sessionId, QString("文件上传 %1 失败：无法创建空文件").arg(requestId.left(8)),
+        // 空文件不包含数据分块；文件信息由请求元数据携带。
+        // 先把临时文件句柄关掉，再原子落到目标（覆盖与否遵循 overwrite，与分块路径一致）。
+        transferState->file->close();
+        transferState->file->deleteLater();
+        transferState->file = nullptr;
+        QString replaceError;
+        if (!finalizeUploadFile(tempPath, targetPath, overwrite, &replaceError)) {
+            appendActivity(sessionId, QString("文件上传 %1 失败：%2").arg(requestId.left(8), replaceError),
                            ActivityKind::Error);
             reportUploadResultAndCleanup(transferState, QStringLiteral("failed"));
             return;
@@ -569,10 +621,11 @@ void MainWindow::onPlatformFileUploadChunk(const QString &sessionId, const QStri
             return;
         }
     }
-    if (transferState->overwrite) QFile::remove(transferState->targetPath);
-    if (!QFile::rename(transferState->temporaryPath, transferState->targetPath)) {
-        appendActivity(sessionId, QString("文件上传 %1 失败：无法写入目标文件 %2")
-                                   .arg(requestId.left(8), transferState->targetPath),
+    QString replaceError;
+    if (!finalizeUploadFile(transferState->temporaryPath, transferState->targetPath,
+                            transferState->overwrite, &replaceError)) {
+        appendActivity(sessionId, QString("文件上传 %1 失败：%2")
+                                   .arg(requestId.left(8), replaceError),
                        ActivityKind::Error);
         reportUploadResultAndCleanup(transferState, QStringLiteral("failed"));
         return;
@@ -811,6 +864,42 @@ void MainWindow::setupNativeOperations() {
             if (!vision->releaseScreenshotFile(sessionId, path, &code, &message))
                 return NativeOperationDispatcher::envelopeError(code, message);
             return NativeOperationDispatcher::envelopeOk(QJsonObject{{QStringLiteral("released"), true}});
+        });
+
+    // window.list：枚举顶层窗口（句柄、标题、类名、进程、rect、状态）。只读，不碰桌面输入。
+    nativeOps->registerOperation(
+        QStringLiteral("window.list"),
+        [](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *) {
+            Q_UNUSED(sessionId)
+            const bool includeHidden = arguments.value(QStringLiteral("include_hidden")).toBool(false);
+            const int limit = qBound(1, arguments.value(QStringLiteral("limit")).toInt(200), 500);
+            return NativeOperationDispatcher::envelopeOk(yiuk::window::listTopLevelWindows(includeHidden, limit));
+        });
+
+    // window.at：把截图坐标换算成物理坐标后，用 WindowFromPoint 返回该点下的顶层窗口。
+    nativeOps->registerOperation(
+        QStringLiteral("window.at"),
+        [this](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *) {
+            const int x = arguments.value(QStringLiteral("x")).toInt();
+            const int y = arguments.value(QStringLiteral("y")).toInt();
+            const QString screenshotId = arguments.value(QStringLiteral("screenshot_id")).toString();
+            QString code;
+            QString message;
+            int screenX = 0;
+            int screenY = 0;
+            if (!vision->toScreenPoint(sessionId, screenshotId, x, y, &screenX, &screenY, &code, &message))
+                return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code));
+            QJsonObject window = yiuk::window::windowAtPoint(screenX, screenY);
+            if (window.isEmpty())
+                return NativeOperationDispatcher::envelopeError(
+                    QStringLiteral("NOT_FOUND"), QStringLiteral("该坐标下没有窗口"),
+                    QStringLiteral("换一个点，或用 list_windows 枚举后按 rect 定位"));
+            window.insert(QStringLiteral("x"), x);
+            window.insert(QStringLiteral("y"), y);
+            window.insert(QStringLiteral("screen_x"), screenX);
+            window.insert(QStringLiteral("screen_y"), screenY);
+            window.insert(QStringLiteral("coordinate_space"), QStringLiteral("screen"));
+            return NativeOperationDispatcher::envelopeOk(window);
         });
 
     connect(nativeOps, &NativeOperationDispatcher::activity, this,
