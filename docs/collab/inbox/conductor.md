@@ -314,3 +314,17 @@ verified: report-only diff核对，main与被测internal/qt-client/cmd/go.mod/go
 unverified: 安装发布、外部平台端到端、其他三个旧Qt opt-in及历史T27/T38真机不纳入通过；本轮未重复全仓build/vet/test。
 need: 本轮完成，角色停止，分支工作树保留不清理；后续todo重新派工。
 ```
+
+
+### b05-conductor-001
+
+```text
+id: b05-conductor-001
+type: decision
+from: owner
+to: conductor
+base: a3b50c6e394726836d6332fc431d9c9935092055
+summary: 不派 Tester、不派新子 Agent；b05 已启动的两个 Worker 保留跑完，本轮验收与集成由 PM 自己完成。
+impact: T-49 不派发；PM 自行编写独立断言、构建与测试并给出结论，明确标注"非 Tester 独立验收"。
+next: 后续轮次主 Agent 自己写代码，不再启动 worker/tester。
+```

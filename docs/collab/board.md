@@ -18,8 +18,12 @@
 | --- | --- | --- | --- | --- |
 | worker-a | T-47 `PlatformClient` 存活检测 + 重连闭环 + 假平台离线测试 | `E:/Yiuk_AgentRemote-worker-a` | `work/b05/worker-a` | 已派发 |
 | worker-b | T-48 界面状态/按钮/断线清理（不依赖 A 新 API） | `E:/Yiuk_AgentRemote-worker-b` | `work/b05/worker-b` | 已派发 |
-| tester | T-49 独立验收（A1–A6 + 界面 diff 审查 + 构建） | `E:/Yiuk_AgentRemote-tester` | `test/b05/tester` | 待派（等 A/B 交付） |
-| PM | 集成 `integrate/b05`、文档、todo | 主目录 | `integrate/b05` | 进行中 |
+| tester | T-49 取消派发 | `E:/Yiuk_AgentRemote-tester` | `test/b05/tester` | 用户指令：不派 Tester |
+| PM | 集成 `integrate/b05`、**自验**、文档、todo | 主目录 | `integrate/b05` | 进行中 |
+
+- 用户指令（本轮中途追加）：**不派 Tester、不派新子 Agent，后续轮次由主 Agent 自己实现**；
+  b05 已启动的两个 Worker 保留跑完本轮。因此 T-49 由 PM 自己执行：独立断言 + 自行构建/测试，
+  验收结论由 PM 自己给出，并如实标注"非 Tester 独立验收"这一降级。
 
 - 契约（PM 锁定，两个 Worker 共同遵守）：`state()` 仍只有
   `disconnected|connecting|authenticating|connected` 四值；`connecting` 不代表存活；
