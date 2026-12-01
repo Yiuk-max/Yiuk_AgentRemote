@@ -506,6 +506,68 @@ func TestPlatformClientDownloadsFileWithReadFilePermission(t *testing.T) {
 	device.recv(protocol.TypeCloseSession)
 }
 
+func TestPlatformClientDownloadBytes(t *testing.T) {
+	address := startPlatform(t)
+	device := dialFakeDevice(t, address)
+	device.register("device-bytes")
+
+	backend, err := platformclient.New(platformclient.Config{
+		Address: address, OperatorPassword: playerPassword, AllowPlaintext: true, TimeoutSeconds: 5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.Close()
+
+	session := invoke(t, backend, agenttools.RequestConnection, map[string]any{
+		"device_id": "device-bytes", "purpose": "read a screenshot",
+		"temporary_password": devicePassword,
+	}).(map[string]any)
+	sessionID, _ := session["session_id"].(string)
+	device.recv(protocol.TypeSessionStatus)
+
+	contents := bytes.Repeat([]byte("png-bytes-"), 16*1024)
+	sum := sha256.Sum256(contents)
+	type outcome struct {
+		data []byte
+		err  error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		data, err := backend.DownloadBytes(context.Background(), sessionID, `C:\shots\screen.png`)
+		done <- outcome{data: data, err: err}
+	}()
+
+	forwarded := device.recv(protocol.TypeDownloadFile)
+	if forwarded.RemotePath != `C:\shots\screen.png` {
+		t.Fatalf("unexpected file request: %#v", forwarded)
+	}
+	split := len(contents) / 2
+	device.send(protocol.Message{
+		Type: protocol.TypeFileChunk, SessionID: sessionID, RequestID: forwarded.RequestID, Sequence: 1,
+		Data: base64.StdEncoding.EncodeToString(contents[:split]),
+	})
+	device.send(protocol.Message{
+		Type: protocol.TypeFileChunk, SessionID: sessionID, RequestID: forwarded.RequestID, Sequence: 2,
+		Data: base64.StdEncoding.EncodeToString(contents[split:]), EOF: true,
+	})
+	device.send(protocol.Message{
+		Type: protocol.TypeFileDownloadResult, SessionID: sessionID, RequestID: forwarded.RequestID,
+		Status: string(protocol.TaskSucceeded), FileName: "screen.png", FileSize: int64(len(contents)),
+		FileSHA256: hex.EncodeToString(sum[:]), ResultKnown: true,
+	})
+
+	result := <-done
+	if result.err != nil {
+		t.Fatalf("DownloadBytes: %v", result.err)
+	}
+	if !bytes.Equal(result.data, contents) {
+		t.Fatalf("DownloadBytes returned %d bytes, want %d", len(result.data), len(contents))
+	}
+	invoke(t, backend, agenttools.CloseSession, map[string]any{"session_id": sessionID})
+	device.recv(protocol.TypeCloseSession)
+}
+
 func TestPlatformClientUploadFile(t *testing.T) {
 	cases := []struct {
 		name     string

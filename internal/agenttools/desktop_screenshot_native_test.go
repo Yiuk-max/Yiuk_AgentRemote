@@ -136,6 +136,8 @@ func TestTakeScreenshotPrefersNativeChannel(t *testing.T) {
 		t.Fatalf("negative virtual-screen origin was lost: %#v", data)
 	}
 	// 图片取走后设备上的临时文件必须被回收，否则长期运行会一直堆在设备磁盘上。
+	// 回收在后台执行：工具结果不等它，测试在断言前等后台收敛。
+	screenshotReleaseWait.Wait()
 	if backend.releases != 1 || backend.releasedPath != `C:\temp\shot.png` {
 		t.Fatalf("temp screenshot was not released: releases=%d path=%q", backend.releases, backend.releasedPath)
 	}
@@ -201,6 +203,43 @@ func TestTakeScreenshotSucceedsWhenReleaseFails(t *testing.T) {
 	}
 	if backend.releases != 0 {
 		t.Fatalf("expected the release to fail, got %d successful releases", backend.releases)
+	}
+}
+
+// binaryDownloadBackend 在原生后端之上实现 BinaryDownloader：
+// 截屏字节直接返回内存，不再走 download_file 的本地临时文件。
+type binaryDownloadBackend struct {
+	*nativeBackend
+	data  []byte
+	calls int
+}
+
+func (b *binaryDownloadBackend) DownloadBytes(context.Context, string, string) ([]byte, error) {
+	b.calls++
+	return append([]byte(nil), b.data...), nil
+}
+
+func TestTakeScreenshotUsesBinaryDownloader(t *testing.T) {
+	base := nativeBackendWithImage(t)
+	base.nativeImpl = func(string, string, json.RawMessage) (json.RawMessage, error) {
+		return captureEnvelope(), nil
+	}
+	backend := &binaryDownloadBackend{nativeBackend: base, data: []byte("png-in-memory")}
+	core := NewCore(backend)
+
+	response := core.Call(context.Background(), TakeScreenshot, json.RawMessage(`{"session_id":"s1"}`))
+	if !response.OK {
+		t.Fatalf("screenshot failed: %#v", response)
+	}
+	if backend.calls != 1 || backend.downloads != 0 {
+		t.Fatalf("binary download not used: calls=%d downloads=%d", backend.calls, backend.downloads)
+	}
+	if len(response.Images) != 1 || string(response.Images[0].Data) != "png-in-memory" {
+		t.Fatalf("unexpected images %#v", response.Images)
+	}
+	screenshotReleaseWait.Wait()
+	if backend.releases != 1 {
+		t.Fatalf("async release did not run: %d", backend.releases)
 	}
 }
 

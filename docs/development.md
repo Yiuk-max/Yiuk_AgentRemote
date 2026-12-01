@@ -73,7 +73,7 @@ activitypanel.{h,cpp}       面板子进程的启动、关闭与 stdin 协议
 panel/                      yiuk-activity-panel：原生 Win32 分层窗口（不依赖 Qt）
 vision/                     yiuk-vision 静态库：screengrab（GDI 抓屏/布局/缩放/编码）、
                             snapshotstore（screenshot_id 与临时文件）、sessionlimiter
-                            （会话级互斥 + 500ms）、devicegate（进程级抓屏/输入互斥）、
+                            （会话级互斥 + 100ms）、devicegate（进程级抓屏/输入互斥）、
                             visionservice（原生抓屏唯一入口 + 临时文件回收）
 input/                      yiuk-input 静态库：SendInput 绝对坐标、确定性 ease-in-out 轨迹、
                             按键安全释放（ButtonGuard）、点击前后的局部变化采样

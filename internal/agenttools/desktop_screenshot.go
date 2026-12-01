@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -23,6 +24,15 @@ const nativeScreenshotTimeoutSeconds = 20
 const nativeScreenshotReleaseOperation = "screen.release"
 
 const nativeReleaseTimeoutSeconds = 5
+
+// BinaryDownloader 是可选的后端能力：把远端文件直接读进内存，不落本地临时文件。
+//
+// 截屏是纯二进制、用完即弃的载荷，走文件下载只为复用分块/校验/断线语义；
+// 再写一次本地文件、fsync、原子改名、读回内存纯属固定开销。实现该接口的
+// 后端（当前是平台客户端）可以让 take_screenshot 直接在内存里拿到 PNG 字节。
+type BinaryDownloader interface {
+	DownloadBytes(ctx context.Context, sessionID, remotePath string) ([]byte, error)
+}
 
 // nativeCapture 是 screen.capture 返回的业务数据。
 // 几何字段最终映射到 screenGeometry，两条路径（原生 / 脚本）共用后续逻辑。
@@ -197,25 +207,39 @@ func (c *Core) finishScreenshot(ctx context.Context, sessionID, devicePath strin
 	providedID, format, source string) (any, []Image, error) {
 	if source == "native" && devicePath != "" {
 		// 图片要么已经读进内存、要么下载失败；两种情况设备都不需要再留着这份临时文件。
-		// 放在 defer 里保证失败路径也会清理，且不影响工具结果。
-		defer c.releaseNativeScreenshot(ctx, sessionID, devicePath)
+		// release 是纯清理：不能让它的一次平台往返阻塞截图结果，后台限流执行。
+		defer c.releaseNativeScreenshotAsync(sessionID, devicePath)
 	}
-	downloaded, err := c.backend.Invoke(ctx, Request{Name: DownloadFile, Input: mustJSON(map[string]any{
-		"session_id": sessionID, "remote_path": devicePath,
-	})})
-	if err != nil {
-		return nil, nil, err
+
+	var imageData []byte
+	if downloader, ok := c.backend.(BinaryDownloader); ok {
+		data, err := downloader.DownloadBytes(ctx, sessionID, devicePath)
+		if err != nil {
+			return nil, nil, err
+		}
+		imageData = data
+	} else {
+		downloaded, err := c.backend.Invoke(ctx, Request{Name: DownloadFile, Input: mustJSON(map[string]any{
+			"session_id": sessionID, "remote_path": devicePath,
+		})})
+		if err != nil {
+			return nil, nil, err
+		}
+		var file struct {
+			LocalPath string `json:"local_path"`
+		}
+		if err := decodeResult(downloaded, &file); err != nil || file.LocalPath == "" {
+			return nil, nil, &Error{Code: "SCREENSHOT_FAILED", Message: "screenshot download returned no local file"}
+		}
+		data, readErr := os.ReadFile(file.LocalPath)
+		_ = os.Remove(file.LocalPath)
+		if readErr != nil {
+			return nil, nil, &Error{Code: "SCREENSHOT_FAILED", Message: "could not read the downloaded screenshot"}
+		}
+		imageData = data
 	}
-	var file struct {
-		LocalPath string `json:"local_path"`
-	}
-	if err := decodeResult(downloaded, &file); err != nil || file.LocalPath == "" {
-		return nil, nil, &Error{Code: "SCREENSHOT_FAILED", Message: "screenshot download returned no local file"}
-	}
-	imageData, readErr := os.ReadFile(file.LocalPath)
-	_ = os.Remove(file.LocalPath)
-	if readErr != nil {
-		return nil, nil, &Error{Code: "SCREENSHOT_FAILED", Message: "could not read the downloaded screenshot"}
+	if len(imageData) == 0 {
+		return nil, nil, &Error{Code: "SCREENSHOT_FAILED", Message: "device returned an empty screenshot"}
 	}
 
 	screenshotID := providedID
@@ -244,6 +268,38 @@ func (c *Core) finishScreenshot(ctx context.Context, sessionID, devicePath strin
 	}
 	geometry.annotateCoordinates(result)
 	return result, []Image{{MIMEType: mimeType, Data: imageData}}, nil
+}
+
+// 后台截图清理的并发上限：正常截图不会排队；积压时宁可让设备按会话上限回收，
+// 也不为了一次清理把工具结果拖住。
+const maxAsyncScreenshotReleases = 4
+
+var (
+	screenshotReleaseSlots = make(chan struct{}, maxAsyncScreenshotReleases)
+	// screenshotReleaseWait 只给测试用：等后台 release 收敛后再断言副作用。
+	screenshotReleaseWait sync.WaitGroup
+)
+
+// releaseNativeScreenshotAsync 在后台回收设备上的临时截图。
+//
+// 截图的像素已经在工具结果里，release 只是磁盘清理；把它从关键路径拿掉，
+// 省掉一次平台往返。队列满时直接放弃：客户端每个会话最多保留 5 张，
+// 会话结束会统一删除，不会无界增长。
+func (c *Core) releaseNativeScreenshotAsync(sessionID, path string) {
+	if path == "" || c.backend == nil {
+		return
+	}
+	select {
+	case screenshotReleaseSlots <- struct{}{}:
+	default:
+		return
+	}
+	screenshotReleaseWait.Add(1)
+	go func() {
+		defer screenshotReleaseWait.Done()
+		defer func() { <-screenshotReleaseSlots }()
+		c.releaseNativeScreenshot(context.Background(), sessionID, path)
+	}()
 }
 
 // releaseNativeScreenshot 尽力让设备删除临时截图。

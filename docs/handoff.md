@@ -67,6 +67,7 @@
 7. **ROI 缓存**只加速图像模板，且**只在 `limit == 1`** 时启用；命中必须在当前帧的 ROI 上重新匹配。**`click_target` 一律不用缓存**——`unique`/`best` 必须验证全域竞争候选。结果带 `roi_cached` / `searched_area` / `search_area`。
 8. **取消会等设备收尾**：最多 2 s（`kCancelGraceMs`）。处理器先完成就照实报 `succeeded`，超过宽限才报 `cancelled`；会话关闭 → `cancelSession`，平台断线 → `cancelAll`（**不重放**，否则一次点击会变成两次）。
 9. **失败 hint 按现场生成**（`yiuk::vision::failureHint`）：纯色区域说"没有可用纹理"、普通未命中报"最高分 vs 阈值"、歧义报候选数、缺语言包/模板配额各指具体动作。从不自动降阈值后点击。
+10. **截屏传输不走本地磁盘**。`take_screenshot` 复用文件下载协议（分块/序号/SHA-256）但在 MCP 侧直接收进内存（`DownloadBytes`），不再落临时文件、fsync、改名、读回；`screen.release` 在后台限流执行，不阻塞返回。客户端下载块为 96 KiB（平台上限 96 KiB 解码后），抓屏最小间隔 100 ms；`region` 由 GDI 直接 BitBlt 目标矩形，不再整屏拷贝后裁剪。
 
 ## 4. 代码在哪
 
@@ -78,7 +79,7 @@
 | `vision/apppaths.{h,cpp}` | `programDataRoot()`：`<exe>\data` 优先，回退用户目录 |
 | `vision/screengrab.{h,cpp}` | GDI RAII 抓屏（CAPTUREBLT、Per-Monitor V2）、布局版本、缩放、PNG/JPEG、`screenshotRectToScreen` |
 | `vision/snapshotstore.{h,cpp}` | 每会话 5 张 `screenshot_id` + 几何 + 布局版本；**只有最近一张留像素**；临时文件回收 |
-| `vision/sessionlimiter.{h,cpp}` | 会话级互斥 + 500 ms 最小间隔，排队可取消 |
+| `vision/sessionlimiter.{h,cpp}` | 会话级互斥 + 100 ms 最小间隔，排队可取消 |
 | `vision/devicegate.{h,cpp}` | 进程级互斥：抓屏与输入不能并发；`DeviceLock::release()` 供轮间放门 |
 | `vision/visionservice.{h,cpp}` | 唯一入口：`capture` / `clickWithOptions` / `clickTarget` / `searchText` / `matchImage` / `saveTemplate` / `loadTemplate` / `toScreenPoint` / `screenRectToScreenshot` / `releaseScreenshotFile` / `pruneOrphanScreenshots`；`pickTarget` 与歧义判据是纯函数 |
 | `vision/textlocator.{h,cpp}` | UIA 控制视图查询（节点 5000 / 300 ms 上限）、全半角与空白归一化、control_type/region 过滤、阅读顺序 |

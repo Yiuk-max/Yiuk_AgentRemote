@@ -274,7 +274,7 @@ void MainWindow::sendNextDownloadChunk(const QSharedPointer<FileDownloadState> &
         reportDownloadResultAndCleanup(transferState, QStringLiteral("succeeded"), true);
         return;
     }
-    constexpr qint64 chunkSize = 64 * 1024;
+    constexpr qint64 chunkSize = 96 * 1024;
     const QByteArray chunk = transferState->file->read(chunkSize);
     if (chunk.isEmpty() && transferState->file->error() != QFile::NoError) {
         appendActivity(transferState->sessionId, QString("文件下载 %1 读取失败：%2").arg(transferState->requestId.left(8), transferState->file->errorString()),

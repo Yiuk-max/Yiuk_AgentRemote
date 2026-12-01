@@ -69,8 +69,11 @@ type desktopState struct {
 }
 
 const (
-	maxScreenshotHistory  = 5
-	minScreenshotInterval = 500 * time.Millisecond
+	maxScreenshotHistory = 5
+	// 最小截屏间隔：只用于避免同一会话连续抓屏把 CPU 打满。
+	// 从 500ms 降到 100ms：抓屏本身（GDI + 编码 + 传输）已经是几百毫秒级，
+	// 原来的固定等待会让连续截图多付最多 400ms 的无谓延迟。
+	minScreenshotInterval = 100 * time.Millisecond
 
 	// 变化判据：强变化像素占比，或整块平均差。阈值来自真机测量：
 	// 点中按钮（标签文字改变）changed_ratio ≈ 0.004~0.02，

@@ -206,32 +206,33 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
 
     ScreenCapture shot;
     QString error;
-    if (!captureDesktop(&shot, &error)) return fail(QStringLiteral("SCREENSHOT_FAILED"), error);
-
-    // 局部裁剪：region 是最近一张截图的坐标，先换成物理矩形，再裁 + 按 scale 缩放。
-    // 结果几何用裁剪区的物理矩形 + 输出图尺寸，后续 click / window_at 换算是正确的。
     QImage image;
+    // region 局部抓屏：直接把目标物理矩形交给 GDI，只 BitBlt 这一块。
+    // 不再抓整屏再 QImage::copy，固定开销从"整屏拷贝 + 裁剪"降为"只拷区域"。
     if (options.hasRegion) {
         if (options.region.width() <= 0 || options.region.height() <= 0)
             return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须有正面积"));
-        SnapshotRef ref;
-        if (!store_.latest(sessionId, &ref))
+        SnapshotRef base;
+        if (!store_.latest(sessionId, &base))
             return fail(QStringLiteral("SCREENSHOT_REQUIRED"),
                         QStringLiteral("该会话还没有截图；region 坐标必须以最近一次截图为基准"));
-        if (ref.geometry.width <= 0 || ref.geometry.height <= 0)
+        if (base.geometry.width <= 0 || base.geometry.height <= 0)
             return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("快照缺少有效的输出尺寸"));
-        const QRect bounds(0, 0, ref.geometry.width, ref.geometry.height);
+        const QRect bounds(0, 0, base.geometry.width, base.geometry.height);
         const QRect area = options.region.intersected(bounds);
         if (area.width() <= 0 || area.height() <= 0 || area != options.region)
             return fail(QStringLiteral("INVALID_ARGUMENT"),
                         QStringLiteral("region 必须完整落在最近一张截图内（%1x%2）")
-                            .arg(ref.geometry.width)
-                            .arg(ref.geometry.height));
-        const QRect physicalRect = screenshotRectToScreen(ref.geometry, options.region);
-        image = cropToScreenRect(shot.image, shot.geometry, physicalRect);
-        if (image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("裁剪结果为空"));
-        image = scaleByFactor(image, qBound(0.1, options.scale, 4.0));
+                            .arg(base.geometry.width)
+                            .arg(base.geometry.height));
+        const QRect physicalRect = screenshotRectToScreen(base.geometry, options.region);
+        if (physicalRect.width() <= 0 || physicalRect.height() <= 0)
+            return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 换算后的物理区域为空"));
+        if (!captureDesktopRect(physicalRect, &shot, &error))
+            return fail(QStringLiteral("SCREENSHOT_FAILED"), error);
+        image = scaleByFactor(shot.image, qBound(0.1, options.scale, 4.0));
         if (image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));
+        // 几何仍是 region 的物理矩形 + 输出尺寸：click / window_at 换算不变。
         shot.geometry.left = physicalRect.left();
         shot.geometry.top = physicalRect.top();
         shot.geometry.screenWidth = physicalRect.width();
@@ -239,6 +240,7 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
         shot.geometry.width = image.width();
         shot.geometry.height = image.height();
     } else {
+        if (!captureDesktop(&shot, &error)) return fail(QStringLiteral("SCREENSHOT_FAILED"), error);
         const int maxWidth = qBound(0, options.maxWidth, kMaxOutputWidth);
         image = scaleToWidth(shot.image, maxWidth);
         if (image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));

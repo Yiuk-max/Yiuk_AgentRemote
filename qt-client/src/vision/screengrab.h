@@ -43,9 +43,9 @@ QString currentLayoutVersion();
 // 缩放使用平滑过滤：坐标要按输出图像尺寸换算，不能让像素格边界漂移。
 QImage scaleToWidth(const QImage &image, int maxWidth);
 
-// 把整屏截图按物理屏幕矩形裁剪。screenRect 是物理坐标，超出图像覆盖范围的边被裁掉。
-// image 必须覆盖 geometry 描述的那块虚拟桌面；裁剪失败（空交集）返回空图。
-QImage cropToScreenRect(const QImage &image, const ScreenGeometry &geometry, const QRect &screenRect);
+// 只抓取物理屏幕矩形（region 局部抓屏）：直接 BitBlt 目标矩形，
+// 避免整屏拷贝后再裁剪的固定开销。rect 必须落在虚拟桌面内。
+bool captureDesktopRect(const QRect &rect, ScreenCapture *capture, QString *error);
 
 // 按倍率缩放（factor 相对物理像素）；factor<=0 或图像为空时返回原图。
 QImage scaleByFactor(const QImage &image, double factor);

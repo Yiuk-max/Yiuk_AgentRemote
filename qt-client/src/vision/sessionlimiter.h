@@ -13,16 +13,16 @@ namespace yiuk::vision {
 // SessionLimiter 给"重操作"（抓屏 / 视觉查找）加两道门：
 //
 //   1. 同一会话内串行：避免 Agent 连发截图把低内存设备打满；
-//   2. 最小间隔：两次重操作之间至少 500ms，给桌面和 CPU 留出恢复时间。
+//   2. 最小间隔：两次重操作之间至少 100ms，给桌面和 CPU 留出恢复时间。
 //
 // 用条件变量而不是计数信号量，是为了让"排队期间的取消"能立刻生效：
-// 平台取消一个请求时，排在后面的调用不能继续等满 500ms 才退出。
+// 平台取消一个请求时，排在后面的调用不能继续等满一个间隔才退出。
 //
 // 锁是会话级的，不是设备级的：多会话共用一台设备时由上层的设备级门（P2 后续）
 // 继续收紧；这里先保证单个会话不会自相残杀。
 class SessionLimiter {
 public:
-    static constexpr qint64 kDefaultMinIntervalMs = 500;
+    static constexpr qint64 kDefaultMinIntervalMs = 100;
 
     explicit SessionLimiter(qint64 minIntervalMs = kDefaultMinIntervalMs);
     ~SessionLimiter() = default;

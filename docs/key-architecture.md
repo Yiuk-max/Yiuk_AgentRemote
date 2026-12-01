@@ -73,7 +73,7 @@
 | 快照像素内存 | 一张全屏帧（ARGB32，2560×1600 ≈ 16 MB） | 只有最近一张快照保留像素，`save_template` 依赖它 |
 
 抓屏节流有两份实现，都不同时构成授权：客户端原生路径用
-`qt-client/src/vision/sessionlimiter.cpp`（会话级互斥 + 500ms 最小间隔，排队可取消），
+`qt-client/src/vision/sessionlimiter.cpp`（会话级互斥 + 100ms 最小间隔，排队可取消），
 服务端 legacy 脚本路径用 `internal/agenttools/desktop_state.go` 里的同名规则。
 客户端另有进程级 `vision/devicegate.{h,cpp}`：抓屏与输入动作互斥，多会话共用一台设备时不会同时抢 CPU。
 原生截图的临时文件由客户端回收：每会话最多保留 5 张、会话结束全删、MCP 读完图片后发

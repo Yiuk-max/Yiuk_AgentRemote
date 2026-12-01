@@ -31,18 +31,17 @@ struct GdiScope {
 
 }  // namespace
 
-bool captureDesktop(ScreenCapture *capture, QString *error) {
+namespace {
+
+// 抓取物理屏幕矩形。桌面整屏与 region 局部抓屏共用这一段：
+// 局部抓屏直接按目标矩形 BitBlt，不再整屏拷贝后再裁剪。
+bool captureRect(int left, int top, int width, int height, ScreenCapture *capture, QString *error) {
     if (capture == nullptr) return false;
     // Per-Monitor V2：与 internal/agenttools/scripts.go 的 SetProcessDpiAwarenessContext 等价，
     // 保证这里拿到的尺寸是物理像素，而不是被系统虚拟化的逻辑像素。
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-
-    const int left = GetSystemMetrics(SM_XVIRTUALSCREEN);
-    const int top = GetSystemMetrics(SM_YVIRTUALSCREEN);
-    const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-    const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     if (width <= 0 || height <= 0) {
-        if (error) *error = QStringLiteral("系统没有报告可用的桌面尺寸（可能处于锁屏或安全桌面）");
+        if (error) *error = QStringLiteral("抓屏区域无效（宽度/高度必须为正）");
         return false;
     }
 
@@ -93,6 +92,28 @@ bool captureDesktop(ScreenCapture *capture, QString *error) {
     capture->geometry.width = capture->image.width();
     capture->geometry.height = capture->image.height();
     return true;
+}
+
+}  // namespace
+
+bool captureDesktop(ScreenCapture *capture, QString *error) {
+    const int left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (width <= 0 || height <= 0) {
+        if (error) *error = QStringLiteral("系统没有报告可用的桌面尺寸（可能处于锁屏或安全桌面）");
+        return false;
+    }
+    return captureRect(left, top, width, height, capture, error);
+}
+
+bool captureDesktopRect(const QRect &rect, ScreenCapture *capture, QString *error) {
+    if (rect.width() <= 0 || rect.height() <= 0) {
+        if (error) *error = QStringLiteral("抓屏区域无效（宽度/高度必须为正）");
+        return false;
+    }
+    return captureRect(rect.left(), rect.top(), rect.width(), rect.height(), capture, error);
 }
 
 QJsonObject geometryToJson(const ScreenGeometry &geometry) {
@@ -178,16 +199,6 @@ QImage scaleToWidth(const QImage &image, int maxWidth) {
     if (image.isNull() || maxWidth <= 0 || image.width() <= maxWidth) return image;
     const int targetHeight = qMax(1, qRound(static_cast<double>(image.height()) * maxWidth / image.width()));
     return image.scaled(maxWidth, targetHeight, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-}
-
-QImage cropToScreenRect(const QImage &image, const ScreenGeometry &geometry, const QRect &screenRect) {
-    if (image.isNull() || screenRect.isNull()) return QImage();
-    const QRect imageRect(0, 0, image.width(), image.height());
-    const QRect cropInImage(screenRect.left() - geometry.left, screenRect.top() - geometry.top,
-                            screenRect.width(), screenRect.height());
-    const QRect area = cropInImage.intersected(imageRect);
-    if (area.width() <= 0 || area.height() <= 0) return QImage();
-    return image.copy(area);
 }
 
 QImage scaleByFactor(const QImage &image, double factor) {

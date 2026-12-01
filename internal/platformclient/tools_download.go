@@ -1,6 +1,7 @@
 package platformclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -55,61 +56,109 @@ func (c *Client) handleDownloadFile(ctx context.Context, arguments json.RawMessa
 		}
 	}
 
-	requestID := randomID()
-	response, err := c.sendRequestWithTimeout(ctx, protocol.Message{
-		Type: protocol.TypeDownloadFile, SessionID: input.SessionID, RequestID: requestID, RemotePath: input.RemotePath,
-	}, func(message protocol.Message) bool {
-		return message.Type == protocol.TypeFileDownloadResult && message.RequestID == requestID
-	}, c.fileTransferTimeout())
+	result, err := c.collectDownload(ctx, input.SessionID, input.RemotePath, c.fileTransferTimeout())
 	if err != nil {
 		return nil, err
 	}
-
-	c.cacheMu.Lock()
-	download := c.getOrCreateDownloadCache(input.SessionID, requestID)
-	status := download.status
-	fileName := download.fileName
-	resultKnown := download.resultKnown
-	remoteSHA256 := strings.ToLower(strings.TrimSpace(download.fileSHA256))
-	chunks := append([][]byte(nil), download.chunks...)
-	c.cacheMu.Unlock()
-
-	if status != string(protocol.TaskSucceeded) || !resultKnown {
-		if response.Code != "" {
-			return nil, &agenttools.Error{Code: response.Code, Message: response.Message}
-		}
-		return nil, &agenttools.Error{Code: "FILE_DOWNLOAD_FAILED", Message: "file download did not complete successfully (status " + status + ")"}
-	}
+	fileName := result.fileName
 	if fileName == "" {
 		fileName = sanitizeRemoteFileName(input.RemotePath)
 	}
 
 	checksum := sha256.New()
 	var receivedBytes int64
-	for _, chunk := range chunks {
+	for _, chunk := range result.chunks {
 		receivedBytes += int64(len(chunk))
 	}
-	if response.FileSize > 0 && response.FileSize != receivedBytes {
-		return nil, &agenttools.Error{Code: "FILE_INTEGRITY_FAILED", Message: "received file size does not match the device result"}
-	}
-	if err := saveDownloadAtomically(destination, chunks, checksum); err != nil {
+	if err := saveDownloadAtomically(destination, result.chunks, checksum); err != nil {
 		return nil, err
 	}
 	localSHA256 := hex.EncodeToString(checksum.Sum(nil))
-	if remoteSHA256 != "" && remoteSHA256 != localSHA256 {
+	if result.remoteSHA256 != "" && result.remoteSHA256 != localSHA256 {
 		_ = os.Remove(destination)
 		return nil, &agenttools.Error{Code: "FILE_INTEGRITY_FAILED", Message: "file checksum does not match the device result"}
 	}
 	return map[string]any{
 		"session_id":  input.SessionID,
-		"request_id":  requestID,
+		"request_id":  result.requestID,
 		"remote_path": input.RemotePath,
 		"file_name":   fileName,
 		"local_path":  destination,
 		"size":        receivedBytes,
 		"sha256":      localSHA256,
-		"status":      status,
+		"status":      result.status,
 	}, nil
+}
+
+// collectedDownload 是一次下载的终态分块与元数据。
+type collectedDownload struct {
+	requestID    string
+	fileName     string
+	status       string
+	remoteSHA256 string
+	chunks       [][]byte
+	totalBytes   int64
+}
+
+// collectDownload 复用文件下载协议（request -> file_chunk -> file_download_result），
+// 但只把分块留在内存里：调用方要么写文件（download_file），要么直接拿走字节（截屏）。
+// 每次结束都会删除请求缓存，避免大分块在长驻进程里无限累积。
+func (c *Client) collectDownload(ctx context.Context, sessionID, remotePath string, timeout time.Duration) (collectedDownload, error) {
+	requestID := randomID()
+	defer func() {
+		c.cacheMu.Lock()
+		delete(c.cachedDownloads, requestID)
+		c.cacheMu.Unlock()
+	}()
+	response, err := c.sendRequestWithTimeout(ctx, protocol.Message{
+		Type: protocol.TypeDownloadFile, SessionID: sessionID, RequestID: requestID, RemotePath: remotePath,
+	}, func(message protocol.Message) bool {
+		return message.Type == protocol.TypeFileDownloadResult && message.RequestID == requestID
+	}, timeout)
+	if err != nil {
+		return collectedDownload{}, err
+	}
+
+	c.cacheMu.Lock()
+	download := c.getOrCreateDownloadCache(sessionID, requestID)
+	result := collectedDownload{
+		requestID:    requestID,
+		fileName:     download.fileName,
+		status:       download.status,
+		remoteSHA256: strings.ToLower(strings.TrimSpace(download.fileSHA256)),
+		chunks:       append([][]byte(nil), download.chunks...),
+		totalBytes:   download.totalBytes,
+	}
+	resultKnown := download.resultKnown
+	c.cacheMu.Unlock()
+
+	if result.status != string(protocol.TaskSucceeded) || !resultKnown {
+		if response.Code != "" {
+			return result, &agenttools.Error{Code: response.Code, Message: response.Message}
+		}
+		return result, &agenttools.Error{Code: "FILE_DOWNLOAD_FAILED", Message: "file download did not complete successfully (status " + result.status + ")"}
+	}
+	if response.FileSize > 0 && response.FileSize != result.totalBytes {
+		return result, &agenttools.Error{Code: "FILE_INTEGRITY_FAILED", Message: "received file size does not match the device result"}
+	}
+	return result, nil
+}
+
+// DownloadBytes 实现 agenttools.BinaryDownloader：截屏字节直接在内存里返回，
+// 不创建本地临时文件、不 fsync、不原子改名，也不把文件写盘的固定开销带进截图时延。
+func (c *Client) DownloadBytes(ctx context.Context, sessionID, remotePath string) ([]byte, error) {
+	result, err := c.collectDownload(ctx, sessionID, remotePath, c.fileTransferTimeout())
+	if err != nil {
+		return nil, err
+	}
+	data := bytes.Join(result.chunks, nil)
+	if result.remoteSHA256 != "" {
+		sum := sha256.Sum256(data)
+		if hex.EncodeToString(sum[:]) != result.remoteSHA256 {
+			return nil, &agenttools.Error{Code: "FILE_INTEGRITY_FAILED", Message: "screenshot bytes do not match the device checksum"}
+		}
+	}
+	return data, nil
 }
 
 // saveDownloadAtomically 将分块写入同目录临时文件，完成同步后再原子替换为目标文件。
