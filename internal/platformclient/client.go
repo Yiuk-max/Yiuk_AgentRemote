@@ -195,7 +195,12 @@ func (c *Client) sendStreamingRequest(ctx context.Context, request protocol.Mess
 				if code == "" {
 					code = "PLATFORM_ERROR"
 				}
-				return message, &agenttools.Error{Code: code, Message: message.Message}
+				toolErr := &agenttools.Error{Code: code, Message: message.Message}
+				if code == "SESSION_EXPIRED" {
+					// 过期不可通过重放原操作恢复：提示重新申请会话，不自动重试。
+					toolErr.Hint = "session has expired; call request_connection to start a new session (do not retry the same session)"
+				}
+				return message, toolErr
 			}
 			if matchesResponse(message) {
 				return message, nil
