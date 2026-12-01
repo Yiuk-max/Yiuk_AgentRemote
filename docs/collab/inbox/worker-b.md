@@ -199,7 +199,7 @@ owner: worker-b
 model: deepseek/deepseek-v4-pro
 worktree: E:/Yiuk_AgentRemote-worker-b
 branch: work/b02/worker-b
-base: b5335fc30e9fa8c9d34d707a9389ad6fe118f98c
+base: 87d435c7b30480d2817701e6979e6b17b572e30c
 commit: none
 ```
 
