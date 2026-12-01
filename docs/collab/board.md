@@ -21,6 +21,13 @@
 - PM 已核对实际 diff、报告文件范围、`git diff --check`；候选包含 docs/todo 同步（`86b5708`）与测试报告，代码树与被测候选一致。
 - 未验证（不以通过论）：上传覆盖的实机连续 overwrite/被占用场景；`window.list`/`window.at` 真机枚举与多显示器/DPI；平台端到端。均单列为风险。
 
+## 发布 0.2.1（2026-12-01，完成）
+
+- 截屏性能修复：`take_screenshot` 复用文件传输协议但内存直传（`BinaryDownloader`，不落本地文件/不 fsync）；`screen.release` 后台限流执行；下载块 64→96 KiB；抓屏最小间隔 500→100 ms；region 截图由 GDI 直接 BitBlt 目标物理矩形。
+- 构建：Go 全量 gofmt/vet/test 通过；Qt CTest 4 项离线通过，`click_target` 最终运行因前台不可得 SKIP（同代码此前 5/5）。
+- 产物：`Release/delivery-0.2.1/YiukDeviceAssist-0.2.1-win64.zip`（35.12 MiB，sha256 `a641dbf8…cc4ee`）与 `setup/YiukDeviceAssist-0.2.1-setup.exe`（27.05 MiB，sha256 `55b6de87…00df6`）；`build-info.txt` HEAD `6c7e839`、工作区干净。
+- 冒烟：包内标题 0.2.1 启动成功，无 `data\`/凭据；进程与临时目录已清理。未执行安装器安装。
+
 ## 发布 0.2.0（2026-12-01，完成）
 
 - 用户要求停止子 Agent，转入收尾、构建与发布；b02/b03 成果合入 main 后打包。
