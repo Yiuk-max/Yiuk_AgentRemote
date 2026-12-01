@@ -417,7 +417,7 @@ gofmt -l .            # 必须零输出；行尾由 .gitattributes 统一为 LF
 go vet ./...
 go test ./...
 
-# 工具面契約：校验实际二进制的 26 个工具与关键入参字段（防"代码有、装的是旧二进制"）
+# 工具面契約：校验实际二进制的 28 个工具与关键入参字段（防"代码有、装的是旧二进制"）
 go build -o bin/yiuk-mcp.exe ./cmd/yiuk-mcp
 go run ./cmd/mcp-surface            # 默认校 bin/yiuk-mcp.exe；不一致退出码 1
 ```

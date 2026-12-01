@@ -173,3 +173,35 @@ commit: none
 - T-44：gateway 测试覆盖「重连后旧会话 → SESSION_ORPHANED」与「另一在线连接 → PERMISSION_DENIED」两条分支，core 映射表更新；不连接真实平台。
 - 自测只需：gofmt、`go build ./...`、`go vet` 改动包、`go test -count=1` 改动包（可含 race 但不必全量）、Qt 只编译（不跑抓屏/真机）。不要求全仓测试。
 - 提交精确文件（不 `git add .`），`git diff --check` 干净；交付报告给出 commit SHA、文件、命令与结果、未验证项。
+
+### b03-worker-a-001
+
+```text
+id: b03-worker-a-001
+type: assign
+task: T-31 / T-35
+owner: worker-a
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-a
+branch: work/b03/worker-a
+base: c66aab821488fc5c216f21ffcffe2b738650b2f9
+commit: none
+```
+
+目标（T-31 `take_screenshot` region + scale）：
+- 新增可选 `region`（[left,top,right,bottom]，最新截图坐标，右下开区间）与 `scale`（0.1–4.0，默认 1.0，相对裁剪区物理像素的倍率）。
+- 有 region 时：按最近一张快照几何把截图坐标映射为物理矩形 → 抓整屏 → 裁物理矩形 → 按 scale 缩放；返回的截图几何 left/top/screenWidth/screenHeight 必须是裁剪区的物理矩形，width/height 是输出尺寸，这样后续 click/window_at 用新 screenshot_id 能正确换算。
+- 没有快照时 region 返回 SCREENSHOT_REQUIRED；region 越界 INVALID_ARGUMENT；region 与 max_width 同时给时明确 INVALID_ARGUMENT（不静默选一个）。没有 region 时保留现有 max_width 行为完全不变。
+- 图像裁剪/缩放放在 Qt `vision/visionservice.*` 的 capture 路径，`platformevents.cpp` 的 `screen.capture` 只做参数透传；Go 侧 `internal/agenttools/desktop_screenshot.go` + catalog schema/描述同步。
+
+目标（T-35 `save_template` auto_tighten）：
+- 新增可选 `auto_tighten`（bool，默认 false）。为 true 时把裁剪区收缩到非背景包围盒：优先用 alpha 包围盒；无 alpha 时以裁剪区边缘最常见颜色为背景，去掉与背景差异像素占比 <1% 的行/列；至少保留 1×1。
+- 返回实际 `region`，并带 `original_region` / `tightened`；配额、旧快照 STALE 语义、2048×2048 与 4 MiB 上限不变（按收缩后的图判断）。默认 false 时行为与现在完全一致。
+
+可写文件：
+- Go：`internal/agenttools/desktop_screenshot.go`、`desktop_template.go`、`catalog.go` 及对应 `_test.go`。
+- Qt：`qt-client/src/vision/visionservice.{h,cpp}`、`qt-client/src/vision/screengrab.{h,cpp}`（如需裁剪 helper）、`qt-client/src/platformevents.cpp` **仅 `screen.capture` / `vision.save_template` 两个注册 lambda 区块**（不要动其它区块；Worker B 同时在同一文件改上传/close/input 注册）。
+- 文档：`docs/mcp-tools.md` 的 `take_screenshot` / `save_template` 小节。
+- 禁止：catalog 之外的平台代码、`internal/platform/**`、`internal/mcpadapter/surface.go`（字段不新增工具，由 PM 决定）、`todo.md`、`docs/collab/**`、Qt 视觉之外的文件。
+
+验收：schema 接受新参数且旧参数行为不变；有/无快照的 region 错误码正确；裁剪后几何换算正确（单测可用纯函数级断言）；auto_tighten 在构造图上收缩正确、默认关闭不回退。自测：gofmt、`go build ./...`、`go test -count=1 ./internal/agenttools ./internal/mcpadapter`、Qt 只编译 `yiuk-vision`/`yiuk-device-assist`。不真机、不跑全仓。

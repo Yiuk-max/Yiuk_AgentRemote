@@ -226,3 +226,35 @@ commit: none
 - 上传覆盖：同一目标连续 overwrite 上传多次成功；失败路径不破坏原文件；非 overwrite 仍报存在。Qt 客户端可编译。
 - 窗口工具：schema 通过 `go test ./internal/agenttools`；`go build ./...`；重新构建当前 SHA 的 `bin/yiuk-mcp.exe` 后 `go run ./cmd/mcp-surface` 报 28 工具且新字段存在；Qt 目标编译通过。无真实键鼠/抓屏/平台测试，不要求真机。
 - 提交精确文件，`git diff --check` 干净；报告 commit SHA、文件、命令与结果、未验证项。
+
+### b03-worker-b-001
+
+```text
+id: b03-worker-b-001
+type: assign
+task: T-41 / T-46
+owner: worker-b
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-worker-b
+branch: work/b03/worker-b
+base: c66aab821488fc5c216f21ffcffe2b738650b2f9
+commit: none
+```
+
+目标（T-41 设备端会话过期提示）：
+- 平台在 janitor 过期时已经发 `close_session`（`code:"SESSION_EXPIRED"`）并推送 `session_status expired`（见 `internal/platform/core/janitor.go` / `delivery.go`，先核实，不重复造协议）。
+- Qt 现在 `PlatformClient::closeRequested(sessionId)` 丢掉了 code/message，`onPlatformCloseRequested` 只写一句 activity。改为把 code/message 传到 MainWindow：code 为 `SESSION_EXPIRED` 时把会话标记为 `expired`（不是 closed），`showStatusMessage` + 托盘通知 + activity 明确“会话已过期，远程协助已停止”；`onPlatformSessionUpdated` 收到 `status=expired` 时也要有一次性用户可见提示（不要每次刷新重复弹）。
+- 不改会话授权与过期时间；不新增协议帧（除非核实后发现平台确实没发 code）。
+
+目标（T-46 原生键盘/文本通道）：
+- 客户端新增原生操作 `input.keys`（参数：`keys` 为 VK 码整数数组，`repeat`、`interval_ms`）与 `input.type`（`text`、`method` type/paste、`press_enter`），注册在 `platformevents.cpp` 的 `setupNativeOperations`；全部在 SendInput/剪贴板之前走 `input::foregroundAllowsInput`，由现有 ForegroundExpectation 自动支持 `expect_window_title`（不匹配一个事件都不发）。
+- `input.keys`：按下修饰键→主键→反向抬起，按 repeat/interval 重复；`input.type` method=type 用 `KEYEVENTF_UNICODE` 逐 UTF-16 单元发送（换行按 Shift+Enter，与脚本路径语义一致），method=paste 用剪贴板 Ctrl+V 并在结束后恢复原文本；`press_enter` 最后发 Enter。
+- Go：`press_keys` / `type_text` 先走原生（`input.keys` / `input.type`），旧客户端 UNSUPPORTED 时回退现有脚本；结果 `input_source:"native"`，字段与返回契约不变。`internal/platform/core/handler_native.go` 白名单加入两个新操作。press_keys/type_text 的 schema 不变（无需改 catalog）。
+- 明确非目标：不改按键解析规则（Go `parseKeyChord` 已是唯一解析），不改 click/drag/move。
+
+可写文件：
+- Qt：`qt-client/src/input/inputcontroller.{h,cpp}`、`qt-client/src/platformclient.{h,cpp}`、`qt-client/src/platformevents.cpp`（**仅** `onPlatformCloseRequested` / `onPlatformSessionUpdated` 的过期提示与 `input.*` 注册区块；不要动 `screen.capture` / `vision.save_template` 区块，Worker A 同时改那里）、`qt-client/src/platformlink.cpp`、`qt-client/src/mainwindow.h`（仅函数签名）。
+- Go：`internal/agenttools/desktop_input.go`、`desktop_click.go`、`desktop_input_native.go`（如需）及对应测试；`internal/platform/core/handler_native.go`；`internal/platformclient/tools_native.go`（如需）。
+- 禁止：catalog.go、docs/mcp-tools.md、README、todo.md、docs/collab/**、视觉捕获/模板/窗口工具代码。
+
+验收：press_keys/type_text 在支持原生能力的设备上 `input_source=native`，旧客户端仍脚本回退；expect_window_title 不匹配时零事件；input.keys/input.type 在平台白名单中。自测：gofmt、`go build ./...`、`go test -count=1 ./internal/agenttools ./internal/platform/core ./internal/platformclient`、Qt 只编译 `yiuk-device-assist`。不真机、不注入真实键鼠。

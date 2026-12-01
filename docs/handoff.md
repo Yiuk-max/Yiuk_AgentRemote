@@ -11,13 +11,13 @@
 **P0–P4 完成，P5 仍有多显示器/混合 DPI，P6 改为本地 Qt 构建/测试/打包，CI 仅负责 Go 与 Linux 产物。** 新安装包已生成；本轮本地 5 项 CTest 分批全部通过，交付 ZIP 客户端启动与本机桥鉴权冒烟通过，新安装包安装/卸载仍需另行验收。
 
 - 客户端：`yiuk-vision`（GDI 抓屏 / 快照 / 节流 / 设备门 / UIA / Windows OCR / OpenCV）+ `yiuk-input`（SendInput / 确定性轨迹 / 按键守卫 / 灰度变化检测）
-- 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）
+- 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` / `list_windows` / `window_at` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）
 - 没有平台时：本机 bridge 的 `POST /native` 走同一个分发器，`find_on_screen` / `click_target` / `drag` 同样可用
 - 本地交付包 **0.1.9**：绿色 ZIP 在 `Release\delivery\`，新增 ZIP 与安装包在 `Release\delivery-setup\`（见 §6）；每个包的 `build-info.txt` 记录打包时的 HEAD、Qt 版本与工作区状态。
 
 ## 2. 能做什么
 
-### 2.1 MCP 工具（26 个）
+### 2.1 MCP 工具（28 个）
 
 | 分类 | 工具 |
 | --- | --- |
@@ -26,10 +26,11 @@
 | 文件 | `download_file`、`upload_file`、`list_dir`、`stat_path` |
 | 桌面 | `take_screenshot`、`click`、`move_mouse`、`drag`、`press_keys`、`type_text` |
 | 视觉 | `find_on_screen`、`click_target`、`save_template` |
+| 窗口 | `list_windows`（枚举顶层窗口）、`window_at`（截图坐标查窗口） |
 | 等待 | `wait`、`wait_for` |
 | 交互 | `ask_user`、`get_user_reply` |
 
-### 2.2 原生操作（白名单 8 项，全部已实现）
+### 2.2 原生操作（白名单 10 项，全部已实现）
 
 | 操作 | 说明 |
 | --- | --- |
@@ -41,6 +42,8 @@
 | `vision.find` | UIA 文本 / Windows OCR / OpenCV 模板匹配 |
 | `vision.click_target` | 客户端内 find→pick→click 一笔事务（歧义/未命中不发 down） |
 | `vision.save_template` | 从最近一帧保留的像素裁模板（原子写、配额、路径穿越校验） |
+| `window.list` | EnumWindows 顶层窗口：句柄/标题/类名/pid/进程名/物理 rect/最小化/可见/前台 |
+| `window.at` | 截图坐标 → 物理坐标，`WindowFromPoint` + `GA_ROOT` 返回该点窗口 |
 
 结果里的 `capture_source` / `input_source` 说明这次走了 `native` 还是 `script`。
 
@@ -53,7 +56,7 @@
 
 这些是"看起来能用、但会用错"的地方，alter 之前先读。
 
-1. **坐标基准 = 最近一张截图**。截图坐标只在"这张图"里有意义；`take_screenshot(max_width=1568)` 之后截图坐标 ≠ 物理像素（比例 1.633）。所有返回都带 `screenshot_id`，跨图混用坐标会点歪。
+1. **坐标基准 = 最近一张截图**。截图坐标只在"这张图"里有意义；`take_screenshot(max_width=1568)` 之后截图坐标 ≠ 物理像素（比例 1.633）。所有返回都带 `screenshot_id`，跨图混用坐标会点歪。坐标/视觉类工具的结果还带 `scale`（输出/物理，4 位小数）、`coordinate_space:"screenshot"`、`coordinate_note`；`find_on_screen` / `click_target` 抓帧时若会话已有快照会沿用其输出宽度。
 2. **只有最近一张快照保留像素**（≈16 MB 预算）。`save_template` 只认这一帧：旧 `screenshot_id` 或已换帧 → `STALE_SCREENSHOT`，**绝不重抓一张冒充旧图**。
 3. **等待语义**：`wait_until_found` + `timeout_seconds`。`find_on_screen` 1–25 s（默认 10），轮询在 MCP 侧、每 500 ms 一个独立原生调用（每轮自己取/放设备门），超时是 `ok:true` + `timed_out:true` + 空 matches（**不是错误**）。`click_target` 1–20 s（默认 10），等待在客户端一笔事务里：每轮取门→抓帧→定位→选择、**轮间放门**，找到的那一轮在同一把门内点完；超时是 `NOT_FOUND` + `data.timed_out:true`，一次 down 都不发。
 4. **歧义判据**：`pick=unique`（默认）时，第一名与**另一个视觉目标**的最强对手得分差 < 0.03 即 `AMBIGUOUS_TARGET`。同一目标的重复命中（UIA 父子节点、NMS 残留：中心重合或一个框 ≥60% 面积被另一个盖住）不算竞争，否则一个按钮永远点不成。
@@ -91,7 +94,7 @@
 
 | 模块 | 内容 |
 | --- | --- |
-| `internal/agenttools/catalog.go` | 26 个工具的 schema/注解，**schema 是校验唯一来源** |
+| `internal/agenttools/catalog.go` | 28 个工具的 schema/注解，**schema 是校验唯一来源** |
 | `internal/agenttools/desktop_*.go` | 各桌面工具：原生优先 + 脚本回退（`find_on_screen`/`click_target`/`drag`/`save_template` 必须原生） |
 | `internal/agenttools/native.go` | 可选 `NativeInvoker` 接口：本地 bridge 与平台客户端各自实现 |
 | `internal/platform/core/handler_native.go` | 白名单、能力校验、`submitTask` 共用、`result_unknown` 语义 |
