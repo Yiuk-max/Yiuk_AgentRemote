@@ -14,6 +14,7 @@
 - 47 客户端断线重连（T-47 `efbca39` + T-48 `f2a4e0b`）：入站存活检测（`linkStaleMs` 45s 无平台帧即判掉线）、单次建连超时、失败必排程重试（1/2/4/8/16/30s）、`connectToPlatform()` 不再静默 return、`disconnectFromPlatform()` 总是通知 UI；界面文案只由 `state()` 推导、按钮点击必有反馈、断线关孤儿模态框并提示一次托盘。诊断与证据见 `docs/collab/b05-bug-diagnosis.md`。
 - 自验：Qt CTest 6/6 通过（新增 `yiuk-platform-link-test` 28 断言）；原始假平台复现装置回归通过。**非 Tester 独立验收**（用户指令本轮不派 Tester）。
 - 未验证：真机界面观感、真实平台端到端（Gateway+core+Redis+TLS）、公网丢包下 `linkStaleMs` 取值。
+- 已发布 **0.2.2**：`Release/delivery-0.2.2/`（ZIP + setup，`build-info.txt` 绑定 HEAD `8f17580`，工作区干净），隔离目录启动冒烟与 `mcp-surface` 28/28 通过。
 
 ## 已完成（2026-12-01，b02）
 

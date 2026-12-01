@@ -64,6 +64,21 @@
 - PM 已核对实际 diff、报告文件范围、`git diff --check`；候选包含 docs/todo 同步（`86b5708`）与测试报告，代码树与被测候选一致。
 - 未验证（不以通过论）：上传覆盖的实机连续 overwrite/被占用场景；`window.list`/`window.at` 真机枚举与多显示器/DPI；平台端到端。均单列为风险。
 
+## 发布 0.2.2（2026-12-01，完成）
+
+- 内容：b05 客户端平台断线重连修复（T-47 `efbca39` + T-48 `f2a4e0b`），版本号 0.2.2（`chore(release): bump client to 0.2.2`，HEAD `8f17580`）。
+- 构建：`go build/vet` + `go test ./...` 全绿（含 gateway 29.4s、platformclient 10.9s）；
+  Qt `qt-client/build-ci`（Release + OpenCV 4.12.0）全量构建；`ctest -E yiuk-click-target-test` 5/5 通过
+  （含新增 `yiuk-platform-link-test` 9.72s）；click-target 及 vision/input/nativeops/localbridge 早前在同一候选
+  的 `build-b05-main` 里 6/6 通过。
+- 产物：`Release/delivery-0.2.2/YiukDeviceAssist-0.2.2-win64.zip`（36,827,861 B，sha256 `2f4b53d0…db0c1`）
+  与 `setup/YiukDeviceAssist-0.2.2-setup.exe`（28,366,395 B，sha256 `53c98fc8…42074f`）；
+  `build-info.txt` 记录 HEAD `8f17580`、工作区干净、三个 exe 的 SHA-256。
+- 冒烟：解压到隔离临时目录、`PATH` 不含 Qt/MinGW、`LOCALAPPDATA`/`APPDATA` 指向空目录启动成功，
+  窗口标题 `Yiuk Device Assist 0.2.2`；包内工具面 `cmd/mcp-surface` 28/28 通过；ZIP 内无
+  `data\`、身份、配置与日志（`data\` 仅在运行时生成）；进程与临时目录已清理。未执行安装器安装。
+- 已知未验证：真机界面观感、真实平台端到端（Gateway+core+Redis+TLS）、公网丢包下 `linkStaleMs` 取值。
+
 ## 发布 0.2.1（2026-12-01，完成）
 
 - 截屏性能修复：`take_screenshot` 复用文件传输协议但内存直传（`BinaryDownloader`，不落本地文件/不 fsync）；`screen.release` 后台限流执行；下载块 64→96 KiB；抓屏最小间隔 500→100 ms；region 截图由 GDI 直接 BitBlt 目标物理矩形。

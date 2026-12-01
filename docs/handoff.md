@@ -13,7 +13,7 @@
 - 客户端：`yiuk-vision`（GDI 抓屏 / 快照 / 节流 / 设备门 / UIA / Windows OCR / OpenCV）+ `yiuk-input`（SendInput / 确定性轨迹 / 按键守卫 / 灰度变化检测）
 - 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` / `list_windows` / `window_at` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）；`press_keys` / `type_text` 原生 `input.keys` / `input.type` 优先，旧客户端回退脚本
 - 没有平台时：本机 bridge 的 `POST /native` 走同一个分发器，`find_on_screen` / `click_target` / `drag` 同样可用
-- 本地交付包 **0.2.1**：绿色 ZIP 在 `Release\delivery-0.2.1\`，安装器在同目录 `setup\`（见 §6）；每个包的 `build-info.txt` 记录打包时的 HEAD、Qt 版本与工作区状态。OpenCV 4.12.0（core+imgproc 静态）已链接进客户端，图像模板匹配可用。0.2.1 为截屏性能修复（内存直传、后台 release、region 局部 BitBlt、100ms 节流）。
+- 本地交付包 **0.2.2**：绿色 ZIP 在 `Release\delivery-0.2.2\`，安装器在同目录 `setup\`（见 §6）；每个包的 `build-info.txt` 记录打包时的 HEAD、Qt 版本与工作区状态。OpenCV 4.12.0（core+imgproc 静态）已链接进客户端，图像模板匹配可用。0.2.2 为**客户端平台断线重连**修复：入站存活检测（45s 无平台帧即判掉线）、建连超时、失败按 1/2/4/8/16/30s 退避持续重试、`disconnectFromPlatform()` 总是通知 UI、界面文案只由 `state()` 推导且按钮不再空点击、断线关孤儿模态框。0.2.1 为截屏性能修复。
 
 ## 2. 能做什么
 
