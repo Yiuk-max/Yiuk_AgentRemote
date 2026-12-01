@@ -149,5 +149,6 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 			response["verified"] = *result.ForegroundChanged
 		}
 	}
+	latest.Geometry.annotateCoordinates(response)
 	return response, nil
 }
