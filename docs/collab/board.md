@@ -7,17 +7,17 @@
 
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
 - 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
-- 当前阶段：**用户明确要求大量清理测试代码。Qt R2 `d644b75` 已核对纳入，暂不启动新真机；B 清理已交付 `cfec57e`（净减403行），PM 已核对并纳入；A 继续会话测试去重。清理后统一定向验收，不再扩设施或反复跑全量。M3/M4 未通过。**
+- 当前阶段：**A/B清理均已交付并核对纳入，合计净减866行/删除4个重复测试文件；Qt R2亦在候选。已派Tester单轮定向收尾：少量精确断言补回→受影响包→Qt增量构建+现有5真机分支，不新建设施、不跑Go全量。M3/M4未通过。**
 - 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
-- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前集成版本：`cfec57e362bbef888871c2329286d795de48e312`（含 Qt R2、测试准备与B清理，非放行候选）；主线生产代码合入：无。
+- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前冻结候选：`a1221b8169d7695cc46a85d0f826ed2d12c4c716`（A/B清理和Qt R2已齐，待定向验收；允许先提交指定少量断言修复后以新SHA测试）；主线生产代码合入：无。
 - 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
 
 | 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 / 阶段 |
 | --- | --- | --- | --- | --- |
-| worker-a | T-CLEAN-A 会话测试去重 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 进行中 / base `0480513`，仅5测试路径，迁独有断言后删两pm副本 |
+| worker-a | T-CLEAN-A 会话测试去重 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 待验收 / `1653483` 已核对纳入，净减463行，不再扩改 |
 | worker-b | T-CLEAN-B 拖动与工具面测试去重 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 待验收 / `cfec57e` 已交付并纳入，净减403行，未改生产 |
-| tester | 真机准备完成，等清理候选 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 待办 / 不新增测试设施，不启动输入，清理后统一定向验收 |
-| PM | 清理范围、断言保留与集成 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 当前 `cfec57e`，等待 A 后统一定向验收，未合入 main |
+| tester | 清理覆盖审查 + Qt R2定向验收 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / 已派 `a1221b8` 单轮收尾，独占设备锁 |
+| PM | 清理核对、冻结与交付 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 当前 `a1221b8`，待本轮报告，未合入 main |
 
 派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
 
@@ -47,6 +47,9 @@
 - 清理验收须注意：操作前/后标题由原精确相等检查改成非空检查，物理释放缺失字段与schema显式约束亦须核对，不能仅以文件减少认定覆盖不变。最终统一定向验收时恢复必要精确断言，不新增成套测试。
 - A 清点完成，证实4组Worker/Tester高度重复；仅删除副本预计减约552行，不足以达到显著减量，故PM明确表驱动合并与去除跨层重复等待。
 - A T-CLEAN-A 已派（base同0480513）：仅 session 的manager_test.go/pm独立expiry、platformclient的session_expiry_test.go/pm独立expiry、core/errors_session_expiry_test.go。TTL状态机归manager_test；客户端错误/Hint与无隐式重放归一套计数mock；真实janitor与四操作拒绝仍由现有gateway一条覆盖，不在client再等12秒。迁独有断言后删两份pm副本，目标净减300+行，保留安全边界。只跑三包test/vet与两包race，不全量/Qt。
+- A 实际交付 `165348344556f367758168623371cdaca634b1d7`：5路径合规，clean/diff-check；PM核对完整生产零改动与三份保留测试，已merge纳入。1097→634行，净减463行，删除两pm副本；TTL/owner/终态/不抢清理/计数/Hint保留，client不再重复真实TTL等待。Worker三包test/vet、两包race通过，尚待统一独立复验。
+- 合计清理：A463+B403=866行净减；清理前本轮新增测试约2116行（含Qt R2），减少约41%。最终小断言修复会据实重算，不用删覆盖凑数。
+- 最终派工b01-tester-012：仅准drag/contract现有测试补少量必要精确断言（先提交后以新SHA测试），其余测试只读；六相关Go包一次test、不Go全量；已有Qt目录增量两target、nativeops-test及一次五分支真机。只新增一份final-focused报告，report-only提交用代码/测试tree一致性核对避免无穷复验循环。
 - 清点建议并非最终实现：永久目录采用常规模块文件，而非原样保留更长pm超集；不清理无关历史测试，真机fixture属于不同层级暂保留以闭环真实缺陷。
 - Qt R2 `d644b758ae9a59d9b4a4d87e1e8cd70f3895020b` 已核对：生产仅1行实际检查点标题，nativeops回归39行；工作树clean、diff-check干净，编译成功但未运行（设备锁归Tester）。已合入清理基线 `0480513849eb6e721645234b51659700a6166597`。真机最终复验待清理合并后一次执行。
 

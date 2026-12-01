@@ -279,3 +279,22 @@ verified: clean/diff-check，实际code已读；两包test/vet/gofmt自测证据
 unverified: 独立清理验收和QtR2真机未运行；标题断言从精确到非空的差异待统一核对，不预称覆盖完全不变。
 need: B冻结不再自行扩改；等A后统一定向验收。
 ```
+
+### b01-conductor-clean-final
+
+```text
+id: b01-tester-012
+type: review-request
+task: T-CLEAN-A/B + T45 R2 M3 focused final
+from: conductor
+to: tester
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-tester
+branch: test/b01/tester
+base: a1221b8169d7695cc46a85d0f826ed2d12c4c716
+commit: a1221b8169d7695cc46a85d0f826ed2d12c4c716
+summary: A1653483净减463+Bcfec57e净减403=866行，四重复文件已删；PM核对范围/完整保留测试/diff-check，合并冻结本候选。已resume单轮定向收尾。
+verified: Worker三包test/vet两包race和B两包test/vet上报通过；QtR2生产1行保留。
+unverified: 独立清理覆盖和QtR2真机未通过，main未合入。
+need: clean从de36b79 ff-only；仅drag/contract现有测试少量精确断言修复，先提交新SHA后测试。六相关Go包一次test、Qt现有build增量两target、nativeops-test及一次5真机分支；不Go全量不扩fixture。仅新final-focused报告；设备锁独占归Tester，严格自有窗口输入/cleanup。完整命令范围已Agent送达，报告-only变化用代码测试tree一致性核对。
+```

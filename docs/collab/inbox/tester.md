@@ -212,3 +212,22 @@ verified: controlled arm-switch/matching title/unchanged/物理up/cursor恢复/�
 unverified: 修复后M3尚未运行；无最终放行。notes关于SKIP时间需注意原M2只有3个Qt opt-in，drag测试是后新增。
 need: Tester不自行同步或启动真机；等B精确SHA后PM派一次增量构建和短矩阵，不重复Go全量、不扩设施。
 ```
+
+### b01-tester-012
+
+```text
+id: b01-tester-012
+type: review-request
+task: T-CLEAN-A/B + T45 R2 M3 focused final
+from: conductor
+to: tester
+model: deepseek/deepseek-v4-pro
+worktree: E:/Yiuk_AgentRemote-tester
+branch: test/b01/tester
+base: a1221b8169d7695cc46a85d0f826ed2d12c4c716
+commit: a1221b8169d7695cc46a85d0f826ed2d12c4c716
+summary: A1653483净减463+Bcfec57e净减403=866行，四重复文件已删；PM核对范围/完整保留测试/diff-check，合并冻结本候选。已resume单轮定向收尾。
+verified: Worker三包test/vet两包race和B两包test/vet上报通过；QtR2生产1行保留。
+unverified: 独立清理覆盖和QtR2真机未通过，main未合入。
+need: clean从de36b79 ff-only；仅drag/contract现有测试少量精确断言修复，先提交新SHA后测试。六相关Go包一次test、Qt现有build增量两target、nativeops-test及一次5真机分支；不Go全量不扩fixture。仅新final-focused报告；设备锁独占归Tester，严格自有窗口输入/cleanup。完整命令范围已Agent送达，报告-only变化用代码测试tree一致性核对。
+```

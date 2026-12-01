@@ -1,11 +1,11 @@
 owner: tester
 task: b01 / T-45 M3
-state: M3-rejected-fixture-cleaned-reserved-for-recheck
+state: final-focused-recheck-dispatched-exclusive
 started: 2026-12-01T09:18:00Z
 expires: 2026-12-01T10:18:00Z
 authorization: Owner explicitly said "tester有点久了，可以真机测试" in current conversation.
 device: local Windows interactive desktop (E:/Yiuk_AgentRemote development host); MCP list_devices returned no listed remote device.
-candidate: 062f41e310038d9a027ab228ce164fc075db4808 (failed M3 evidence preserved; no further input until new recheck dispatch)
+candidate: a1221b8169d7695cc46a85d0f826ed2d12c4c716 (plus explicitly allowed <=30-line existing-test assertion fix commit if needed)
 allowed: Build candidate Qt in isolated tester worktree; read desktop/foreground; launch controlled fixture and local ephemeral bridge; mouse drag only inside fixture; title mismatch zero-down; matching drag; foreground changed/unchanged; restore cursor/foreground and close own test processes.
 forbidden: unrelated applications, external device/platform sessions, installation/uninstallation, elevation/UAC, credentials disclosure, stopping unrelated processes, Worker concurrent UI activity.
-notes: Explicit M3 dispatch b01-tester-009 sent by Agent resume. Test harness scope: userquestion_interop.cpp new --drag fixture only, pm_b01_drag_qt_test.go, M3 report, M2 report accuracy corrections. Dispatch does not imply completed input or passed checks. Lock expiry never grants takeover. PM handles image review because DeepSeek role has no image input.
+notes: Final dispatch b01-tester-012 sent. Single focused affected-Go-package run, incremental existing Qt build, nativeops-test capture and five existing real drag branches only; no new fixtures or full Go rerun. Tester may strengthen a few exact assertions only in existing drag/contract tests, commit before testing and bind exact SHA. Dispatch does not imply passed checks. Lock expiry never grants takeover. PM handles image review if required; textual fixture counts do not require image input.
