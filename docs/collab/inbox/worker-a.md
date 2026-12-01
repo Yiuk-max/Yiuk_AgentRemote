@@ -251,3 +251,19 @@ verified: region 物理矩形/缩放几何、auto_tighten 默认关闭与配额�
 unverified: 真机抓屏与真实图像收缩未跑，交 Tester 标记未验证。
 need: A 冻结，等 Tester 结论；T-32/T-33/T-34 下一轮再派。
 ```
+
+### b03-final-decision
+
+```text
+id: b03-final-decision
+type: decision
+task: T-31 / T-35
+from: conductor
+to: worker-a
+base: 86b5708ed1cfdb2da58e816c09a4723c0635faef
+commit: 45b225b + 19c5faa
+summary: T-31/T-35 经 Tester 独立验收通过（b03-m1.md 绑定 36e82bc），已合入主线。
+verified: region/scale 参数与几何、auto_tighten 默认关闭/收缩/配额、Qt 合并树编译、四包 test 均通过。
+unverified: 真机抓屏与真实图像收缩未跑。
+need: A 冻结 b03，等 b04 派工。
+```

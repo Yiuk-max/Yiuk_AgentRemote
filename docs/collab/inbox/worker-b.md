@@ -304,3 +304,19 @@ verified: closeRequested code/message 透传、expired 去重提示、input.keys
 unverified: 真机键鼠注入与真实平台过期弹窗未跑；剪贴板非文本时不还原为已知行为。
 need: B 冻结，等 Tester 结论；注意 91fd72b 属 b02 遗留，已单独记录。
 ```
+
+### b03-final-decision
+
+```text
+id: b03-final-decision
+type: decision
+task: T-41 / T-46
+from: conductor
+to: worker-b
+base: 86b5708ed1cfdb2da58e816c09a4723c0635faef
+commit: 6a3d30f
+summary: T-41/T-46 经 Tester 独立验收通过（b03-m1.md 绑定 36e82bc），已合入主线。
+verified: 过期 code/message 透传与去重提示、input.keys/input.type 三处一致、前台断言先于输入、脚本回退不重复发送；Qt 合并树编译与四包 test 通过。
+unverified: 真机键鼠注入与真实过期弹窗未跑；剪贴板非文本恢复为已知限制。
+need: B 冻结 b03，等 b04 派工。
+```

@@ -21,21 +21,21 @@
 - PM 已核对实际 diff、报告文件范围、`git diff --check`；候选包含 docs/todo 同步（`86b5708`）与测试报告，代码树与被测候选一致。
 - 未验证（不以通过论）：上传覆盖的实机连续 overwrite/被占用场景；`window.list`/`window.at` 真机枚举与多显示器/DPI；平台端到端。均单列为风险。
 
-## 本轮 b03（2026-12-01，待 Tester 门禁）
+## 本轮 b03（2026-12-01，完成）
 
-- 基线：`86b5708ed1cfdb2da58e816c09a4723c0635faef`；从 main `17752c0` 切出 `integrate/b03`。
+- 基线：`86b5708ed1cfdb2da58e816c09a4723c0635faef`；`integrate/b03` 从 main `17752c0` 切出。
 - 模型：`.pi/agents/*.md` 固定 `deepseek/deepseek-v4-pro`。
 
-| 角色 | 本轮任务 | 独立工作树 | 分支 | 状态 |
+| 角色 | 本轮任务 | 独立工作树 | 分支 | 最终状态 |
 | --- | --- | --- | --- | --- |
-| worker-a | T-31 `take_screenshot` region+scale / T-35 `save_template` auto_tighten | `E:/Yiuk_AgentRemote-worker-a` | `work/b03/worker-a` | 完成：`45b225b` + 去重收尾 `19c5faa` |
-| worker-b | T-41 设备端过期提示 / T-46 原生 `input.keys`/`input.type` | `E:/Yiuk_AgentRemote-worker-b` | `work/b03/worker-b` | 完成：`6a3d30f`（含 b02 遗留 `91fd72b`） |
-| tester | 合并树编译 + 受影响包定向验证 + 四条断言核对 | `E:/Yiuk_AgentRemote-tester` | `test/b03/tester` | 待派 |
-| PM | 集成、文档、todo | 主目录 / `../Yiuk_AgentRemote-integration` | `integrate/b03` | 候选 `d6a3b22` |
+| worker-a | T-31 `take_screenshot` region+scale / T-35 `save_template` auto_tighten | `E:/Yiuk_AgentRemote-worker-a` | `work/b03/worker-a` | 完成：`45b225b` + `19c5faa` |
+| worker-b | T-41 设备端过期提示 / T-46 原生 `input.keys`/`input.type` | `E:/Yiuk_AgentRemote-worker-b` | `work/b03/worker-b` | 完成：`6a3d30f` |
+| tester | 合并树编译 + 四包定向测试 + 四条断言 | `E:/Yiuk_AgentRemote-tester` | `test/b03/tester` | 完成：报告 `45f481b`（绑定 `36e82bc`） |
+| PM | 集成、文档、todo | 主目录 / `../Yiuk_AgentRemote-integration` | `integrate/b03` | 完成：候选 `d6a3b22`，集成/报告 `45f481b` |
 
-- 交付：`region`+`scale` 裁剪放大且新快照几何仍可按 click/window_at 换算；`auto_tighten` 默认关闭、返回 actual/original region；`SESSION_EXPIRED` 在设备端有一次性可见提示；`press_keys`/`type_text` 原生优先、旧客户端脚本回退，前台断言仍在 SendInput 前。
-- PM 已核对：A/B 实际 diff 与文件边界；`go build ./...`、agenttools/core/platformclient/mcpadapter 单测、合并树 `platformevents.cpp` 自动合并无冲突。
-- 未验证：真机抓屏/键鼠/过期弹窗；T-32/T-33/T-34 留给下一轮。
+- 独立结论：T-31/T-35/T-41/T-46 全部通过（离线）；Qt 合并树 `yiuk-device-assist` 编译链接成功；Go 四包 build/vet/test 通过。
+- 未验证：真机 region/scale 几何、真实图像 auto_tighten、真实键鼠注入与零事件、真实平台过期弹窗；剪贴板非文本时恢复为已知限制。
+- 记录性观察（不阻断）：`input.keys`/`input.type` 白名单新增无专门单测；`save_template` 默认 false 响应新增 `original_region`/`tightened` 为加性字段。
 
 ## 本轮 b01（2026-12-01）
 
