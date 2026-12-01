@@ -128,6 +128,10 @@ func TestToolSurfaceCoversEveryCatalogEntry(t *testing.T) {
 // CompareSurface 必须报缺——防止 surface.go 与 catalog 一起漂移后反而“看起来一致”。
 func TestDragGuardFieldRemovalIsDetected(t *testing.T) {
 	full := listAdvertisedTools(t)
+	// 实际广告出来的 drag 工具面必须含两个 guard 字段（与 surface.go 契约表一致）。
+	if !containsString(full["drag"], "expect_window_title") || !containsString(full["drag"], "expect_foreground_change") {
+		t.Fatalf("advertised drag surface missing guard fields: %#v", full["drag"])
+	}
 	for _, field := range []string{"expect_window_title", "expect_foreground_change"} {
 		mutated := make(map[string][]string, len(full))
 		for name, props := range full {
