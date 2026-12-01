@@ -121,3 +121,19 @@ verified: 四组重复已确认；仅删角色副本不足，须表驱动合并�
 unverified: 清理未交付；M3最终仍未通过。
 need: manager保留approved/active边界/owner/终态/清凭据；client一套紧凑计数mock保留code/Hint/no-replay，去固定12s与重复平台，真实janitor/四操作仍gateway负责。迁完独有断言删两pm副本；目标净减300+，不压缩可读性/丢断言。仅三包test/vet、session/client race，Qt opt-in清空。不改production/Qt/gateway/报告；具体断言、命令已Agent送达，精确SHA/LOC/映射交付。
 ```
+
+### b01-final-decision
+
+```text
+id: b01-final-decision
+type: decision
+task: T24 / T45 / T-CLEAN-A-B
+from: conductor
+to: owner / worker-a / worker-b / tester
+base: 4874521642539c89e93489341681c09fa9817542
+commit: a52fd95d588ba57efbf123d88cb03fe6b334a840
+summary: 已处理Tester最终报告fe8f59b；被测49bed1d六Go包/Qt nativeops/受控真机5分支通过，代码测试树一致性核对后已合main，todo同步。
+verified: report-only diff核对，main与被测internal/qt-client/cmd/go.mod/go.sum完全一致；PM确认无测试残留进程；设备锁explicit released。最终测试净减844行（Worker合减866后精确断言补回22），删4重复文件。
+unverified: 安装发布、外部平台端到端、其他三个旧Qt opt-in及历史T27/T38真机不纳入通过；本轮未重复全仓build/vet/test。
+need: 本轮完成，角色停止，分支工作树保留不清理；后续todo重新派工。
+```

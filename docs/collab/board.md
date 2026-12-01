@@ -5,19 +5,29 @@
 
 ## 本轮 b01（2026-12-01）
 
+### 最终裁定（此前过程记录仅供追溯）
+
+- **本轮完成并已合入 main：`a52fd95d588ba57efbf123d88cb03fe6b334a840`。** T24、T45及测试清理通过本轮约定门禁；不包含安装/发布、外部平台端到端或历史T27/T38真机放行。
+- Tester 被测SHA：`49bed1d29c303320c291de5eb48438016f87a956`；最终报告 `fe8f59b6c43e1c89476af21b8c36b8e3e717d72d` 仅加 `b01-final-focused.md`。PM核对该报告与main的 `internal/qt-client/cmd/go.mod/go.sum` 与被测SHA完全一致，无新增生产/测试代码，故不因报告再启动一轮验收。
+- 独立结果：六相关Go包单轮test通过，Qt增量构建、nativeops-test通过，受控真机5/5通过（5.85s）：mismatch零down/move/up且光标不动；matching 1 down/14 move/1 up且物理按键释放；title-only、controlled changed、unchanged语义正确；操作前标题为`Yiuk Drag Test`，空标题缺陷闭环。
+- 最终减量：清理前基线0480513→最终测试49bed1d净减 **844行测试代码**，删除4份批次验收副本。两Worker曾净减866行，随后为保留精确标题/字段缺失等断言补回22行；不再把866作为最终数字。
+- SKIP边界：四Qt opt-in在常规Go运行中跳过，其中本轮drag单独真机验证；其他三个question/desktop旧用例没有被drag测试替代，不声称它们通过。本轮未重复全仓build/vet/test；较早M2全量结果仅绑定其原候选。
+- PM已确认无fixture/nativeops残留进程，代码/测试tree一致、diff-check干净；设备锁标记released，不删除保留记录。分支/工作树保留，不做强推或清理。
+
+
 - 团队：当前主 Agent 任 PM；两个 DeepSeek Worker；一个 DeepSeek Tester。
 - 分工与阶段门禁：[`../agent-tasks.md`](../agent-tasks.md)。用户已要求开始派工。
-- 当前阶段：**A/B清理均已交付并核对纳入，合计净减866行/删除4个重复测试文件；Qt R2亦在候选。已派Tester单轮定向收尾：少量精确断言补回→受影响包→Qt增量构建+现有5真机分支，不新建设施、不跑Go全量。M3/M4未通过。**
+- 当前阶段：**本轮完成。Tester离线与获准真机scope通过；PM核对树一致性后合入main `a52fd95`。最终净减844行测试、删4重复文件；详见上方最终裁定。**
 - 模型：三个角色 frontmatter 固定 `deepseek/deepseek-v4-pro`；本次 `pi --list-models deepseek` 已重新确认登记。PM 核对 08:51:36 三个子会话 JSONL 的 model_change 与实际 assistant 消息，均为 `deepseek/deepseek-v4-pro`；API 已实际响应，无父模型回退。
-- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。当前冻结候选：`a1221b8169d7695cc46a85d0f826ed2d12c4c716`（A/B清理和Qt R2已齐，待定向验收；允许先提交指定少量断言修复后以新SHA测试）；主线生产代码合入：无。
+- 代码基线：`4874521642539c89e93489341681c09fa9817542`（启动前 main 干净）。已验冻结候选：`49bed1d29c303320c291de5eb48438016f87a956`；主线生产代码合入：`a52fd95d588ba57efbf123d88cb03fe6b334a840`。
 - 主工作树新增控制面不属于生产候选；提交单独追溯，不改变上述代码基线。
 
 | 角色 | 本轮任务 | 独立工作树 | 分支 | 当前状态 / 阶段 |
 | --- | --- | --- | --- | --- |
-| worker-a | T-CLEAN-A 会话测试去重 | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 待验收 / `1653483` 已核对纳入，净减463行，不再扩改 |
-| worker-b | T-CLEAN-B 拖动与工具面测试去重 | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 待验收 / `cfec57e` 已交付并纳入，净减403行，未改生产 |
-| tester | 清理覆盖审查 + Qt R2定向验收 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 进行中 / 已派 `a1221b8` 单轮收尾，独占设备锁 |
-| PM | 清理核对、冻结与交付 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 进行中 / 当前 `a1221b8`，待本轮报告，未合入 main |
+| worker-a | T24 / T-CLEAN-A | `E:/Yiuk_AgentRemote-worker-a` | `work/b01/worker-a` | 完成 / 验收并主线合入，冻结 |
+| worker-b | T45 R2 / T-CLEAN-B | `E:/Yiuk_AgentRemote-worker-b` | `work/b01/worker-b` | 完成 / 真机缺陷闭环，验收并主线合入，冻结 |
+| tester | 清理覆盖审查 + Qt R2定向验收 | `E:/Yiuk_AgentRemote-tester` | `test/b01/tester` | 完成 / `49bed1d`通过，报告`fe8f59b`，设备已清理 |
+| PM | 本轮集成交付 | `E:/Yiuk_AgentRemote-integration` | `integrate/b01` | 完成 / main合入`a52fd95`，记录与todo同步 |
 
 派工详情（目标、文件、断言、自测、许可）：`inbox/worker-a.md`、`inbox/worker-b.md`、`inbox/tester.md` 的 `b01-*-001`。
 

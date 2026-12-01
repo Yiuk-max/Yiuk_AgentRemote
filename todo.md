@@ -3,7 +3,6 @@
 
 23 客户端版本更新，数据库存储setup安装包，客户端拉取并完成更新 -->先不做
 
-24 会话过期后工具返回 INVALID_SESSION_STATE（close_reason=expired），应返回明确的 SESSION_EXPIRED 并提示需要重新申请会话
 25 坐标空间混用：take_screenshot 默认缩放（1400 宽 vs 物理 2560），find_on_screen 返回物理坐标，必须靠 screenshot_id 区分，容易点偏；应统一或在返回里标注缩放比例
 26 upload_file 在目标已存在同名文件（overwrite=true）时偶发 FILE_UPLOAD_FAILED，重试才成功，需排查
 28 待复核：MyDockFinder dock 图标单击即可打开应用，但测试中 OpenCV 命中 Edge 图标并点击后（tooltip 已确认命中）窗口未出现，需复查输入注入方式（SendInput/鼠标消息）与 DPI 缩放对 dock 点击的影响
@@ -18,8 +17,13 @@
 40 E2E：cmd/smoke 增加「打开浏览器访问 bilibili」全链路用例，以及会话 TTL 过期、平台断线重连用例
 41 会话过期在设备端 UI 明确提示（当前仅返回 INVALID_SESSION_STATE，端上无提示）
 44 平台抖动重连后旧会话直接 PERMISSION_DENIED：connection does not own the session，应按 operator 恢复会话所有权或返回明确的 SESSION_ORPHANED；同样场景下 take_screenshot 曾 60s 超时且无部分结果
-45 drag 还没有 expect_window_title / expect_foreground_change：拖动的 down 事件同样会落到错误窗口（断言已做在 input::drag 的投递点，只是 MCP 的工具参数与 catalog 没接线）
 46 press_keys / type_text 仍只有 PowerShell 脚本路径（原生通道只有 input.click / input.move / input.drag）：前台断言只能做在脚本里；若将来要统一到原生，需要在客户端新增 input.keys / input.type 与平台白名单
+
+## 已完成（2026-12-01，b01）
+
+- 24 会话过期统一返回 `SESSION_EXPIRED` 并提示 `request_connection`；保留 owner 优先与 janitor 清理 → `64db790`，主线合入 `a52fd95`。
+- 45 drag 接通 `expect_window_title` / `expect_foreground_change`，补 Go/Qt 成功回执操作前标题 → `f390a3a`、`5814ea8`、`d644b75`，主线合入 `a52fd95`；受控真机 5 分支通过。
+- 本轮测试去重：删除 4 份重复批次验收文件，最终相对清理前净减 844 行（含补回精确断言）；证据见 `docs/collab/reports/b01-final-focused.md`，被测代码/测试 SHA `49bed1d`。
 
 ## 已完成（2026-11-30，已从上面删除，保留编号便于追溯）
 

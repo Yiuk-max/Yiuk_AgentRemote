@@ -172,3 +172,19 @@ verified: clean/diff-check，实际code已读；两包test/vet/gofmt自测证据
 unverified: 独立清理验收和QtR2真机未运行；标题断言从精确到非空的差异待统一核对，不预称覆盖完全不变。
 need: B冻结不再自行扩改；等A后统一定向验收。
 ```
+
+### b01-final-decision
+
+```text
+id: b01-final-decision
+type: decision
+task: T24 / T45 / T-CLEAN-A-B
+from: conductor
+to: owner / worker-a / worker-b / tester
+base: 4874521642539c89e93489341681c09fa9817542
+commit: a52fd95d588ba57efbf123d88cb03fe6b334a840
+summary: 已处理Tester最终报告fe8f59b；被测49bed1d六Go包/Qt nativeops/受控真机5分支通过，代码测试树一致性核对后已合main，todo同步。
+verified: report-only diff核对，main与被测internal/qt-client/cmd/go.mod/go.sum完全一致；PM确认无测试残留进程；设备锁explicit released。最终测试净减844行（Worker合减866后精确断言补回22），删4重复文件。
+unverified: 安装发布、外部平台端到端、其他三个旧Qt opt-in及历史T27/T38真机不纳入通过；本轮未重复全仓build/vet/test。
+need: 本轮完成，角色停止，分支工作树保留不清理；后续todo重新派工。
+```

@@ -1,11 +1,11 @@
-owner: tester
+owner: none (last holder: tester)
 task: b01 / T-45 M3
-state: final-focused-recheck-dispatched-exclusive
+state: released
 started: 2026-12-01T09:18:00Z
 expires: 2026-12-01T10:18:00Z
 authorization: Owner explicitly said "tester有点久了，可以真机测试" in current conversation.
 device: local Windows interactive desktop (E:/Yiuk_AgentRemote development host); MCP list_devices returned no listed remote device.
-candidate: a1221b8169d7695cc46a85d0f826ed2d12c4c716 (plus explicitly allowed <=30-line existing-test assertion fix commit if needed)
+candidate: 49bed1d29c303320c291de5eb48438016f87a956 (focused checks passed; main merge a52fd95)
 allowed: Build candidate Qt in isolated tester worktree; read desktop/foreground; launch controlled fixture and local ephemeral bridge; mouse drag only inside fixture; title mismatch zero-down; matching drag; foreground changed/unchanged; restore cursor/foreground and close own test processes.
 forbidden: unrelated applications, external device/platform sessions, installation/uninstallation, elevation/UAC, credentials disclosure, stopping unrelated processes, Worker concurrent UI activity.
-notes: Final dispatch b01-tester-012 sent. Single focused affected-Go-package run, incremental existing Qt build, nativeops-test capture and five existing real drag branches only; no new fixtures or full Go rerun. Tester may strengthen a few exact assertions only in existing drag/contract tests, commit before testing and bind exact SHA. Dispatch does not imply passed checks. Lock expiry never grants takeover. PM handles image review if required; textual fixture counts do not require image input.
+notes: Final b01-tester-012 complete. Tester reports five real drag branches passed, physical mouse released, cursor restored, own session/processes closed. PM independently checked no yiuk-question-interop/yiuk-nativeops-test processes remain. Lock explicitly released after cleanup, not by timeout. No further device operations authorized by this closed task.
