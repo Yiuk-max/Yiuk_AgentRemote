@@ -228,3 +228,19 @@ verified: controlled arm-switch/matching title/unchanged/物理up/cursor恢复/�
 unverified: 修复后M3尚未运行；无最终放行。notes关于SKIP时间需注意原M2只有3个Qt opt-in，drag测试是后新增。
 need: Tester不自行同步或启动真机；等B精确SHA后PM派一次增量构建和短矩阵，不重复Go全量、不扩设施。
 ```
+
+### b01-cleanup-001
+
+```text
+id: b01-cleanup-001
+type: assign
+task: T-CLEAN-B / T-CLEAN-A准备
+from: conductor
+to: worker-b / worker-a
+base: 0480513849eb6e721645234b51659700a6166597
+commit: none
+summary: 用户要求大量清理测试。B已派合并desktop_drag与pm独立重复文件、surface与contract重复文件，仅4测试路径可写；A只读清点待后续明确派工。
+verified: 清理前约2080行本轮新增测试，重复明显；QtR2 d644b75实际两文件diff已核对纳入，无新真机输入。
+unverified: 清理未交付，QtR2仍待独立真机复验。
+need: 模块单套永久测试，迁独有断言后删除角色批次重复文件；目标显著减量而非删失败断言。B仅两包test/vet，不跑Go全量/Qt；A不编码。保留所有历史报告提交，清理后统一定向验收。完整文件/断言/命令已Agent派发。
+```
