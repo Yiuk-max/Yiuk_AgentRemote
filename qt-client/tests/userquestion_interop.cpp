@@ -251,6 +251,10 @@ int main(int argc, char **argv) {
         // 另行回报（status），不把 Qt 逻辑坐标直接当物理。
         DragStats stats;
         bool switchAfterDown = false;
+#ifdef Q_OS_WIN
+        POINT startCursor{};
+        GetCursorPos(&startCursor);
+#endif
 
         auto *surface = new QWidget;
         surface->setWindowTitle(QStringLiteral("Yiuk Drag Test"));
@@ -282,6 +286,9 @@ int main(int argc, char **argv) {
             }
         };
 
+        // 两个窗口明确分开放置，避免 secondary 挡住 primary 的拖动区域。
+        surface->move(160, 140);
+        secondary->move(860, 140);
         surface->show();
         surface->raise();
         surface->activateWindow();
@@ -319,14 +326,21 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_WIN
                 POINT cursor{};
                 GetCursorPos(&cursor);
+                const bool lbuttonDown = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
                 output(QJsonObject{
                     {"status", true},
                     {"down", stats.down}, {"move", stats.move}, {"up", stats.up},
                     {"last_down_x", stats.lastDown.x()}, {"last_down_y", stats.lastDown.y()},
                     {"last_up_x", stats.lastUp.x()}, {"last_up_y", stats.lastUp.y()},
                     {"cursor_x", static_cast<int>(cursor.x)}, {"cursor_y", static_cast<int>(cursor.y)},
+                    {"lbutton_down", lbuttonDown},
                     {"foreground_title", yiuk::input::foregroundTitle()},
                 });
+#endif
+            } else if (action == "restore-cursor") {
+#ifdef Q_OS_WIN
+                SetCursorPos(startCursor.x, startCursor.y);
+                output(QJsonObject{{"cursor_restored", true}});
 #endif
             } else if (action == "reset") {
                 stats = DragStats{};

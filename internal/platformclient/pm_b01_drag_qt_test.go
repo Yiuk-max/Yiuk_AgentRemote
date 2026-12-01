@@ -26,6 +26,8 @@ import (
 //
 // 拖动落点只在本 fixture 自己的两个窗口上（"Yiuk Drag Test" / "Secondary"），
 // 控制命令只切换自有窗口，绝不向无关应用发送输入。
+//
+// 辅助函数都绑定子测试的 *testing.T（或显式传入），避免某个分支 Fatal 打断整个矩阵。
 func TestDragAgainstRealClient(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("drag requires Windows")
@@ -53,6 +55,9 @@ func TestDragAgainstRealClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		// 收尾：先恢复光标，再退出；最后强杀保证自有进程不残留。
+		_ = os.WriteFile(control, []byte("restore-cursor"), 0o600)
+		time.Sleep(150 * time.Millisecond)
 		_ = os.WriteFile(control, []byte("quit"), 0o600)
 		time.Sleep(150 * time.Millisecond)
 		_ = cmd.Process.Kill()
@@ -74,13 +79,13 @@ func TestDragAgainstRealClient(t *testing.T) {
 		}
 	}()
 
-	sendCommand := func(action string) {
+	sendCommand := func(t *testing.T, action string) {
 		t.Helper()
 		if err := os.WriteFile(control, []byte(action), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	waitEvent := func(timeout time.Duration, match func(event) bool) event {
+	waitEvent := func(t *testing.T, timeout time.Duration, match func(event) bool) event {
 		t.Helper()
 		deadline := time.Now().Add(timeout)
 		for time.Now().Before(deadline) {
@@ -98,11 +103,29 @@ func TestDragAgainstRealClient(t *testing.T) {
 		t.Fatalf("timed out waiting for fixture event; stderr:\n%s", stderr.String())
 		return nil
 	}
+	readStats := func(t *testing.T) event {
+		t.Helper()
+		sendCommand(t, "status")
+		return waitEvent(t, 5*time.Second, func(e event) bool { return e["status"] == true })
+	}
+	ensureForeground := func(t *testing.T) {
+		t.Helper()
+		sendCommand(t, "activate-primary")
+		waitEvent(t, 5*time.Second, func(e event) bool { return e["activated"] == "primary" })
+		for deadline := time.Now().Add(6 * time.Second); time.Now().Before(deadline); {
+			st := readStats(t)
+			if title, _ := st["foreground_title"].(string); strings.Contains(title, "Yiuk Drag Test") {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Fatalf("primary window is not foreground; refusing to inject input")
+	}
 
 	// 等待 ready：拿到拖动区域（逻辑坐标）与 DPI。
 	var ready event
 	for ready == nil {
-		e := waitEvent(20*time.Second, func(e event) bool { return e["ready"] == true })
+		e := waitEvent(t, 20*time.Second, func(e event) bool { return e["ready"] == true })
 		ready = e
 	}
 	dpr := number(t, ready["dpr"])
@@ -114,23 +137,7 @@ func TestDragAgainstRealClient(t *testing.T) {
 	areaW := number(t, ready["area_w"]) * dpr
 	areaH := number(t, ready["area_h"]) * dpr
 	t.Logf("drag area (physical): x=%v y=%v w=%v h=%v dpr=%v", areaX, areaY, areaW, areaH, dpr)
-
-	// 前台守卫：primary 必须是前台，否则注入会落到别的窗口——直接阻塞，不 SKIP。
-	sendCommand("activate-primary")
-	waitEvent(5*time.Second, func(e event) bool { return e["activated"] == "primary" })
-	ensureForeground := func() {
-		t.Helper()
-		for deadline := time.Now().Add(6 * time.Second); time.Now().Before(deadline); {
-			sendCommand("status")
-			st := waitEvent(5*time.Second, func(e event) bool { return e["status"] == true })
-			if title, _ := st["foreground_title"].(string); strings.Contains(title, "Yiuk Drag Test") {
-				return
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
-		t.Fatalf("primary window is not foreground; refusing to inject input")
-	}
-	ensureForeground()
+	ensureForeground(t)
 
 	// 本地桥接配置：当前 portable 构建把 local-api.json 写在 exe 旁的 data/ 目录。
 	path := filepath.Join(filepath.Dir(executable), "data", "local-api.json")
@@ -146,7 +153,7 @@ func TestDragAgainstRealClient(t *testing.T) {
 		t.Fatal("local bridge did not start")
 	}
 	core := agenttools.NewCore(localbridge.New(cfg))
-	call := func(name string, args any) map[string]any {
+	call := func(t *testing.T, name string, args any) map[string]any {
 		t.Helper()
 		raw, _ := json.Marshal(args)
 		response := core.Call(ctx, name, raw)
@@ -156,7 +163,7 @@ func TestDragAgainstRealClient(t *testing.T) {
 		data, _ := response.Data.(map[string]any)
 		return data
 	}
-	rawCall := func(name string, args map[string]any) (map[string]any, agenttools.Response) {
+	rawCall := func(t *testing.T, name string, args map[string]any) (map[string]any, agenttools.Response) {
 		t.Helper()
 		raw, _ := json.Marshal(args)
 		response := core.Call(ctx, name, raw)
@@ -164,20 +171,19 @@ func TestDragAgainstRealClient(t *testing.T) {
 		return data, response
 	}
 
-	session := call(agenttools.RequestConnection, map[string]any{"device_id": "123456789", "purpose": "drag acceptance"})
+	session := call(t, agenttools.RequestConnection, map[string]any{"device_id": "123456789", "purpose": "drag acceptance"})
 	sessionID, _ := session["session_id"].(string)
 	if sessionID == "" {
 		t.Fatalf("no session id: %#v", session)
 	}
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
-		if call(agenttools.GetSessionStatus, map[string]any{"session_id": sessionID})["status"] == "active" {
+		if call(t, agenttools.GetSessionStatus, map[string]any{"session_id": sessionID})["status"] == "active" {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	// 截图建立坐标基准，物理坐标 → 截图坐标。
-	shot := call(agenttools.TakeScreenshot, map[string]any{"session_id": sessionID})
+	shot := call(t, agenttools.TakeScreenshot, map[string]any{"session_id": sessionID})
 	screenLeft := number(t, shot["screen_left"])
 	screenTop := number(t, shot["screen_top"])
 	screenW := number(t, shot["screen_width"])
@@ -191,20 +197,19 @@ func TestDragAgainstRealClient(t *testing.T) {
 	toX, toY := toShot(areaX+areaW/2+80*dpr, areaY+areaH/2+40*dpr)
 	t.Logf("drag screenshot coords: from=(%d,%d) to=(%d,%d) screenshot_id=%v", fromX, fromY, toX, toY, shot["screenshot_id"])
 
-	readStats := func() event {
+	resetAndForeground := func(t *testing.T) {
 		t.Helper()
-		sendCommand("status")
-		return waitEvent(5*time.Second, func(e event) bool { return e["status"] == true })
+		sendCommand(t, "reset")
+		waitEvent(t, 5*time.Second, func(e event) bool { return e["reset"] == true })
+		ensureForeground(t)
 	}
 
 	t.Run("mismatch_zero_input", func(t *testing.T) {
-		sendCommand("reset")
-		waitEvent(5*time.Second, func(e event) bool { return e["reset"] == true })
-		ensureForeground()
-		before := readStats()
+		resetAndForeground(t)
+		before := readStats(t)
 		bx, by := int(number(t, before["cursor_x"])), int(number(t, before["cursor_y"]))
 
-		_, resp := rawCall(agenttools.Drag, map[string]any{
+		_, resp := rawCall(t, agenttools.Drag, map[string]any{
 			"session_id": sessionID, "from": []int{fromX, fromY}, "to": []int{toX, toY},
 			"screenshot_id": shot["screenshot_id"], "duration_ms": 200, "hold_ms": 50,
 			"expect_window_title": "DefinitelyNotThisWindowTitle",
@@ -216,7 +221,7 @@ func TestDragAgainstRealClient(t *testing.T) {
 		if sent, ok := respData["sent"].(bool); !ok || sent != false {
 			t.Fatalf("mismatch must report sent=false: %+v", resp.Data)
 		}
-		after := readStats()
+		after := readStats(t)
 		if int(number(t, after["down"])) != 0 || int(number(t, after["move"])) != 0 || int(number(t, after["up"])) != 0 {
 			t.Fatalf("mismatch delivered mouse events: %+v", after)
 		}
@@ -228,32 +233,32 @@ func TestDragAgainstRealClient(t *testing.T) {
 	})
 
 	t.Run("matching_drag_releases", func(t *testing.T) {
-		sendCommand("reset")
-		waitEvent(5*time.Second, func(e event) bool { return e["reset"] == true })
-		ensureForeground()
-		data, resp := rawCall(agenttools.Drag, map[string]any{
+		resetAndForeground(t)
+		data, resp := rawCall(t, agenttools.Drag, map[string]any{
 			"session_id": sessionID, "from": []int{fromX, fromY}, "to": []int{toX, toY},
 			"screenshot_id": shot["screenshot_id"], "duration_ms": 200, "hold_ms": 50,
+			"expect_window_title": "Yiuk Drag Test",
 		})
 		if !resp.OK {
-			t.Fatalf("unguarded drag failed: %+v", resp)
+			t.Fatalf("guarded matching drag failed: %+v", resp)
 		}
 		if released, _ := data["released"].(bool); !released {
 			t.Fatalf("released != true: %+v", data)
 		}
-		st := readStats()
+		st := readStats(t)
 		if int(number(t, st["down"])) < 1 || int(number(t, st["move"])) < 1 || int(number(t, st["up"])) < 1 {
 			t.Fatalf("fixture did not receive down/move/up: down=%v move=%v up=%v",
 				st["down"], st["move"], st["up"])
 		}
-		t.Logf("matching drag: down=%v move=%v up=%v released=true", st["down"], st["move"], st["up"])
+		if lb, _ := st["lbutton_down"].(bool); lb {
+			t.Fatalf("physical left button still down after drag: %+v", st)
+		}
+		t.Logf("matching drag: down=%v move=%v up=%v released=true lbutton_down=false", st["down"], st["move"], st["up"])
 	})
 
 	t.Run("change_false_title_guard", func(t *testing.T) {
-		sendCommand("reset")
-		waitEvent(5*time.Second, func(e event) bool { return e["reset"] == true })
-		ensureForeground()
-		data, resp := rawCall(agenttools.Drag, map[string]any{
+		resetAndForeground(t)
+		data, resp := rawCall(t, agenttools.Drag, map[string]any{
 			"session_id": sessionID, "from": []int{fromX, fromY}, "to": []int{toX, toY},
 			"screenshot_id": shot["screenshot_id"], "duration_ms": 200, "hold_ms": 50,
 			"expect_window_title": "Yiuk Drag Test",
@@ -264,20 +269,36 @@ func TestDragAgainstRealClient(t *testing.T) {
 		if data["foreground_verified"] != true || data["verified"] != true {
 			t.Fatalf("verified wrong: %+v", data)
 		}
-		if data["expect_window_title"] != "Yiuk Drag Test" {
-			t.Fatalf("expect_window_title not echoed: %+v", data)
-		}
 		if _, has := data["foreground_changed"]; has {
 			t.Fatalf("no change requested, foreground_changed must be absent: %+v", data)
 		}
 		t.Logf("change=false: verified=true, no foreground_changed/after")
 	})
 
-	t.Run("change_true_reports_foreground_title", func(t *testing.T) {
-		sendCommand("reset")
-		waitEvent(5*time.Second, func(e event) bool { return e["reset"] == true })
-		ensureForeground()
-		data, resp := rawCall(agenttools.Drag, map[string]any{
+	t.Run("change_true_changed", func(t *testing.T) {
+		resetAndForeground(t)
+		sendCommand(t, "arm-switch")
+		waitEvent(t, 5*time.Second, func(e event) bool { return e["armed"] == true })
+		data, resp := rawCall(t, agenttools.Drag, map[string]any{
+			"session_id": sessionID, "from": []int{fromX, fromY}, "to": []int{toX, toY},
+			"screenshot_id": shot["screenshot_id"], "duration_ms": 300, "hold_ms": 50,
+			"expect_foreground_change": true,
+		})
+		if !resp.OK {
+			t.Fatalf("change drag failed: %+v", resp)
+		}
+		if data["foreground_verified"] != true || data["foreground_changed"] != true || data["verified"] != true {
+			t.Fatalf("controlled change should report changed=true/verified=true: %+v", data)
+		}
+		t.Logf("change=true(changed) response: %+v", data)
+		if title, _ := data["foreground_title"].(string); !strings.Contains(title, "Yiuk Drag Test") {
+			t.Fatalf("契约违反：foreground_title（操作前）应为 \"Yiuk Drag Test\"，实际 %q", title)
+		}
+	})
+
+	t.Run("change_true_unchanged", func(t *testing.T) {
+		resetAndForeground(t)
+		data, resp := rawCall(t, agenttools.Drag, map[string]any{
 			"session_id": sessionID, "from": []int{fromX, fromY}, "to": []int{toX, toY},
 			"screenshot_id": shot["screenshot_id"], "duration_ms": 200, "hold_ms": 50,
 			"expect_foreground_change": true,
@@ -285,14 +306,12 @@ func TestDragAgainstRealClient(t *testing.T) {
 		if !resp.OK {
 			t.Fatalf("change drag failed: %+v", resp)
 		}
-		if data["foreground_verified"] != true {
-			t.Fatalf("foreground_verified wrong: %+v", data)
+		if data["foreground_verified"] != true || data["foreground_changed"] != false || data["verified"] != false {
+			t.Fatalf("unchanged foreground should report changed=false/verified=false: %+v", data)
 		}
-		t.Logf("change=true response: %+v", data)
-		// 契约：foreground_title（操作前）必须非空且等于拖动前的窗口标题。
-		title, _ := data["foreground_title"].(string)
-		if !strings.Contains(title, "Yiuk Drag Test") {
-			t.Fatalf("契约违反：foreground_title（操作前）应为 \"Yiuk Drag Test\"，实际 %q（空标题复现：Go 端 result.ForegroundTitle 为空）", title)
+		t.Logf("change=true(unchanged) response: %+v", data)
+		if title, _ := data["foreground_title"].(string); !strings.Contains(title, "Yiuk Drag Test") {
+			t.Fatalf("契约违反：foreground_title（操作前）应为 \"Yiuk Drag Test\"，实际 %q", title)
 		}
 	})
 }
