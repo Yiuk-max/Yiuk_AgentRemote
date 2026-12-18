@@ -55,9 +55,9 @@ MCP 共 28 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tool
 
 * `take_screenshot` / `click` / `move_mouse` / `press_keys` / `type_text`：全屏截图缩放、坐标换算、Unicode 输入或剪贴板投递；截图返回 `screenshot_id`，`click` 绑定时效性与变化检测。抓屏与鼠标操作优先走客户端原生通道，旧客户端自动回退脚本
 * `drag`：按住左键沿确定性路径拖动，用于移动窗口、滑块、进度条与拖拽排序；只在确认抬起后才报成功
-* `find_on_screen`：用 UIA 按文本找控件、OpenCV 灰度模板找图标，UIA 没命中时还能用 Windows OCR 兜底（`source=auto|uia|ocr`）；返回截图坐标与 `screenshot_id`，可直接交给 `click` / `drag`；`wait_until_found` 让它等到目标出现（超时是正常结果，带 `timed_out`）
+* `find_on_screen`：优先用本地 UIA 按文本找控件（读取 Name/ControlType/AutomationId/包围盒/IsEnabled/IsOffscreen，支持「搜索按钮」「Search button」这类口语后缀），OpenCV 灰度模板找图标，UIA 没命中时还能用 Windows OCR 兜底（`source=auto|uia|ocr`）；返回截图坐标与 `screenshot_id`，可直接交给 `click` / `drag`；`wait_until_found` 让它等到目标出现（超时是正常结果，带 `timed_out`）
 * `save_template`：把最近一帧截图里的一块像素存成模板（`template_id`），之后 `find_on_screen` / `click_target` 直接引用，不用每次上传图片
-* `click_target`：在设备端一笔事务里完成「定位 → 选择 → 点击」；默认 `pick=unique`，歧义或未命中时**一次鼠标按下都不发**，并带回候选与得分供 Agent 换参数。可等目标出现，等待期间每轮释放设备锁
+* `click_target`：在设备端一笔事务里完成「定位 → 选择 → 点击」；优先本地 UIA（命中按钮时直接用 `InvokePattern` 激活，不移动鼠标），不支持再回退点包围盒中心；图像/模板走 OpenCV。默认 `pick=unique`，歧义或未命中时**一次鼠标按下都不发**，并带回候选与得分供 Agent 换参数。可等目标出现，等待期间每轮释放设备锁
 * `list_windows` / `window_at`：枚举顶层窗口，或按截图坐标查窗口，返回句柄、标题、类名、进程名与物理屏幕坐标矩形；只读且幂等，旧客户端返回 `UNSUPPORTED_CLIENT`
 * `wait` / `wait_for`：本地等待与设备侧条件等待
 * `ask_user` / `get_user_reply`：在已授权会话中弹窗询问设备用户，提供单选项并始终允许自由输入，明确区分回复、取消、超时和断线
@@ -76,6 +76,10 @@ MCP 共 28 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tool
 * 全链路 TLS 1.2+，客户端支持按 SHA-256 指纹固定服务端证书
 
 ## 接入
+
+客户端设置页只需填写服务器地址：默认 `103.185.248.64:29564`，也可以直接粘贴网站 URL（自动归一化为 host:port，没写端口默认 `29564`）；玩家密码已内置，不再需要填写，设置页的「恢复默认」可一键恢复默认地址与 TLS 开关。
+
+客户端是单实例的：已经打开（包括最小化或收在托盘）时再次启动，不会启动第二份，而是恢复并唤起已有主窗口。
 
 设备端只有 Windows（绿色目录，无安装器）。操作者侧是标准 MCP stdio，任一宿主都能接：
 

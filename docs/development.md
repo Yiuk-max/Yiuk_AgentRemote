@@ -376,7 +376,9 @@ docker run -d --name yiuk-gateway --network yiuk --restart unless-stopped -e YIU
 
 平台配置：**exe 同级的 `data/platform-client.json`**（绿色版，跟着程序目录走）；`data/` 不可写时才回退 `%LOCALAPPDATA%/Yiuk/DeviceAssist`。升级时会从旧位置复制身份与配置一次，之后旧目录只读不写。MCP（`yiuk-mcp.exe`）用同一套规则：`<exe>/data/` 优先，旧路径作为回退读取。
 
-自签名证书：设置页填服务器地址（部署脚本默认 `:29564`，`configs/platform.yaml` 为 `:25664`）→ 首次连接显示证书名称与 SHA-256 指纹 → 「信任此证书」后固定指纹。更换地址清除旧指纹；证书变更显示警告。指纹同步到 MCP 配置的 `pinned_cert_sha256`。
+客户端设置页只需填写**服务器地址**（默认 `103.185.248.64:29564`，可粘贴 `https://host:port/` 或 `wss://...` 等网站 URL，自动归一化成 `host:port`，缺端口补 `29564`）；玩家密码不再由用户填写，内置默认值 `Yiuk29564`（仅测试/自定义部署可用 `YIUK_PLATFORM_PASSWORD` 环境变量覆盖），`identity.json` 与 `platform-client.json` 都不再保存玩家密码；Go 侧 `platformclient` 在 `platform-client.json` 缺少 `player_password` 时回退到同一个内置默认值。设置页「恢复默认」按钮会把地址恢复为 `103.185.248.64:29564`、TLS 恢复为开启、玩家密码恢复为内置默认值，并在地址变化时清除旧证书指纹。
+
+自签名证书：首次连接显示证书名称与 SHA-256 指纹 → 「信任此证书」后固定指纹。更换地址清除旧指纹；证书变更显示警告。指纹同步到 MCP 配置的 `pinned_cert_sha256`。
 
 ## 8. Agent MCP 配置
 
@@ -401,7 +403,7 @@ docker run -d --name yiuk-gateway --network yiuk --restart unless-stopped -e YIU
 - 平台服务完全内存化，重启后临时密码、会话、任务全部失效。
 - 原生截图临时文件由客户端回收（每会话最多 5 张、会话结束全删），服务端不记录截图路径。
 - 终态的任务与传输记录按 `terminal_record_retain_sec`（默认 900 秒）回收，保留输出总量受 `terminal_output_retain_bytes`（默认 64 MiB）限制；回收后 `get_command_result` 对老任务返回 `TASK_NOT_FOUND`。会话记录不回收，关闭后仍可查状态。
-- 每套部署使用独立的随机 `player_password`，不要与其他服务复用。
+- 每套部署使用独立的随机 `player_password`，不要与其他服务复用；客户端内置默认玩家密码与默认部署（`103.185.248.64:29564` / `Yiuk29564`）配套，公网/多租户部署必须同时更换服务端密码与客户端构建内置值（或仅在受控测试中用 `YIUK_PLATFORM_PASSWORD` 覆盖）。
 - 管理端口由防火墙限制为可信运维终端。
 - 生产环境使用 TLS 并校验证书，明文模式仅本机测试。
 

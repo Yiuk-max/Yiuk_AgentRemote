@@ -266,6 +266,18 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     gClock.start();
 
+    // ---- S0 默认设置与地址归一化 ----
+    check(PlatformClient::defaultAddress() == QStringLiteral("103.185.248.64:29564"),
+          QStringLiteral("默认服务器地址是 103.185.248.64:29564"));
+    check(PlatformClient::normalizeAddress(QStringLiteral(" https://103.185.248.64:29564/ ")) ==
+              QStringLiteral("103.185.248.64:29564"),
+          QStringLiteral("填网站 URL 会归一化为 host:port"));
+    check(PlatformClient::normalizeAddress(QStringLiteral("wss://example.com:29564/path")) ==
+              QStringLiteral("example.com:29564"),
+          QStringLiteral("wss:// 与路径会被去掉"));
+    check(PlatformClient::normalizeAddress(QStringLiteral("example.com")) == QStringLiteral("example.com:29564"),
+          QStringLiteral("没写端口时补默认端口 29564"));
+
     // ---- S1 正常连接 ----
     {
         FakePlatform platform;

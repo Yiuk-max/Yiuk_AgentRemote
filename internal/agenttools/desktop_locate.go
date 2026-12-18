@@ -85,6 +85,9 @@ type locateMatch struct {
 	Source      string  `json:"source"`
 	Text        string  `json:"text"`
 	ControlType string  `json:"control_type"`
+	// UIA 候选额外带 AutomationId 与 IsEnabled；OCR / OpenCV 候选为空/缺省。
+	AutomationID string `json:"automation_id"`
+	Enabled      *bool  `json:"enabled"`
 }
 
 func (m locateMatch) toMap() map[string]any {
@@ -99,6 +102,12 @@ func (m locateMatch) toMap() map[string]any {
 	}
 	if len(m.Center) == 2 {
 		entry["center"] = m.Center
+	}
+	if m.AutomationID != "" {
+		entry["automation_id"] = m.AutomationID
+	}
+	if m.Enabled != nil {
+		entry["enabled"] = *m.Enabled
 	}
 	return entry
 }

@@ -249,13 +249,23 @@ int main(int argc, char **argv) {
         std::printf("SKIP lost foreground before the unique case\n");
         return 2;
     }
+    POINT cursorBefore{};
+    POINT cursorAfter{};
+    GetCursorPos(&cursorBefore);
     data = QJsonObject();
     code = clickTarget(&service, QStringLiteral("yiuk-unique-probe"), QStringLiteral("best"), false, &data);
+    GetCursorPos(&cursorAfter);
     pumpFor(400);
     check(code.isEmpty(), QStringLiteral("unique label is clicked with pick=best"));
     check(clicks[0] == 1, QStringLiteral("the unique button received the click"));
     check(data.value(QStringLiteral("candidate_count")).toInt() == 1,
           QStringLiteral("unique label reports a single candidate"));
+    // UIA 优先：支持 InvokePattern 的按钮不走 SendInput，鼠标不会被移动。
+    check(data.value(QStringLiteral("action")).toString() == QStringLiteral("invoke") &&
+              data.value(QStringLiteral("invoked")).toBool(),
+          QStringLiteral("UIA button is activated through InvokePattern"));
+    check(cursorBefore.x == cursorAfter.x && cursorBefore.y == cursorAfter.y,
+          QStringLiteral("UIA invoke does not move the mouse pointer"));
 
     // 5) 落点必须是命中框中心：与 find_on_screen 的 center 同一算法。
     const QJsonObject picked = data.value(QStringLiteral("picked")).toObject();

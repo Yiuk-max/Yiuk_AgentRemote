@@ -45,6 +45,34 @@ QString makeTemporaryPassword() {
 }
 } // namespace
 
+QString PlatformClient::defaultAddress() {
+    return QStringLiteral("103.185.248.64:29564");
+}
+
+QString PlatformClient::defaultPlayerPassword() {
+    return QStringLiteral("Yiuk29564");
+}
+
+QString PlatformClient::normalizeAddress(const QString &raw) {
+    QString value = raw.trimmed();
+    if (value.isEmpty()) return value;
+    static const char *const schemes[] = {"wss://", "ws://", "https://", "http://"};
+    for (const char *scheme : schemes) {
+        const QLatin1String prefix(scheme);
+        if (value.startsWith(prefix, Qt::CaseInsensitive)) {
+            value = value.mid(prefix.size()).trimmed();
+            break;
+        }
+    }
+    const int slash = value.indexOf(QLatin1Char('/'));
+    if (slash >= 0) value = value.left(slash);
+    const int query = value.indexOf(QLatin1Char('?'));
+    if (query >= 0) value = value.left(query);
+    value = value.trimmed();
+    if (!value.isEmpty() && !value.contains(QLatin1Char(':'))) value += QStringLiteral(":29564");
+    return value;
+}
+
 PlatformClient::PlatformClient(QObject *parent) : QObject(parent) {
     QNetworkProxyFactory::setUseSystemConfiguration(true);
     heartbeatTimer_.setInterval(15000);
@@ -105,7 +133,7 @@ void PlatformClient::connectToPlatform() {
         setState(QStringLiteral("disconnected"));
         return;
     }
-    const QString address = config_.address.trimmed();
+    const QString address = normalizeAddress(config_.address);
     const int portSeparator = address.lastIndexOf(QLatin1Char(':'));
     if (portSeparator <= 0) {
         emit connectionError(QStringLiteral("平台地址必须为 host:port"));

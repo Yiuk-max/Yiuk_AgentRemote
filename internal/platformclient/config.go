@@ -16,6 +16,10 @@ const configFileName = "platform-client.json"
 // minOperatorPasswordLen 与服务端配置的密码最小长度一致，避免拒绝平台可接受的密码
 const minOperatorPasswordLen = 8
 
+// DefaultOperatorPassword 是内置玩家密码：用户只需要在客户端填写服务器地址，
+// platform-client.json 可以只写 address（玩家密码缺省时用这个默认值）。
+const DefaultOperatorPassword = "Yiuk29564"
+
 // 心跳默认值：操作端连接在工具调用之间处于空闲状态；平台会在连接静默超过 heartbeat_timeout_sec（默认 45 秒）后将其关闭，因此心跳应在此期限内发送
 const (
 	defaultHeartbeatIntervalSeconds = 15
@@ -69,6 +73,9 @@ func New(config Config) (*Client, error) {
 	config.Address = strings.TrimSpace(config.Address)
 	if config.Address == "" {
 		return nil, errors.New("platform client address is required")
+	}
+	if config.OperatorPassword == "" {
+		config.OperatorPassword = DefaultOperatorPassword
 	}
 	if len(config.OperatorPassword) < minOperatorPasswordLen {
 		return nil, fmt.Errorf("platform client player_password must be at least %d characters", minOperatorPasswordLen)

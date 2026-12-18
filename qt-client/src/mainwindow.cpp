@@ -7,6 +7,16 @@
 #include <QEvent>
 #include <QScrollBar>
 
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include <algorithm>
 
 
@@ -180,9 +190,43 @@ void MainWindow::setupSystemTray() {
 
 
 void MainWindow::showMainWindow() {
+    setWindowState((windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
     showNormal();
     raise();
     activateWindow();
+#ifdef Q_OS_WIN
+    const HWND hwnd = reinterpret_cast<HWND>(winId());
+    if (hwnd != nullptr) {
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        ShowWindow(hwnd, SW_SHOW);
+        // 前台锁：从另一个进程/后台唤起时，直接 SetForegroundWindow 可能被 Windows 拒绝。
+        // 临时关联当前前台线程，并用一次 topmost 切换把窗口可靠地带到最前面。
+        const HWND foreground = GetForegroundWindow();
+        const DWORD foregroundThread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
+        const DWORD currentThread = GetCurrentThreadId();
+        const bool attached = foregroundThread != 0 && foregroundThread != currentThread &&
+                              AttachThreadInput(foregroundThread, currentThread, TRUE);
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        if (GetForegroundWindow() != hwnd) {
+            // 新版 Windows 的前台锁仍可能拦住 SetForegroundWindow；
+            // 模拟一次 Alt 轻敲后重试，这是不抢占其他应用焦点的常规做法。
+            INPUT altDown{};
+            altDown.type = INPUT_KEYBOARD;
+            altDown.ki.wVk = VK_MENU;
+            SendInput(1, &altDown, sizeof(INPUT));
+            SetForegroundWindow(hwnd);
+            INPUT altUp{};
+            altUp.type = INPUT_KEYBOARD;
+            altUp.ki.wVk = VK_MENU;
+            altUp.ki.dwFlags = KEYEVENTF_KEYUP;
+            SendInput(1, &altUp, sizeof(INPUT));
+        }
+        if (attached) AttachThreadInput(foregroundThread, currentThread, FALSE);
+    }
+#endif
 }
 
 

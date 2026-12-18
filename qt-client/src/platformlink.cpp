@@ -54,22 +54,26 @@ void MainWindow::loadPlatformConfig() {
     platformConfig.capabilities = nativeOps ? nativeOps->capabilities() : QStringList{};
     platformConfig.clientVersion = QStringLiteral(YIUK_CLIENT_VERSION);
     platformConfig.temporaryPassword = generateTemporaryPassword(32);
-    platformConfig.address = identity.value("address").toString();
+    const QString storedAddress = identity.value("address").toString();
+    platformConfig.address = PlatformClient::normalizeAddress(
+        storedAddress.trimmed().isEmpty() ? PlatformClient::defaultAddress() : storedAddress);
     platformConfig.tls = identity.value("tls").toBool(true);
     platformConfig.caFile = identity.value("ca_file").toString();
     platformConfig.pinnedFingerprint = identity.value("certificate_fingerprint").toString();
     platformConfig.passwordVersion = identity.value("password_version").toInt(1);
-    platformConfig.playerPassword = SecureStore::unprotect(identity.value("player_password").toString());
+    // 玩家密码不再由用户填写，也不再从旧配置读取：统一用内置默认值
+    //（仅测试/高级部署可用 YIUK_PLATFORM_PASSWORD 环境变量覆盖）。
+    const QString envPassword = qEnvironmentVariable("YIUK_PLATFORM_PASSWORD");
+    platformConfig.playerPassword =
+        envPassword.isEmpty() ? PlatformClient::defaultPlayerPassword() : envPassword;
     const QString storedPassword = SecureStore::unprotect(identity.value("temporary_password").toString());
     if (!storedPassword.isEmpty()) platformConfig.temporaryPassword = storedPassword;
     temporaryPassword = platformConfig.temporaryPassword;
     passwordVersion = platformConfig.passwordVersion;
     platform->setConfig(platformConfig);
     const QSignalBlocker blockAddress(platformAddress);
-    const QSignalBlocker blockPassword(platformPassword);
     const QSignalBlocker blockTls(platformTls);
     if (platformAddress) platformAddress->setText(platformConfig.address);
-    if (platformPassword) platformPassword->setText(platformConfig.playerPassword);
     if (platformTls) platformTls->setChecked(platformConfig.tls);
     if (passwordValue) passwordValue->setText(passwordVisible ? formatTemporaryPassword(temporaryPassword) : "********");
     writeMcpPlatformClientConfig(platformConfig);
@@ -83,8 +87,16 @@ void MainWindow::savePlatformConfig() {
     platformConfig.deviceName = QSysInfo::machineHostName();
     platformConfig.temporaryPassword = temporaryPassword;
     platformConfig.passwordVersion = passwordVersion;
-    if (platformAddress) platformConfig.address = platformAddress->text().trimmed();
-    if (platformPassword) platformConfig.playerPassword = platformPassword->text();
+    if (platformAddress) {
+        const QString address = PlatformClient::normalizeAddress(platformAddress->text());
+        platformConfig.address = address;
+        if (address != platformAddress->text()) {
+            const QSignalBlocker block(platformAddress);
+            platformAddress->setText(address);
+        }
+    }
+    if (platformConfig.playerPassword.isEmpty())
+        platformConfig.playerPassword = PlatformClient::defaultPlayerPassword();
     if (platformTls) platformConfig.tls = platformTls->isChecked();
     platformConfig.enabled = true;
     platformConfig.allowInsecure = false;
@@ -99,7 +111,8 @@ void MainWindow::savePlatformConfig() {
         {"device_name", platformConfig.deviceName},
                 {"ttl_seconds", platformConfig.ttlSeconds},
         {"password_version", platformConfig.passwordVersion},
-        {"player_password", SecureStore::protect(platformConfig.playerPassword)},
+        // 玩家密码改为内置默认值，不再写入身份文件（旧文件里的残留字段会被删掉）。
+        {"player_password", QJsonValue::Null},
         {"temporary_password", SecureStore::protect(platformConfig.temporaryPassword)},
         {"address", platformConfig.address},
         {"tls", platformConfig.tls},
@@ -125,7 +138,7 @@ QString MainWindow::mcpSetupPromptText() const {
         "1. 检查该文件存在，并将 yiuk-mcp.exe 复制到你管理的本地工具目录；不要移动或覆盖原文件。\n"
         "2. 按当前 Agent 的 MCP 配置格式注册一个名为 agentremote 的 stdio MCP Server，command 指向复制后的 yiuk-mcp.exe，args 为空。不要假设 MCP 配置格式或路径对所有 Agent 通用；先识别当前 Agent 并使用它自己的注册方式。\n"
         "3. 本机平台连接配置由 Yiuk 客户端维护，位置为：\n%2\n"
-        "   其中包含平台地址、Player 密码和 TLS 设置。不要在 MCP 配置里复制、输出或泄露密码；MCP Server 会从该配置文件读取连接信息。\n"
+        "   其中包含平台地址与 TLS 设置；玩家密码由客户端内置，不需要填写。MCP Server 会从该配置文件读取连接信息。\n"
         "4. 检查 MCP 配置语法并告知我如何重启/重新加载当前 Agent 以启用工具。不要擅自修改平台地址、凭据或 TLS 安全选项。\n\n"
         "可用工具包括 list_devices、get_device_status、request_connection、run_command、execute_command、get_command_result、download_file、upload_file、cancel_command、close_session、ask_user、get_user_reply、press_keys、move_mouse、wait、wait_for、list_dir 和 stat_path。远程操作前先确认目标设备与任务；没有有效临时密码时，连接请求需要目标设备所有者批准。"
     ).arg(sourceExe, clientConfig);
@@ -133,13 +146,14 @@ QString MainWindow::mcpSetupPromptText() const {
 
 
 // 将 Qt 平台连接配置转换并写入 Go MCP 客户端使用的 platform-client.json。
+// 只写地址与 TLS 设置：玩家密码不再由用户填写，也不写进这个文件（MCP 侧用内置默认值）。
 bool MainWindow::writeMcpPlatformClientConfig(const PlatformClient::Config &platformConfig) {
-    if (platformConfig.address.trimmed().isEmpty() || platformConfig.playerPassword.isEmpty()) return false;
+    const QString address = PlatformClient::normalizeAddress(platformConfig.address);
+    if (address.isEmpty()) return false;
     const QString root = yiukConfigRoot();
     if (!QDir().mkpath(root)) return false;
     QJsonObject object{
-        {"address", platformConfig.address.trimmed()},
-        {"player_password", platformConfig.playerPassword},
+        {"address", address},
         {"timeout_seconds", 30},
     };
     if (platformConfig.tls) {

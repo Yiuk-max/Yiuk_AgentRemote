@@ -225,6 +225,12 @@ bool saveYiukIdentity(const QJsonObject &patch) {
     const QString path = existingOrDefaultConfigPath(QStringLiteral("identity.json"));
     QJsonObject identity = readJsonObject(path);
     if (identity.isEmpty()) identity = loadLegacyIdentity();
-    for (auto it = patch.begin(); it != patch.end(); ++it) identity.insert(it.key(), it.value());
+    for (auto it = patch.begin(); it != patch.end(); ++it) {
+        // 显式 null 表示删除字段（用于清理不再使用的旧配置项）。
+        if (it.value().isNull())
+            identity.remove(it.key());
+        else
+            identity.insert(it.key(), it.value());
+    }
     return writeJsonObject(path, identity);
 }

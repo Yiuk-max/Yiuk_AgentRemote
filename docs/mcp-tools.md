@@ -53,8 +53,18 @@
   截图坐标，直接把 `screenshot_id` 一起交给 `click` / `drag`。`region` 用 `[left,top,right,bottom]`
   截图坐标缩小范围；`match=exact` 走精确匹配；文字匹配已归一化全半角、大小写与空白
   （OCR 的"收 藏"也能命中）。
+- **UIA 优先，本地输入不加新工具**。文本定位先查前台窗口的控制视图，读取 Name、ControlType、
+  AutomationId、BoundingRectangle（物理屏幕坐标）、IsEnabled、IsOffscreen，密码框直接跳过；
+  `matches[]` 额外带 `automation_id` / `enabled`（OCR/OpenCV 不伪造这两个字段）。
+  「搜索按钮」「Search button」「the Search button」这类口语查询会拆成可访问名 `搜索`/`Search`
+  加控件类型 Button 再匹配（显式 `control_type` 优先；单独一个「按钮」不拆）；OCR 兜底也使用
+  拆分后的名字。`click_target` 命中 UIA 元素且是左键单击时，优先用 `InvokePattern.Invoke()`
+  直接激活（不移动鼠标、不发 SendInput），元素被禁用/不支持/已变化时回退到点击包围盒中心；
+  结果里的 `action`（`invoke` / `click`）与 `invoked` 说明实际走了哪条路径。`expect_window_title`
+  断言在 Invoke 之前校验。
 - **文字定位可以用 OCR 兜底**。`find_on_screen` / `click_target` 的 `source`：`auto`（默认，UIA 优先，
-  没命中再对同一帧做 Windows OCR）/ `uia` / `ocr`。OCR 命中的 `matches[].source` 是 `ocr`，词框已
+  没命中再对同一帧做 Windows OCR；仍然找不到时由 Agent 用 `take_screenshot` 自己兜底）/ `uia` /
+  `ocr`。图像/模板分支固定走 OpenCV。OCR 命中的 `matches[].source` 是 `ocr`，词框已
   去掉中文的字间空格；缺语言包时 `source=ocr` 返回 `OCR_UNAVAILABLE`（带安装 hint），`auto` 只把原因
   放进 `ocr_note`，不改变结果。OCR 读不到控件类型，`control_type` 只作用于 UIA。
 - **`source` 与 `requested_source` 都回报，但只在两种工具的成功信封里都成立**。
@@ -108,7 +118,7 @@
 
 | 优先级 | 内容 | 状态 |
 | --- | --- | --- |
-| P1 | UIA `find_element` / `invoke_element` / `set_element_value` | spike 已做，结论：做。实测 exact 定位 92%、模糊 + 打分 92%，`Invoke` / `Value` 端到端可用；不能全树遍历（1.5~4.2 ms/节点）。复现脚本：[`spike/uia/`](../spike/uia/README.md) |
+| P1 | UIA `find_element` / `invoke_element` / `set_element_value` | 已做前两项且不改 AI 工具面：`find_on_screen` 读 Name/ControlType/AutomationId/BoundingRectangle/IsEnabled/IsOffscreen 并支持「搜索按钮」口语后缀；`click_target` 对支持 InvokePattern 的 UIA 元素优先 `Invoke()`，不支持再点中心。`set_element_value`（ValuePattern）未做，`type_text` 仍走输入通道。spike：[`spike/uia/`](../spike/uia/README.md) |
 | P1 | 按键落地验收：`press_keys` / `type_text` 本机测试时前台被子系统通知窗口抢走，需在安静的桌面重跑 | 未验证 |
 | P2 | `take_screenshot` 的 `window` / `region`（含裁剪放大，便于定位小目标） | 待做（`todo.md` 31） |
 | P2 | 图像模板匹配加掩膜 + 多尺度，消除背景与 DPI 对 NCC 分数的稀释 | 待做（`todo.md` 32/33） |

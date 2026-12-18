@@ -323,3 +323,60 @@ func TestClickTargetOmitsNearbyFindingsWhenClientDoesNotSendThem(t *testing.T) {
 		t.Fatalf("requested_source defaults to auto, got %v", data["requested_source"])
 	}
 }
+
+// 新客户端通过 UIA InvokePattern 直接激活按钮时不发送鼠标输入：
+// action/invoked 与 UIA 候选的 automation_id/enabled 必须原样透传给 Agent。
+func TestClickTargetReportsUiaInvokeResult(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {
+		return json.RawMessage(`{"captured":true,"screenshot_id":"aabbccddee11",` +
+			`"layout_version":"0123456789abcdef","width":2560,"height":1600,"screen_left":0,"screen_top":0,` +
+			`"screen_width":2560,"screen_height":1600,` +
+			`"matches":[{"bbox":[100,200,180,240],"center":[140,220],"score":1.0,"source":"uia",` +
+			`"text":"搜索","control_type":"Button","automation_id":"SearchButton","enabled":true}],` +
+			`"picked":{"index":1,"bbox":[100,200,180,240],"center":[140,220],"score":1.0,"source":"uia",` +
+			`"text":"搜索","control_type":"Button","automation_id":"SearchButton","enabled":true},` +
+			`"candidate_count":1,"x":140,"y":220,"screen_x":140,"screen_y":220,"button":"left","double":false,` +
+			`"foreground_title":"记事本","detect_change":false,"source":"uia","requested_source":"auto",` +
+			`"action":"invoke","invoked":true,"elapsed_ms":40}`), nil
+	}
+	core := NewCore(backend)
+	response := core.Call(context.Background(), ClickTarget, json.RawMessage(
+		`{"session_id":"s1","text":"搜索按钮"}`))
+	if !response.OK {
+		t.Fatalf("click_target failed: %#v", response)
+	}
+	data, _ := response.Data.(map[string]any)
+	if data["action"] != "invoke" || data["invoked"] != true {
+		t.Fatalf("invoke action missing: %#v", data)
+	}
+	picked, _ := data["picked"].(map[string]any)
+	if picked["automation_id"] != "SearchButton" || picked["enabled"] != true {
+		t.Fatalf("UIA candidate fields missing: %#v", picked)
+	}
+	matches, _ := data["matches"].([]map[string]any)
+	if len(matches) != 1 || matches[0]["automation_id"] != "SearchButton" {
+		t.Fatalf("match fields missing: %#v", data["matches"])
+	}
+}
+
+// 旧客户端没有 action/invoked 字段：返回形状不新增空值。
+func TestClickTargetOmitsInvokeFieldsForOldClients(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {
+		return clickTargetEnvelope(), nil
+	}
+	core := NewCore(backend)
+	response := core.Call(context.Background(), ClickTarget, json.RawMessage(
+		`{"session_id":"s1","text":"收藏"}`))
+	if !response.OK {
+		t.Fatalf("click_target failed: %#v", response)
+	}
+	data, _ := response.Data.(map[string]any)
+	if _, ok := data["action"]; ok {
+		t.Fatalf("action must be absent for old clients: %#v", data["action"])
+	}
+	if _, ok := data["invoked"]; ok {
+		t.Fatalf("invoked must be absent for old clients: %#v", data["invoked"])
+	}
+}

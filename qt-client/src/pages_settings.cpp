@@ -2,6 +2,8 @@
 
 #include "yiukdialog.h"
 
+#include <QSignalBlocker>
+
 
 QWidget *MainWindow::createSettingsPage() {
     QVBoxLayout *layout = nullptr;
@@ -66,14 +68,9 @@ QWidget *MainWindow::createSettingsPage() {
     platformAddress = new QLineEdit;
     platformAddress->setObjectName("settingsField");
     platformAddress->setMinimumHeight(32);
-    platformAddress->setPlaceholderText("agentremote.example.com:25664");
+    platformAddress->setPlaceholderText(PlatformClient::defaultAddress());
+    platformAddress->setToolTip("填服务器地址即可，例如 103.185.248.64:29564");
     addFormRow(platformLayout, "服务器地址", platformAddress);
-
-    platformPassword = new QLineEdit;
-    platformPassword->setObjectName("settingsField");
-    platformPassword->setMinimumHeight(32);
-    platformPassword->setEchoMode(QLineEdit::Password);
-    addFormRow(platformLayout, "Player 密码", platformPassword);
 
     platformTls = new QCheckBox("使用 TLS");
     platformTls->setChecked(true);
@@ -85,6 +82,9 @@ QWidget *MainWindow::createSettingsPage() {
     platformConnectButton = makePrimaryButton(QStringLiteral("连接平台"), 40);
     platformConnectButton->setMinimumWidth(120);
     platformActionRow->addWidget(platformConnectButton);
+    auto *resetDefaults = makeButton(QStringLiteral("恢复默认"));
+    resetDefaults->setMinimumHeight(40);
+    platformActionRow->addWidget(resetDefaults);
     platformActionRow->addStretch();
     platformLayout->addLayout(platformActionRow);
     settingsContentLayout->addWidget(platformSection);
@@ -134,19 +134,45 @@ QWidget *MainWindow::createSettingsPage() {
         refreshPlatformUi();
     });
     connect(platformAddress, &QLineEdit::editingFinished, this, [this] {
-        if (platform && platformAddress) {
-            PlatformClient::Config cfg = platform->config();
-            const QString address = platformAddress->text().trimmed();
-            if (cfg.address.trimmed() != address) {
-                // 不同服务器代表不同身份，不能沿用之前对证书的信任
-                cfg.pinnedFingerprint.clear();
-                platform->setConfig(cfg);
+        if (platformAddress) {
+            const QString address = PlatformClient::normalizeAddress(platformAddress->text());
+            if (address != platformAddress->text()) {
+                const QSignalBlocker block(platformAddress);
+                platformAddress->setText(address);
+            }
+            if (platform) {
+                PlatformClient::Config cfg = platform->config();
+                if (PlatformClient::normalizeAddress(cfg.address) != address) {
+                    // 不同服务器代表不同身份，不能沿用之前对证书的信任
+                    cfg.pinnedFingerprint.clear();
+                    platform->setConfig(cfg);
+                }
             }
         }
         savePlatformConfig();
     });
-    connect(platformPassword, &QLineEdit::editingFinished, this, [this] { savePlatformConfig(); });
     connect(platformTls, &QCheckBox::toggled, this, [this] { savePlatformConfig(); });
+    connect(resetDefaults, &QPushButton::clicked, this, [this] {
+        const QString address = PlatformClient::defaultAddress();
+        if (platformAddress) {
+            const QSignalBlocker block(platformAddress);
+            platformAddress->setText(address);
+        }
+        if (platformTls) {
+            const QSignalBlocker block(platformTls);
+            platformTls->setChecked(true);
+        }
+        if (platform) {
+            PlatformClient::Config cfg = platform->config();
+            if (PlatformClient::normalizeAddress(cfg.address) != address) cfg.pinnedFingerprint.clear();
+            cfg.address = address;
+            cfg.tls = true;
+            cfg.playerPassword = PlatformClient::defaultPlayerPassword();
+            platform->setConfig(cfg);
+        }
+        savePlatformConfig();
+        showStatusMessage("已恢复默认设置", 2500);
+    });
     connect(clearHistory, &QPushButton::clicked, this, [this] {
         if (!askConfirm(this, "清除本地记录",
                         "清除所有本机会话和任务记录？正在运行的任务不受影响，且无法恢复。",

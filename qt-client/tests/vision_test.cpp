@@ -292,6 +292,66 @@ void testTextNormalization() {
           QStringLiteral("unknown control type has no id"));
 }
 
+void testTextQueryParsing() {
+    using namespace yiuk::vision;
+
+    // 口语查询：Name 含「搜索」且类型为 Button。
+    const ParsedTextQuery zh = parseTextQuery(QStringLiteral("搜索按钮"), QString());
+    check(zh.needle == QStringLiteral("搜索") && zh.controlTypeId == controlTypeId(QStringLiteral("Button")) &&
+              zh.roleStripped,
+          QStringLiteral("Chinese role suffix is split from the accessible name"));
+    const ParsedTextQuery en = parseTextQuery(QStringLiteral("the Search button"), QString());
+    check(en.needle == QStringLiteral("Search") && en.controlTypeId == controlTypeId(QStringLiteral("Button")),
+          QStringLiteral("English role suffix and leading article are stripped"));
+    const ParsedTextQuery spaced = parseTextQuery(QStringLiteral("保存 按钮"), QString());
+    check(spaced.needle == QStringLiteral("保存") && spaced.roleStripped,
+          QStringLiteral("role suffix works with a space before it"));
+
+    // 不能误伤：整句就是角色名 / 普通文本 / 显式类型优先级。
+    const ParsedTextQuery loneZh = parseTextQuery(QStringLiteral("按钮"), QString());
+    check(!loneZh.roleStripped && loneZh.needle == QStringLiteral("按钮") && loneZh.controlTypeId == 0,
+          QStringLiteral("a bare role word stays the query text"));
+    const ParsedTextQuery loneRadio = parseTextQuery(QStringLiteral("单选按钮"), QString());
+    check(!loneRadio.roleStripped && loneRadio.needle == QStringLiteral("单选按钮"),
+          QStringLiteral("a bare compound role word is not partially stripped"));
+    const ParsedTextQuery loneEn = parseTextQuery(QStringLiteral("button"), QString());
+    check(!loneEn.roleStripped && loneEn.needle == QStringLiteral("button"),
+          QStringLiteral("a bare English role word stays the query text"));
+    const ParsedTextQuery plain = parseTextQuery(QStringLiteral("收藏"), QString());
+    check(!plain.roleStripped && plain.needle == QStringLiteral("收藏") && plain.controlTypeId == 0,
+          QStringLiteral("plain text is left unchanged"));
+    const ParsedTextQuery explicitSame = parseTextQuery(QStringLiteral("搜索按钮"), QStringLiteral("Button"));
+    check(explicitSame.roleStripped && explicitSame.needle == QStringLiteral("搜索"),
+          QStringLiteral("a matching explicit control_type still strips the role suffix"));
+    const ParsedTextQuery explicitOther = parseTextQuery(QStringLiteral("搜索按钮"), QStringLiteral("Edit"));
+    check(!explicitOther.roleStripped && explicitOther.needle == QStringLiteral("搜索按钮") &&
+              explicitOther.controlTypeId == controlTypeId(QStringLiteral("Edit")),
+          QStringLiteral("a conflicting explicit control_type keeps the full text"));
+
+    // 匹配：名称 > AutomationId；类型过滤优先。
+    TextElementInfo element;
+    element.name = QStringLiteral("搜索");
+    element.controlTypeId = controlTypeId(QStringLiteral("Button"));
+    check(textElementMatchScore(zh, element, false) == 1.0,
+          QStringLiteral("exact name match scores 1.0"));
+    element.name = QStringLiteral("高级搜索");
+    check(textElementMatchScore(zh, element, false) == 0.9,
+          QStringLiteral("contained name match scores 0.9"));
+    check(textElementMatchScore(zh, element, true) == 0.0,
+          QStringLiteral("exact mode rejects contained names"));
+    element.controlTypeId = controlTypeId(QStringLiteral("Edit"));
+    check(textElementMatchScore(zh, element, false) == 0.0,
+          QStringLiteral("implicit role filters out other control types"));
+    TextElementInfo byId;
+    byId.automationId = QStringLiteral("SearchBox");
+    const ParsedTextQuery idQuery = parseTextQuery(QStringLiteral("SearchBox"), QString());
+    check(textElementMatchScore(idQuery, byId, false) == 0.86,
+          QStringLiteral("AutomationId exact match scores 0.86"));
+    const ParsedTextQuery idPart = parseTextQuery(QStringLiteral("search"), QString());
+    check(textElementMatchScore(idPart, byId, false) == 0.80,
+          QStringLiteral("AutomationId contains match scores 0.80"));
+}
+
 void testTextSearchOnDesktop() {
     // 在真实桌面上查一个几乎不可能存在的字符串：只验证 UIA 链路能跑通并给出空结果。
     yiuk::vision::TextQuery query;
@@ -1208,6 +1268,7 @@ int main(int argc, char **argv) {
     testTemplateMatching();
     testTemplateMatchingOnFiles();
     testTextNormalization();
+    testTextQueryParsing();
     testPickTarget();
     testRequestParsing();
     testOcrMatching();

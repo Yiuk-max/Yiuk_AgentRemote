@@ -51,6 +51,10 @@ struct TargetCandidate {
     QString text;
     QString source;
     QString controlType;
+    // 仅 UIA 候选有值：AutomationId / 是否启用 / 是否支持 InvokePattern。
+    QString automationId;
+    bool enabled = true;
+    bool invokable = false;
     QPoint center() const { return QPoint(bbox.left() + bbox.width() / 2, bbox.top() + bbox.height() / 2); }
 };
 

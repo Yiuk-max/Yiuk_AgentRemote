@@ -59,9 +59,11 @@ QJsonObject capturedPayload(const ScreenGeometry &geometry, const QString &scree
 }
 
 // 一个视觉命中（UIA / OCR / OpenCV）的统一 JSON 形状。
+// automationId / enabled 只有 UIA 候选才有值（OCR / OpenCV 不伪造控件属性）。
 QJsonObject matchJson(const QRect &rect, double score, const QString &source, const QString &text,
-                      const QString &controlType) {
-    return QJsonObject{
+                      const QString &controlType, const QString &automationId = QString(),
+                      int enabled = -1) {
+    QJsonObject entry{
         {QStringLiteral("bbox"),
          QJsonArray{rect.left(), rect.top(), rect.left() + rect.width(), rect.top() + rect.height()}},
         {QStringLiteral("center"), QJsonArray{rect.left() + rect.width() / 2, rect.top() + rect.height() / 2}},
@@ -70,6 +72,9 @@ QJsonObject matchJson(const QRect &rect, double score, const QString &source, co
         {QStringLiteral("text"), text},
         {QStringLiteral("control_type"), controlType},
     };
+    if (!automationId.isEmpty()) entry.insert(QStringLiteral("automation_id"), automationId);
+    if (enabled >= 0) entry.insert(QStringLiteral("enabled"), enabled != 0);
+    return entry;
 }
 
 }  // namespace
@@ -432,8 +437,10 @@ namespace {
 QJsonArray candidatesToJson(const QVector<TargetCandidate> &candidates) {
     QJsonArray array;
     for (const TargetCandidate &candidate : candidates) {
+        const bool uia = candidate.source == QLatin1String("uia");
         array.append(matchJson(candidate.bbox, candidate.score, candidate.source, candidate.text,
-                               candidate.controlType));
+                               candidate.controlType, uia ? candidate.automationId : QString(),
+                               uia ? (candidate.enabled ? 1 : 0) : -1));
     }
     return array;
 }
@@ -549,6 +556,9 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
                     candidate.text = hit.name;
                     candidate.source = hit.source;
                     candidate.controlType = hit.controlType;
+                    candidate.automationId = hit.automationId;
+                    candidate.enabled = hit.enabled;
+                    candidate.invokable = hit.invokable;
                     candidates.append(candidate);
                 }
             }
@@ -569,8 +579,12 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
             } else {
                 ocrLanguage = ocr.language;
                 locateMs += ocr.elapsedMs;
+                // OCR 没有控件类型：「搜索按钮」/「Search button」这类口语查询用解析后的名字
+                // 兜底（否则 UIA 没命中时，OCR 也找不到只写着「搜索」的按钮）。
+                TextQuery ocrQuery = query;
+                ocrQuery.text = parseTextQuery(query.text, query.controlType).needle;
                 QVector<TextMatch> ocrHits;
-                matchOcrText(ocr, query, QRect(), &ocrHits);
+                matchOcrText(ocr, ocrQuery, QRect(), &ocrHits);
                 for (const TextMatch &hit : ocrHits) {
                     // OCR 的框直接就是这一帧的像素坐标（截图坐标）。
                     if (query.region.isValid() && !query.region.isEmpty()) {
@@ -674,20 +688,83 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
         }
     }
 
-    // 4. 点击：落点取命中框中心（截图坐标），与 find_on_screen 的 center 同一算法。
+    // 4. 执行动作：UIA 元素优先 InvokePattern.Invoke()（不移动鼠标、不发送 SendInput），
+    //    元素不支持 / 已变化 / 非左键单击时回退到「点包围盒中心」的原有路径。
     const TargetCandidate &chosen = candidates.at(choice.index);
     const QPoint point = chosen.center();
     const int settleMs = options.detectChange ? (options.settleMs > 0 ? options.settleMs : 250) : 0;
+    const QString button = options.button.isEmpty() ? QStringLiteral("left") : options.button;
     QJsonObject clicked;
-    if (!clickPointLocked(sessionId, shot.screenshotId, point.x(), point.y(),
-                          options.button.isEmpty() ? QStringLiteral("left") : options.button, options.doubleClick,
-                          options.detectChange, settleMs, cancelled, &clicked, code, message)) {
-        return false;
+    bool invoked = false;
+    if (!options.useImage && chosen.source == QLatin1String("uia") && chosen.invokable &&
+        button == QLatin1String("left") && !options.doubleClick) {
+        // 前台断言（expect_window_title）对 UIA 调用同样生效：不匹配时不 invoke，
+        // 下面回退到 clickPointLocked 时 input::click 也会因断言被拦下。
+        QString foregroundError;
+        if (yiuk::input::foregroundAllowsInput(&foregroundError)) {
+            TextMatch target;
+            target.rect = screenshotRectToScreen(shot.geometry, chosen.bbox);
+            target.name = chosen.text;
+            target.controlType = chosen.controlType;
+            target.automationId = chosen.automationId;
+            target.enabled = chosen.enabled;
+            target.invokable = chosen.invokable;
+            QString invokeMessage;
+            const InvokeOutcome outcome = invokeTextMatch(target, &invokeMessage);
+            if (outcome == InvokeOutcome::Invoked) {
+                int screenX = 0;
+                int screenY = 0;
+                QString pointCode;
+                QString pointMessage;
+                if (toScreenPoint(sessionId, shot.screenshotId, point.x(), point.y(), &screenX, &screenY,
+                                  &pointCode, &pointMessage)) {
+                    const QString foreground = yiuk::input::foregroundTitle();
+                    QVector<uchar> before;
+                    const bool sampledBefore =
+                        !options.detectChange || yiuk::input::sampleRegion(screenX, screenY, &before, &pointMessage);
+                    if (sampledBefore) {
+                        invoked = true;
+                        clicked = QJsonObject{
+                            {QStringLiteral("x"), point.x()},
+                            {QStringLiteral("y"), point.y()},
+                            {QStringLiteral("screen_x"), screenX},
+                            {QStringLiteral("screen_y"), screenY},
+                            {QStringLiteral("button"), button},
+                            {QStringLiteral("double"), false},
+                            {QStringLiteral("foreground_title"), foreground},
+                            {QStringLiteral("action"), QStringLiteral("invoke")},
+                            {QStringLiteral("invoked"), true},
+                        };
+                        if (options.detectChange) {
+                            if (!waitCancellable(settleMs, cancelled))
+                                return failWith(code, message, QStringLiteral("CANCELLED"),
+                                                QStringLiteral("操作已被取消"));
+                            QVector<uchar> after;
+                            if (!yiuk::input::sampleRegion(screenX, screenY, &after, &pointMessage))
+                                return failWith(code, message, QStringLiteral("INPUT_FAILED"), pointMessage);
+                            const yiuk::input::ChangeMetrics metrics = yiuk::input::compareSamples(before, after);
+                            clicked.insert(QStringLiteral("diff_ratio"), metrics.diffRatio);
+                            clicked.insert(QStringLiteral("changed_ratio"), metrics.changedRatio);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (!invoked) {
+        if (!clickPointLocked(sessionId, shot.screenshotId, point.x(), point.y(), button, options.doubleClick,
+                              options.detectChange, settleMs, cancelled, &clicked, code, message)) {
+            return false;
+        }
+        clicked.insert(QStringLiteral("action"), QStringLiteral("click"));
+        clicked.insert(QStringLiteral("invoked"), false);
     }
 
     QJsonObject payload = detail;
     for (auto it = clicked.begin(); it != clicked.end(); ++it) payload.insert(it.key(), it.value());
-    QJsonObject picked = matchJson(chosen.bbox, chosen.score, chosen.source, chosen.text, chosen.controlType);
+    const bool pickedUia = chosen.source == QLatin1String("uia");
+    QJsonObject picked = matchJson(chosen.bbox, chosen.score, chosen.source, chosen.text, chosen.controlType,
+                                   pickedUia ? chosen.automationId : QString(), pickedUia ? (chosen.enabled ? 1 : 0) : -1);
     picked.insert(QStringLiteral("index"), choice.index + 1);
     payload.insert(QStringLiteral("picked"), picked);
     payload.insert(QStringLiteral("detect_change"), options.detectChange);
@@ -861,8 +938,11 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
         } else {
             ocrLanguage = ocr.language;
             ocrMs = ocr.elapsedMs;
+            // 与 click_target 一致：UIA 没命中时，OCR 用剥离角色后缀后的名字兜底。
+            TextQuery ocrQuery = query;
+            ocrQuery.text = parseTextQuery(query.text, query.controlType).needle;
             QVector<TextMatch> ocrHits;
-            matchOcrText(ocr, query, QRect(), &ocrHits);
+            matchOcrText(ocr, ocrQuery, QRect(), &ocrHits);
             for (const TextMatch &hit : ocrHits) {
                 TextMatch screenMatch = hit;
                 screenMatch.rect = screenshotRectToScreen(shot.geometry, hit.rect);
@@ -897,7 +977,9 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
         SnapshotRef ignored;
         if (!screenRectToScreenshot(sessionId, hit.rect, &shotRect, &ignored, code, message)) continue;
         // bbox 为 [left,top,right,bottom]，右下开区间；center 取像素中心。
-        matches.append(matchJson(shotRect, hit.score, hit.source, hit.name, hit.controlType));
+        const bool uia = hit.source == QLatin1String("uia");
+        matches.append(matchJson(shotRect, hit.score, hit.source, hit.name, hit.controlType,
+                                 uia ? hit.automationId : QString(), uia ? (hit.enabled ? 1 : 0) : -1));
         ++emitted;
     }
 

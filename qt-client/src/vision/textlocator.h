@@ -14,9 +14,43 @@ struct TextMatch {
     QRect rect;
     QString name;
     QString controlType;
+    // UI Automation 的 AutomationId（可能为空）。没有可访问名、只有 AutomationId 的控件
+    // 也能按它命中，并把 AutomationId 当作显示名。
+    QString automationId;
     QString source = QStringLiteral("uia");
     double score = 0;
+    bool enabled = true;
+    // 元素支持 InvokePattern：click_target 可以走 UIA 调用，不移动鼠标。
+    bool invokable = false;
 };
+
+// 解析后的查询：把「搜索按钮」「Search button」「the Search button」这类口语说法
+// 拆成可访问名 needle + 控件类型提示 controlTypeId（0 = 不限类型）。
+struct ParsedTextQuery {
+    QString needle;
+    int controlTypeId = 0;
+    bool roleStripped = false;
+};
+
+// 纯函数：解析口语查询。
+//   * explicitControlType 是已知类型时以它为准，只有后缀与它一致才剥离；
+//   * 未知的 explicitControlType 不在这里报错（findText 在遍历前拒绝）；
+//   * 剥离后 needle 为空（例如只有「按钮」）时不剥离，保留原文。
+ParsedTextQuery parseTextQuery(const QString &text, const QString &explicitControlType);
+
+// 一个控件在匹配时用到的字段（给纯匹配函数与小预算遍历共用）。
+struct TextElementInfo {
+    QString name;
+    QString automationId;
+    QRect bounds;
+    int controlTypeId = 0;
+    bool enabled = true;
+};
+
+// 纯函数：按归一化后的 Name / AutomationId 打分；0 表示不命中。
+// 优先级：Name 完全相同 1.0 / Name 包含 0.9 / AutomationId 相同 0.86 /
+// AutomationId 包含 0.80。controlTypeId 非 0 时先按类型过滤。
+double textElementMatchScore(const ParsedTextQuery &query, const TextElementInfo &element, bool exact);
 
 struct TextQuery {
     QString text;
@@ -65,5 +99,20 @@ QStringList nearbyAccessibleNames(const QRect &region, int maxNames = 5);
 // 在前台窗口的控件树里按文本查找（UIA，控制视图）。
 // 失败写 code：INVALID_ARGUMENT / UIA_UNAVAILABLE（锁屏、无前台窗口、COM 不可用）。
 bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code, QString *message);
+
+// UIA 元素动作的结果（click_target 优先 InvokePattern，不支持/目标已变再回退坐标点击）。
+enum class InvokeOutcome {
+    Invoked,             // InvokePattern.Invoke() 成功
+    PatternUnavailable,  // 元素还在，但被禁用 / 不支持 InvokePattern / Invoke 返回失败
+    Stale,               // 前台窗口已变，或目标元素不在当前前台树里
+    UiaUnavailable,      // UIA 初始化或遍历失败
+};
+
+// 对 findText 命中的 UIA 元素执行 InvokePattern.Invoke()（不移动鼠标、不发送 SendInput）。
+//
+// 会在当前前台窗口的控制树里**重新定位同一个元素**（同名/同 AutomationId + 同包围盒），
+// 只有元素仍在、未禁用、未离屏且支持 InvokePattern 时才调用 Invoke()；任何一步不满足
+// 都返回非 Invoked，由调用方回退到「点包围盒中心」的原有路径。
+InvokeOutcome invokeTextMatch(const TextMatch &target, QString *message = nullptr);
 
 }  // namespace yiuk::vision

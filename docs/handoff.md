@@ -62,12 +62,13 @@
 2. **只有最近一张快照保留像素**（≈16 MB 预算）。`save_template` 只认这一帧：旧 `screenshot_id` 或已换帧 → `STALE_SCREENSHOT`，**绝不重抓一张冒充旧图**。
 3. **等待语义**：`wait_until_found` + `timeout_seconds`。`find_on_screen` 1–25 s（默认 10），轮询在 MCP 侧、每 500 ms 一个独立原生调用（每轮自己取/放设备门），超时是 `ok:true` + `timed_out:true` + 空 matches（**不是错误**）。`click_target` 1–20 s（默认 10），等待在客户端一笔事务里：每轮取门→抓帧→定位→选择、**轮间放门**，找到的那一轮在同一把门内点完；超时是 `NOT_FOUND` + `data.timed_out:true`，一次 down 都不发。
 4. **歧义判据**：`pick=unique`（默认）时，第一名与**另一个视觉目标**的最强对手得分差 < 0.03 即 `AMBIGUOUS_TARGET`。同一目标的重复命中（UIA 父子节点、NMS 残留：中心重合或一个框 ≥60% 面积被另一个盖住）不算竞争，否则一个按钮永远点不成。
-5. **定位来源**：`source = auto|uia|ocr`。`auto` 先 UIA，失败或没命中再对新抓的一帧做 OCR；`source=ocr` 时缺语言包是**真错误**（`OCR_UNAVAILABLE`），`auto` 只把原因写进 `ocr_note`。
+5. **定位来源**：`source = auto|uia|ocr`。`auto` 先 UIA，失败或没命中再对新抓的一帧做 OCR（OCR 也使用剥离口语后缀后的名字）；`source=ocr` 时缺语言包是**真错误**（`OCR_UNAVAILABLE`），`auto` 只把原因写进 `ocr_note`。UIA 读取 Name / ControlType / AutomationId / BoundingRectangle / IsEnabled / IsOffscreen（跳过密码框），支持「搜索按钮」「Search button」这类口语后缀；`click_target` 命中支持 `InvokePattern` 的 UIA 元素时优先 `Invoke()`（不移动鼠标），不支持/禁用/目标变化才回退点包围盒中心，结果带 `action`（`invoke`/`click`）与 `invoked`。
 6. **模板**：`template_id` 与 `text` / `image_path` / `image_b64` 四选一；配额 100 个 / 32 MiB / 单个 4 MiB / 2048×2048，超了 `TEMPLATE_QUOTA_EXCEEDED`（不静默驱逐）。清理 = 删设备上的 `data\templates`。
 7. **ROI 缓存**只加速图像模板，且**只在 `limit == 1`** 时启用；命中必须在当前帧的 ROI 上重新匹配。**`click_target` 一律不用缓存**——`unique`/`best` 必须验证全域竞争候选。结果带 `roi_cached` / `searched_area` / `search_area`。
 8. **取消会等设备收尾**：最多 2 s（`kCancelGraceMs`）。处理器先完成就照实报 `succeeded`，超过宽限才报 `cancelled`；会话关闭 → `cancelSession`，平台断线 → `cancelAll`（**不重放**，否则一次点击会变成两次）。
 9. **失败 hint 按现场生成**（`yiuk::vision::failureHint`）：纯色区域说"没有可用纹理"、普通未命中报"最高分 vs 阈值"、歧义报候选数、缺语言包/模板配额各指具体动作。从不自动降阈值后点击。
 10. **截屏传输不走本地磁盘**。`take_screenshot` 复用文件下载协议（分块/序号/SHA-256）但在 MCP 侧直接收进内存（`DownloadBytes`），不再落临时文件、fsync、改名、读回；`screen.release` 在后台限流执行，不阻塞返回。客户端下载块为 96 KiB（平台上限 96 KiB 解码后），抓屏最小间隔 100 ms；`region` 由 GDI 直接 BitBlt 目标矩形，不再整屏拷贝后裁剪。
+11. **客户端设置只需填服务器地址**。默认 `103.185.248.64:29564`（可粘贴 `https://host:port/` 等网站 URL，自动归一化，缺端口补 `29564`）；玩家密码内置为 `Yiuk29564`（`YIUK_PLATFORM_PASSWORD` 可覆盖），设置页没有密码输入框，也有「恢复默认」按钮恢复默认地址/TLS/密码并清除旧证书指纹；`platform-client.json` 不再写 `player_password`，Go 侧缺省时回退到同一默认值。
 
 ## 4. 代码在哪
 
@@ -82,7 +83,7 @@
 | `vision/sessionlimiter.{h,cpp}` | 会话级互斥 + 100 ms 最小间隔，排队可取消 |
 | `vision/devicegate.{h,cpp}` | 进程级互斥：抓屏与输入不能并发；`DeviceLock::release()` 供轮间放门 |
 | `vision/visionservice.{h,cpp}` | 唯一入口：`capture` / `clickWithOptions` / `clickTarget` / `searchText` / `matchImage` / `saveTemplate` / `loadTemplate` / `toScreenPoint` / `screenRectToScreenshot` / `releaseScreenshotFile` / `pruneOrphanScreenshots`；`pickTarget` 与歧义判据是纯函数 |
-| `vision/textlocator.{h,cpp}` | UIA 控制视图查询（节点 5000 / 300 ms 上限）、全半角与空白归一化、control_type/region 过滤、阅读顺序 |
+| `vision/textlocator.{h,cpp}` | UIA 控制视图查询（节点 5000 / 300 ms 上限）、读取 Name/ControlType/AutomationId/BoundingRectangle/IsEnabled/IsOffscreen、口语角色后缀解析（「搜索按钮」/Search button）、全半角与空白归一化、control_type/region 过滤、阅读顺序、`InvokePattern` 动作 |
 | `vision/ocrlocator.{h,cpp}` | Windows.Media.Ocr：手写 WinRT ABI（SDK 头在 MinGW 下不能编译）、按查询挑语言、词窗口匹配（去 CJK 字间空格）、词框并集 + 面积去重；**必须 `-fno-devirtualize`** |
 | `vision/templatematcher.{h,cpp}` | OpenCV 灰度 `TM_CCOEFF_NORMED`、阈值、region、IoU 0.3 去重、`TemplateStats`（最高分 / 纯色判定） |
 | `vision/roicache.{h,cpp}` | 图像模板 ROI 缓存：键 = 像素摘要+阈值+region+布局版本，TTL 10 s / 32 条 |
@@ -91,7 +92,7 @@
 | `platformevents.cpp` | 注册 8 个原生操作；会话结束/关闭/断线/退出的取消与清理 |
 | `platformevents_vision.cpp` | `vision.find` / `vision.click_target` / `vision.save_template`：解析 → 调用 → 信封（失败带 hint 与现场） |
 | `localbridge.{h,cpp}` + `localtools.cpp` | 本机 bridge：`POST /tool/<name>` 同步、`POST /native` **异步**；loopback + Bearer token，再校验会话 |
-| `platformclient.{h,cpp}` / `platformlink.cpp` | 平台 WSS 客户端与设备侧交互、配置与状态 |
+| `platformclient.{h,cpp}` / `platformlink.cpp` | 平台 WSS 客户端与设备侧交互、配置与状态；默认地址/内置密码、网站 URL 归一化、恢复默认、`platform-client.json` 只写地址与 TLS |
 
 ### 4.2 MCP / 平台（Go）
 

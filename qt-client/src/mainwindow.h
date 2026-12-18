@@ -71,6 +71,8 @@ class VisionService;
 class MainWindow final : public QMainWindow {
 public:
     MainWindow();
+    // 恢复并强制把主窗口带到前台（托盘/最小化/再次启动单实例唤起都走这里）。
+    void showMainWindow();
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
@@ -112,7 +114,6 @@ private:
     QJsonObject getLocalUserReply(const QJsonObject &input);
     bool allowsUserQuestion(const QString &sessionId);
     QLineEdit *platformAddress = nullptr;
-    QLineEdit *platformPassword = nullptr;
     QCheckBox *platformTls = nullptr;
     QPushButton *platformConnectButton = nullptr;
     QString pendingDeviceLookupCorrelationId;
@@ -163,7 +164,6 @@ private:
     ActivityPanel *activityPanel = nullptr;
     QHash<QString, QVector<ActivityEntry>> activityLogs;
     void setupSystemTray();
-    void showMainWindow();
     bool hasOtherLiveSession(const QString &exceptId = QString()) const;
     // 只判断会话是否满足本机并发限制，不保存或批准会话。
     bool canAdmitPlatformSession(const QJsonObject &session) const;

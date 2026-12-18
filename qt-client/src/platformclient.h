@@ -52,6 +52,13 @@ public:
 
     explicit PlatformClient(QObject *parent = nullptr);
 
+    // 平台默认设置：设置页只需填服务器地址，玩家密码内置（用户不再需要填写）。
+    static QString defaultAddress();
+    static QString defaultPlayerPassword();
+    // 把用户填的「网站」归一化成 host:port：去掉 ws:// wss:// http:// https:// 与路径，
+    // 没写端口时补默认端口 29564。
+    static QString normalizeAddress(const QString &raw);
+
     void setConfig(const Config &config);
     Config config() const { return config_; }
 
