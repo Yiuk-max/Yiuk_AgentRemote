@@ -38,8 +38,8 @@ func (c *Core) listWindows(ctx context.Context, raw json.RawMessage) (any, error
 		IncludeHidden bool   `json:"include_hidden"`
 		Limit         int    `json:"limit"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	if input.Limit == 0 {
 		input.Limit = 200
@@ -52,11 +52,8 @@ func (c *Core) listWindows(ctx context.Context, raw json.RawMessage) (any, error
 		nativeWindowTimeoutSeconds)
 	if err != nil {
 		if isUnsupportedNative(err) {
-			return nil, &Error{
-				Code:    "UNSUPPORTED_CLIENT",
-				Message: "device does not support window.list",
-				Hint:    "该设备的客户端还不支持窗口枚举；请设备所有者升级 Qt 客户端（其他工具不受影响）",
-			}
+			return nil, unsupportedClient(nativeListWindowsOperation,
+				"该设备的客户端还不支持窗口枚举；请设备所有者升级 Qt 客户端（其他工具不受影响）")
 		}
 		return nil, err
 	}
@@ -91,8 +88,8 @@ func (c *Core) windowAt(ctx context.Context, raw json.RawMessage) (any, error) {
 		Y            int    `json:"y"`
 		ScreenshotID string `json:"screenshot_id"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	arguments := map[string]any{
 		"x": input.X,
@@ -105,11 +102,8 @@ func (c *Core) windowAt(ctx context.Context, raw json.RawMessage) (any, error) {
 		nativeWindowTimeoutSeconds)
 	if err != nil {
 		if isUnsupportedNative(err) {
-			return nil, &Error{
-				Code:    "UNSUPPORTED_CLIENT",
-				Message: "device does not support window.at",
-				Hint:    "该设备的客户端还不支持窗口定位；请设备所有者升级 Qt 客户端（其他工具不受影响）",
-			}
+			return nil, unsupportedClient(nativeWindowAtOperation,
+				"该设备的客户端还不支持窗口定位；请设备所有者升级 Qt 客户端（其他工具不受影响）")
 		}
 		return nil, err
 	}

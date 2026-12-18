@@ -93,8 +93,8 @@ func (c *Core) takeScreenshot(ctx context.Context, raw json.RawMessage) (any, []
 		Region    []int   `json:"region"`
 		Scale     float64 `json:"scale"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, nil, err
 	}
 	if input.Format == "" {
 		input.Format = "png"

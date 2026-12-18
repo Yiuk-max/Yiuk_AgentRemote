@@ -7,6 +7,14 @@
 
 namespace yiuk::vision {
 
+namespace {
+
+void removeFiles(const QStringList &files) {
+    for (const QString &file : files) QFile::remove(file);
+}
+
+}  // namespace
+
 QString SnapshotStore::newId() {
     // 12 位小写 hex = 48 bit 随机；只用于绑定坐标基准，不承担安全用途。
     QString id;
@@ -78,7 +86,7 @@ void SnapshotStore::forgetSession(const QString &sessionId) {
             if (!ref.filePath.isEmpty()) files << ref.filePath;
         }
     }
-    for (const QString &file : files) QFile::remove(file);
+    removeFiles(files);
 }
 
 void SnapshotStore::forgetAll() {
@@ -87,11 +95,13 @@ void SnapshotStore::forgetAll() {
         QMutexLocker locker(&mutex_);
         dropped.swap(bySession_);
     }
+    QStringList files;
     for (const QVector<SnapshotRef> &history : dropped) {
         for (const SnapshotRef &ref : history) {
-            if (!ref.filePath.isEmpty()) QFile::remove(ref.filePath);
+            if (!ref.filePath.isEmpty()) files << ref.filePath;
         }
     }
+    removeFiles(files);
 }
 
 int SnapshotStore::count(const QString &sessionId) const {

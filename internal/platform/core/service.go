@@ -152,18 +152,7 @@ func (s *Service) interruptDeviceSessionsOnDisconnect(caller *Caller) {
 		return
 	}
 	s.audit.Event("device_disconnected", "device", audit.RedactID(caller.DeviceID), "connection", audit.RedactID(caller.ConnectionID))
-	interruptedSessions := s.sessions.InterruptByDevice(caller.DeviceID, "device_disconnected")
-	for _, sessionRecord := range interruptedSessions {
-		s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)
-		finishedTasks := s.tasks.FinishSession(sessionRecord.ID, task.StatusResultUnknown)
-		s.notifySessionStatus(sessionRecord)
-		for _, commandTask := range finishedTasks {
-			s.send(sessionRecord.OperatorConnectionID, commandResultMessage(commandTask))
-		}
-		for _, resultMessage := range s.finishSessionTransfers(sessionRecord.ID, transfer.StatusResultUnknown) {
-			s.send(sessionRecord.OperatorConnectionID, resultMessage)
-		}
-	}
+	s.terminateInterruptedSessions(s.sessions.InterruptByDevice(caller.DeviceID, "device_disconnected"))
 }
 
 // interruptOperatorSessionsOnDisconnect 中断该操作者的会话，取消任务并通知设备停止执行。
@@ -187,6 +176,22 @@ func (s *Service) interruptOperatorSessionsOnDisconnect(caller *Caller) {
 		}
 		for _, commandTask := range finishedTasks {
 			s.send(sessionRecord.OperatorConnectionID, commandResultMessage(commandTask))
+		}
+	}
+}
+
+// terminateInterruptedSessions 收敛设备断线/密码轮换造成的会话中断：
+// 任务与传输一律按 result_unknown 结束（设备侧可能已生效），并通知操作者。
+func (s *Service) terminateInterruptedSessions(interruptedSessions []*session.Session) {
+	for _, sessionRecord := range interruptedSessions {
+		s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)
+		finishedTasks := s.tasks.FinishSession(sessionRecord.ID, task.StatusResultUnknown)
+		s.notifySessionStatus(sessionRecord)
+		for _, commandTask := range finishedTasks {
+			s.send(sessionRecord.OperatorConnectionID, commandResultMessage(commandTask))
+		}
+		for _, resultMessage := range s.finishSessionTransfers(sessionRecord.ID, transfer.StatusResultUnknown) {
+			s.send(sessionRecord.OperatorConnectionID, resultMessage)
 		}
 	}
 }

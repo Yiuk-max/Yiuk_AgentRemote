@@ -129,7 +129,7 @@ func (c *Core) invoke(ctx context.Context, name string, input json.RawMessage) (
 		return nil, nil, &Error{Code: "NOT_CONFIGURED", Message: "remote platform backend is not configured"}
 	}
 	if run, ok := composedTools[name]; ok {
-		return run(ctx, c, input)
+		return run(c, ctx, input)
 	}
 	data, err := c.backend.Invoke(ctx, Request{Name: name, Input: append(json.RawMessage(nil), input...)})
 	return data, nil, err

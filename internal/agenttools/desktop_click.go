@@ -34,8 +34,8 @@ type clickInput struct {
 
 func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 	var input clickInput
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	if input.Button == "" {
 		input.Button = "left"
@@ -138,17 +138,11 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 	}
 	if guarded {
 		// 断言就在脚本里：这里能拿到结果，就说明校验过程了。
-		result["foreground_verified"] = true
-		result["verified"] = true
-		if expectTitle != "" {
-			result["expect_window_title"] = expectTitle
-		}
-		if input.ExpectForegroundChange {
-			changed := clicked.ForegroundAfter != clicked.Foreground
-			result["foreground_after"] = clicked.ForegroundAfter
-			// “前台变了”是另一件事，不能复用 detect_change 的 changed 字段。
-			result["foreground_changed"] = changed
-			result["verified"] = changed
+		verified := true
+		changed := clicked.ForegroundAfter != clicked.Foreground
+		if err := applyForegroundAssertion(result, Click, expectTitle, input.ExpectForegroundChange,
+			&verified, clicked.Foreground, clicked.ForegroundAfter, &changed); err != nil {
+			return nil, err
 		}
 	}
 	latest.Geometry.annotateCoordinates(result)
@@ -166,8 +160,8 @@ type typeTextInput struct {
 
 func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
 	var input typeTextInput
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	if input.Method == "" {
 		input.Method = "type"
@@ -214,9 +208,9 @@ func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
 		"press_enter":      input.PressEnter,
 		"foreground_title": typed.Foreground,
 	}
-	if expectTitle != "" {
-		result["expect_window_title"] = expectTitle
-		result["foreground_verified"] = true
+	verified := true
+	if err := applyForegroundAssertion(result, TypeText, expectTitle, false, &verified, typed.Foreground, "", nil); err != nil {
+		return nil, err
 	}
 	return result, nil
 }

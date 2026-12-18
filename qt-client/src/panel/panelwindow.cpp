@@ -60,6 +60,16 @@ std::wstring KindLabel(Kind kind) {
     }
 }
 
+HCURSOR ResizeCursor(int zone) {
+    switch (zone) {
+        case 1: case 2: return LoadCursorW(nullptr, IDC_SIZEWE);
+        case 4: case 8: return LoadCursorW(nullptr, IDC_SIZENS);
+        case 5: case 10: return LoadCursorW(nullptr, IDC_SIZENWSE);
+        case 6: case 9: return LoadCursorW(nullptr, IDC_SIZENESW);
+        default: return nullptr;
+    }
+}
+
 void AddRoundRect(Gdiplus::GraphicsPath& path, const Gdiplus::RectF& rect, float radius) {
     const float limit = std::min(rect.Width, rect.Height) * 0.5f;
     const float r = std::max(0.0f, std::min(radius, limit));
@@ -360,11 +370,7 @@ LRESULT PanelWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 }
                 return 0;
             }
-            const int button = ButtonAt(point);
-            if (button != hoverButton) {
-                hoverButton = button;
-                InvalidateRect(window, nullptr, FALSE);
-            }
+            UpdateHover(point);
             UpdateCursor();
             return 0;
         }
@@ -756,24 +762,11 @@ void PanelWindow::UpdateHover(POINT point) {
 void PanelWindow::UpdateCursor() {
     HCURSOR wanted = LoadCursorW(nullptr, IDC_ARROW);
     if (drag == Drag::Resize) {
-        switch (dragZone) {
-            case 1: case 2: wanted = LoadCursorW(nullptr, IDC_SIZEWE); break;
-            case 4: case 8: wanted = LoadCursorW(nullptr, IDC_SIZENS); break;
-            case 5: case 10: wanted = LoadCursorW(nullptr, IDC_SIZENWSE); break;
-            case 6: case 9: wanted = LoadCursorW(nullptr, IDC_SIZENESW); break;
-            default: break;
-        }
+        if (HCURSOR resized = ResizeCursor(dragZone)) wanted = resized;
     } else if (drag == Drag::Move) {
         wanted = LoadCursorW(nullptr, IDC_SIZEALL);
     } else {
-        const int zone = ResizeZone(mouse);
-        switch (zone) {
-            case 1: case 2: wanted = LoadCursorW(nullptr, IDC_SIZEWE); break;
-            case 4: case 8: wanted = LoadCursorW(nullptr, IDC_SIZENS); break;
-            case 5: case 10: wanted = LoadCursorW(nullptr, IDC_SIZENWSE); break;
-            case 6: case 9: wanted = LoadCursorW(nullptr, IDC_SIZENESW); break;
-            default: break;
-        }
+        if (HCURSOR resized = ResizeCursor(ResizeZone(mouse))) wanted = resized;
         if (ButtonAt(mouse) >= 0) wanted = LoadCursorW(nullptr, IDC_ARROW);
     }
     if (wanted != cursor) {

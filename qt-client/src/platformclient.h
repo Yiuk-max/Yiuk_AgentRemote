@@ -154,6 +154,7 @@ private slots:
     void onConnectTimeout();
 
 private:
+    void closeSocket();
     void sendProtocolMessage(const QJsonObject &message);
     void dispatchPlatformMessage(const QJsonObject &message);
     void setState(const QString &state);

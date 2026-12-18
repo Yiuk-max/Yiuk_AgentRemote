@@ -42,6 +42,22 @@ func (s *Service) encode(message protocol.Message) []byte {
 	return frame
 }
 
+// sessionMessage 构造带会话快照的消息。withPassword 仅在发给操作者本人时为真。
+func sessionMessage(messageType string, sessionRecord *session.Session, withPassword bool) protocol.Message {
+	info := protocolSessionInfo(sessionRecord)
+	message := protocol.Message{
+		Type:      messageType,
+		SessionID: sessionRecord.ID,
+		DeviceID:  sessionRecord.DeviceID,
+		Status:    string(sessionRecord.Status),
+		Session:   &info,
+	}
+	if withPassword {
+		message.TemporaryPassword = sessionRecord.OperatorPassword
+	}
+	return message
+}
+
 // notifySessionStatus 通知会话状态变化，向操作者和设备发送会话状态消息。
 func (s *Service) notifySessionStatus(sessionRecord *session.Session) {
 	if sessionRecord == nil {
@@ -53,14 +69,7 @@ func (s *Service) notifySessionStatus(sessionRecord *session.Session) {
 	case session.StatusInterrupted:
 		s.finishUserQuestions(sessionRecord.ID, question.Unknown)
 	}
-	info := protocolSessionInfo(sessionRecord)
-	statusMessage := protocol.Message{
-		Type:      protocol.TypeSessionStatus,
-		SessionID: sessionRecord.ID,
-		DeviceID:  sessionRecord.DeviceID,
-		Status:    string(sessionRecord.Status),
-		Session:   &info,
-	}
+	statusMessage := sessionMessage(protocol.TypeSessionStatus, sessionRecord, false)
 	notifiedConnections := make(map[string]struct{}, 2)
 	for _, connectionID := range []string{sessionRecord.OperatorConnectionID, sessionRecord.DeviceConnectionID} {
 		if connectionID == "" {
@@ -82,15 +91,9 @@ func (s *Service) notifyOperatorApproval(sessionRecord *session.Session, passwor
 	if sessionRecord == nil || sessionRecord.OperatorConnectionID == "" || password == "" {
 		return
 	}
-	info := protocolSessionInfo(sessionRecord)
-	s.send(sessionRecord.OperatorConnectionID, protocol.Message{
-		Type:              protocol.TypeSessionStatus,
-		SessionID:         sessionRecord.ID,
-		DeviceID:          sessionRecord.DeviceID,
-		Status:            string(sessionRecord.Status),
-		Session:           &info,
-		TemporaryPassword: password,
-	})
+	message := sessionMessage(protocol.TypeSessionStatus, sessionRecord, false)
+	message.TemporaryPassword = password
+	s.send(sessionRecord.OperatorConnectionID, message)
 }
 
 // sendResponse 回显请求的 correlation_id 后投递直接响应。

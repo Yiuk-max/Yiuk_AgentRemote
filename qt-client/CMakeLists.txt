@@ -30,6 +30,7 @@ add_library(yiuk-vision STATIC
     src/vision/visionservice.h
     src/vision/requestparser.cpp
     src/vision/requestparser.h
+    src/vision/failure.h
     src/vision/ocrlocator.cpp
     src/vision/ocrlocator.h
     src/vision/roicache.cpp

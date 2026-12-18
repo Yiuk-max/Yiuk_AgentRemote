@@ -27,20 +27,14 @@ func questionMessage(r question.Record) protocol.Message {
 	return protocol.Message{Type: protocol.TypeUserReply, SessionID: r.SessionID, RequestID: r.RequestID, Status: r.Status, ExpiresAt: r.ExpiresAt.Unix(), AnswerSource: r.AnswerSource, Answer: r.Answer, SelectedIndex: r.SelectedIndex}
 }
 func (s *Service) handleAskUser(caller *Caller, msg protocol.Message) error {
-	if err := s.validateID("session_id", msg.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", msg.SessionID, "request_id", msg.RequestID); err != nil {
+		return err
 	}
-	if err := s.validateID("request_id", msg.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	record, err := s.sessions.Authorize(msg.SessionID, caller.ConnectionID, session.PermissionExecuteCommand)
+	record, err := s.authorizeForDevice(caller, msg.SessionID, session.PermissionExecuteCommand)
 	if err != nil {
-		return s.sessionProtocolError(err)
+		return err
 	}
-	connectionID, online := s.devices.OnlineConnection(record.DeviceID)
-	if !online || connectionID != record.DeviceConnectionID {
-		return newProtocolError("DEVICE_OFFLINE", "device is no longer online")
-	}
+	connectionID := record.DeviceConnectionID
 	timeout := msg.TimeoutSeconds
 	if timeout == 0 {
 		timeout = 120
@@ -93,9 +87,12 @@ func (s *Service) handleGetUserReply(caller *Caller, msg protocol.Message) error
 	return s.sendResponse(caller, msg, questionMessage(q))
 }
 func (s *Service) handleUserReply(caller *Caller, msg protocol.Message) error {
-	record, ok := s.sessions.Get(msg.SessionID)
-	if !ok || caller.Role != RoleDevice || caller.DeviceID != record.DeviceID || caller.ConnectionID != record.DeviceConnectionID {
+	if caller.Role != RoleDevice {
 		return newProtocolError("SESSION_NOT_FOUND", "session not found")
+	}
+	record, err := s.deviceSession(caller, msg.SessionID)
+	if err != nil {
+		return err
 	}
 	if record.Status != session.StatusApproved && record.Status != session.StatusActive || !time.Now().Before(record.ExpiresAt) {
 		s.finishUserQuestions(record.ID, question.Cancelled)

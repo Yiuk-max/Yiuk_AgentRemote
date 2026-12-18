@@ -64,25 +64,9 @@ func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX,
 		result["changed_ratio"] = clicked.ChangedRatio
 		result["settle_ms"] = input.SettleMS
 	}
-	// expect_* 是新加的契约：设备没有回报"校验过"就不能当成校验通过。
-	// 旧客户端会静默忽略未知参数（照样点了），所以这里必须失败而不是放行。
-	if input.ExpectWindowTitle != "" || input.ExpectForegroundChange {
-		if clicked.ForegroundVerified == nil || !*clicked.ForegroundVerified {
-			return nil, foregroundUnverifiedError(Click, input.ExpectWindowTitle, clicked.Foreground)
-		}
-		result["foreground_verified"] = true
-		result["verified"] = true
-		if input.ExpectWindowTitle != "" {
-			result["expect_window_title"] = input.ExpectWindowTitle
-		}
-		if input.ExpectForegroundChange {
-			if clicked.ForegroundChanged == nil {
-				return nil, foregroundUnverifiedError(Click, input.ExpectWindowTitle, clicked.Foreground)
-			}
-			result["foreground_after"] = clicked.ForegroundAfter
-			result["foreground_changed"] = *clicked.ForegroundChanged
-			result["verified"] = *clicked.ForegroundChanged
-		}
+	if err := applyForegroundAssertion(result, Click, input.ExpectWindowTitle, input.ExpectForegroundChange,
+		clicked.ForegroundVerified, clicked.Foreground, clicked.ForegroundAfter, clicked.ForegroundChanged); err != nil {
+		return nil, err
 	}
 	geometry.annotateCoordinates(result)
 	return result, nil
@@ -116,13 +100,9 @@ func (c *Core) nativePressKeysResult(input pressKeysInput, expectTitle string, r
 		"foreground_title": pressed.Foreground,
 		"input_source":     "native",
 	}
-	// expect_window_title 是新加的契约：设备没有回报"校验过"就不能当成校验通过。
-	if expectTitle != "" {
-		if pressed.ForegroundVerified == nil || !*pressed.ForegroundVerified {
-			return nil, foregroundUnverifiedError(PressKeys, expectTitle, pressed.Foreground)
-		}
-		result["expect_window_title"] = expectTitle
-		result["foreground_verified"] = true
+	if err := applyForegroundAssertion(result, PressKeys, expectTitle, false,
+		pressed.ForegroundVerified, pressed.Foreground, "", nil); err != nil {
+		return nil, err
 	}
 	return result, nil
 }
@@ -141,12 +121,9 @@ func (c *Core) nativeTypeTextResult(input typeTextInput, expectTitle string, raw
 		"foreground_title": typed.Foreground,
 		"input_source":     "native",
 	}
-	if expectTitle != "" {
-		if typed.ForegroundVerified == nil || !*typed.ForegroundVerified {
-			return nil, foregroundUnverifiedError(TypeText, expectTitle, typed.Foreground)
-		}
-		result["expect_window_title"] = expectTitle
-		result["foreground_verified"] = true
+	if err := applyForegroundAssertion(result, TypeText, expectTitle, false,
+		typed.ForegroundVerified, typed.Foreground, "", nil); err != nil {
+		return nil, err
 	}
 	return result, nil
 }

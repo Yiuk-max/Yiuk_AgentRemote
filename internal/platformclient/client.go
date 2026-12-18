@@ -88,36 +88,16 @@ func (c *Client) newToolHandlers() map[string]toolHandler {
 		agenttools.ListDevices: func(ctx context.Context, _ json.RawMessage) (any, error) {
 			return c.handleListDevices(ctx)
 		},
-		agenttools.GetDeviceStatus: func(ctx context.Context, input json.RawMessage) (any, error) {
-			return c.handleGetDeviceStatus(ctx, input)
-		},
-		agenttools.RequestConnection: func(ctx context.Context, input json.RawMessage) (any, error) {
-			return c.handleRequestConnection(ctx, input)
-		},
-		agenttools.RunCommand: func(ctx context.Context, input json.RawMessage) (any, error) {
-			return c.handleRunCommand(ctx, input)
-		},
-		agenttools.GetSessionStatus: func(ctx context.Context, input json.RawMessage) (any, error) {
-			return c.handleGetSessionStatus(ctx, input)
-		},
-		agenttools.ExecuteCommand: func(ctx context.Context, input json.RawMessage) (any, error) {
-			return c.handleExecuteCommand(ctx, input)
-		},
-		agenttools.GetCommandResult: func(ctx context.Context, input json.RawMessage) (any, error) {
-			return c.handleGetCommandResult(ctx, input)
-		},
-		agenttools.DownloadFile: func(ctx context.Context, input json.RawMessage) (any, error) {
-			return c.handleDownloadFile(ctx, input)
-		},
-		agenttools.UploadFile: func(ctx context.Context, input json.RawMessage) (any, error) {
-			return c.handleUploadFile(ctx, input)
-		},
-		agenttools.CancelCommand: func(ctx context.Context, input json.RawMessage) (any, error) {
-			return c.handleCancelCommand(ctx, input)
-		},
-		agenttools.CloseSession: func(ctx context.Context, input json.RawMessage) (any, error) {
-			return c.handleCloseSession(ctx, input)
-		},
+		agenttools.GetDeviceStatus:   c.handleGetDeviceStatus,
+		agenttools.RequestConnection: c.handleRequestConnection,
+		agenttools.RunCommand:        c.handleRunCommand,
+		agenttools.GetSessionStatus:  c.handleGetSessionStatus,
+		agenttools.ExecuteCommand:    c.handleExecuteCommand,
+		agenttools.GetCommandResult:  c.handleGetCommandResult,
+		agenttools.DownloadFile:      c.handleDownloadFile,
+		agenttools.UploadFile:        c.handleUploadFile,
+		agenttools.CancelCommand:     c.handleCancelCommand,
+		agenttools.CloseSession:      c.handleCloseSession,
 	}
 	// 询问类工具要带上自己的名字，让 handleQuestion 知道该发哪种帧。
 	for _, name := range []string{agenttools.AskUser, agenttools.GetUserReply} {
@@ -127,6 +107,14 @@ func (c *Client) newToolHandlers() map[string]toolHandler {
 		}
 	}
 	return handlers
+}
+
+// decodeArguments 解析工具原始 JSON 参数，统一返回 INVALID_ARGUMENT。
+func decodeArguments(raw json.RawMessage, out any) error {
+	if err := json.Unmarshal(raw, out); err != nil {
+		return &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	}
+	return nil
 }
 
 // sendRequest 使用客户端配置的默认超时发送请求，并等待匹配的响应。

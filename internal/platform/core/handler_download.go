@@ -12,24 +12,15 @@ import (
 
 // 处理文件下载请求
 func (s *Service) handleDownloadFile(caller *Caller, message protocol.Message) error {
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
 	if strings.TrimSpace(message.RemotePath) == "" || len(message.RemotePath) > s.config.WorkingDirMaxLen {
 		return newProtocolError("INVALID_ARGUMENT", "remote_path is required and bounded")
 	}
-	sessionRecord, err := s.sessions.Authorize(message.SessionID, caller.ConnectionID, session.PermissionReadFile)
+	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID, session.PermissionReadFile)
 	if err != nil {
-		return s.sessionProtocolError(err)
-	}
-	// 连接是否还活着不再在这里查：投递失败就是“设备不可用”，
-	// 下面 send 失败的既有分支会把任务/传输收敛成终态。
-	deviceConnectionID, ok := s.devices.OnlineConnection(sessionRecord.DeviceID)
-	if !ok || deviceConnectionID != sessionRecord.DeviceConnectionID {
-		return newProtocolError("DEVICE_OFFLINE", "device is no longer online")
+		return err
 	}
 	fileTransfer, created, err := s.downloads.Start(sessionRecord.ID, message.RequestID, message.CorrelationID, int64(s.config.MaxDownloadBytes), fileTransferTimeout)
 	if err != nil {
@@ -60,15 +51,12 @@ func (s *Service) handleFileDownloadChunk(caller *Caller, message protocol.Messa
 	if caller.Role != RoleDevice {
 		return newProtocolError("NOT_DEVICE", "only the target device can send file chunks")
 	}
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	sessionRecord, ok := s.sessions.Get(message.SessionID)
-	if !ok || sessionRecord.DeviceID != caller.DeviceID || sessionRecord.DeviceConnectionID != caller.ConnectionID {
-		return newProtocolError("SESSION_NOT_FOUND", "session not found")
+	sessionRecord, err := s.deviceSession(caller, message.SessionID)
+	if err != nil {
+		return err
 	}
 	fileTransfer, err := s.downloads.RecordChunk(sessionRecord.ID, message.RequestID, message.Sequence, message.Data)
 	if err != nil {
@@ -97,15 +85,12 @@ func (s *Service) handleFileDownloadResult(caller *Caller, message protocol.Mess
 	if caller.Role != RoleDevice {
 		return newProtocolError("NOT_DEVICE", "only the target device can report a file download result")
 	}
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	sessionRecord, ok := s.sessions.Get(message.SessionID)
-	if !ok || sessionRecord.DeviceID != caller.DeviceID || sessionRecord.DeviceConnectionID != caller.ConnectionID {
-		return newProtocolError("SESSION_NOT_FOUND", "session not found")
+	sessionRecord, err := s.deviceSession(caller, message.SessionID)
+	if err != nil {
+		return err
 	}
 	status, err := parseTerminalTransferStatus(message.Status)
 	if err != nil {
@@ -125,13 +110,13 @@ func (s *Service) handleFileDownloadResult(caller *Caller, message protocol.Mess
 	return nil
 }
 
-// downloadResultMessage 将下载传输记录转换为携带原请求关联 ID 的结果消息。
-func downloadResultMessage(fileTransfer *transfer.Transfer) protocol.Message {
+// transferResultMessage 构造传输结果消息；下载失败时额外带稳定错误码。
+func transferResultMessage(fileTransfer *transfer.Transfer, messageType, failedCode, failedMessage string) protocol.Message {
 	if fileTransfer == nil {
-		return protocol.Message{Type: protocol.TypeFileDownloadResult}
+		return protocol.Message{Type: messageType}
 	}
 	resultMessage := protocol.Message{
-		Type:          protocol.TypeFileDownloadResult,
+		Type:          messageType,
 		SessionID:     fileTransfer.SessionID,
 		RequestID:     fileTransfer.RequestID,
 		CorrelationID: fileTransfer.CorrelationID,
@@ -140,9 +125,13 @@ func downloadResultMessage(fileTransfer *transfer.Transfer) protocol.Message {
 		FileSize:      fileTransfer.TransferredBytes,
 		ResultKnown:   fileTransfer.ResultKnown,
 	}
-	if fileTransfer.Status == transfer.StatusFailed {
-		resultMessage.Code = "FILE_TRANSFER_FAILED"
-		resultMessage.Message = "file download failed"
+	if failedCode != "" && fileTransfer.Status == transfer.StatusFailed {
+		resultMessage.Code = failedCode
+		resultMessage.Message = failedMessage
 	}
 	return resultMessage
+}
+
+func downloadResultMessage(fileTransfer *transfer.Transfer) protocol.Message {
+	return transferResultMessage(fileTransfer, protocol.TypeFileDownloadResult, "FILE_TRANSFER_FAILED", "file download failed")
 }

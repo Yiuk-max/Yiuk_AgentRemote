@@ -228,14 +228,7 @@ void MainWindow::initializePlatformClient() {
         const QSharedPointer<FileUploadState> state = activeFileUploads.value(requestId);
         if (!state || state->sessionId != sessionId) return;
         appendActivity(sessionId, QString("平台已取消文件上传 %1").arg(requestId.left(8)), ActivityKind::Upload);
-        if (state->file) {
-            state->file->close();
-            state->file->deleteLater();
-            state->file = nullptr;
-        }
-        delete state->checksum;
-        state->checksum = nullptr;
-        if (!state->temporaryPath.isEmpty()) QFile::remove(state->temporaryPath);
+        releaseUploadState(state, true);
         activeFileUploads.remove(requestId);
         refreshActiveSessions();
     });

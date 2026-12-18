@@ -26,8 +26,8 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 		Region       []int  `json:"region"`
 		AutoTighten  bool   `json:"auto_tighten"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	if len(input.Region) != 4 {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "region must be [left,top,right,bottom]"}
@@ -52,11 +52,8 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 		nativeSaveTemplateTimeoutSeconds)
 	if err != nil {
 		if isUnsupportedNative(err) {
-			return nil, &Error{
-				Code:    "UNSUPPORTED_CLIENT",
-				Message: "device does not support vision.save_template",
-				Hint:    "该设备的客户端还不能保存模板；请设备所有者升级 Qt 客户端，或继续每次上传 image_b64",
-			}
+			return nil, unsupportedClient(nativeSaveTemplateOperation,
+				"该设备的客户端还不能保存模板；请设备所有者升级 Qt 客户端，或继续每次上传 image_b64")
 		}
 		return nil, err
 	}
@@ -76,7 +73,7 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 			Hint:    "客户端与 MCP 的版本可能不匹配；升级到同一发布批次后重试"}
 	}
 	// template_id 是 find / click_target 的引用键：格式不对就不能往外交。
-	if !validTemplateID(result.TemplateID) {
+	if !validScreenshotID(result.TemplateID) {
 		return nil, &Error{Code: "NATIVE_RESULT_INVALID",
 			Message: "device returned an invalid template id"}
 	}
@@ -92,17 +89,4 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 		"tightened":       result.Tightened,
 		"hint":            fmt.Sprintf("find_on_screen / click_target with template_id=%s", result.TemplateID),
 	}, nil
-}
-
-// validTemplateID 与客户端的格式一致：12 位小写十六进制（48 bit 随机）。
-func validTemplateID(id string) bool {
-	if len(id) != 12 {
-		return false
-	}
-	for _, ch := range id {
-		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
-			return false
-		}
-	}
-	return true
 }

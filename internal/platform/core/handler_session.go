@@ -21,8 +21,8 @@ import (
 // TODO(薄弱点 #7，见 docs/key-architecture.md §4)：这里只挡了“设备请求自己”，
 // 没挡“设备连接当 operator 去请求别的设备”。
 func (s *Service) handleRequestSession(caller *Caller, message protocol.Message) error {
-	if err := s.validateID("device_id", message.DeviceID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("device_id", message.DeviceID); err != nil {
+		return err
 	}
 	if caller.Role == RoleDevice && caller.DeviceID == message.DeviceID {
 		return newProtocolError("SELF_SESSION", "a device cannot request a session to itself")
@@ -64,41 +64,26 @@ func (s *Service) handleRequestSession(caller *Caller, message protocol.Message)
 		return s.sessionProtocolError(err)
 	}
 	s.devices.AddSession(info.ID, sessionRecord.ID)
-	sessionInfo := protocolSessionInfo(sessionRecord)
 	s.audit.Event("session_created", "session", audit.RedactID(sessionRecord.ID), "device", audit.RedactID(sessionRecord.DeviceID), "status", string(sessionRecord.Status))
 
 	// 即使已经直接批准，设备也必须知道这个会话存在，否则所有者既看不到也停不掉。
 	if sessionRecord.Status == session.StatusPendingApproval {
-		s.send(sessionRecord.DeviceConnectionID, protocol.Message{
-			Type:      protocol.TypeSessionRequest,
-			SessionID: sessionRecord.ID,
-			DeviceID:  sessionRecord.DeviceID,
-			Status:    string(sessionRecord.Status),
-			Session:   &sessionInfo,
-		})
+		s.send(sessionRecord.DeviceConnectionID, sessionMessage(protocol.TypeSessionRequest, sessionRecord, false))
 	} else {
 		s.notifySessionStatus(sessionRecord)
 	}
-	return s.sendResponse(caller, message, protocol.Message{
-		Type:      protocol.TypeSessionCreated,
-		SessionID: sessionRecord.ID,
-		DeviceID:  sessionRecord.DeviceID,
-		Status:    string(sessionRecord.Status),
-		Session:   &sessionInfo,
-	})
+	return s.sendResponse(caller, message, sessionMessage(protocol.TypeSessionCreated, sessionRecord, false))
 }
 
 func (s *Service) handleApproveSession(caller *Caller, message protocol.Message) error {
 	if caller.Role != RoleDevice {
 		return newProtocolError("NOT_DEVICE", "only the target device can approve a session")
 	}
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID); err != nil {
+		return err
 	}
-	if existing, ok := s.sessions.Get(message.SessionID); ok {
-		if existing.DeviceID != caller.DeviceID || existing.DeviceConnectionID != caller.ConnectionID {
-			return newProtocolError("SESSION_NOT_FOUND", "session not found")
-		}
+	if err := s.checkDeviceSessionOwnership(caller, message.SessionID); err != nil {
+		return err
 	}
 	// 设备批准时可以把自己的当前临时密码一起交上来，由服务端转给操作者，
 	// 让它在密码有效期内断线后直接重连（direct），不必再申请一次审批。
@@ -126,27 +111,18 @@ func (s *Service) handleApproveSession(caller *Caller, message protocol.Message)
 		s.audit.Event("approval_password_shared", "session", audit.RedactID(sessionRecord.ID),
 			"device", audit.RedactID(caller.DeviceID))
 	}
-	sessionInfo := protocolSessionInfo(sessionRecord)
-	return s.sendResponse(caller, message, protocol.Message{
-		Type:      protocol.TypeSessionStatus,
-		SessionID: sessionRecord.ID,
-		DeviceID:  sessionRecord.DeviceID,
-		Status:    string(sessionRecord.Status),
-		Session:   &sessionInfo,
-	})
+	return s.sendResponse(caller, message, sessionMessage(protocol.TypeSessionStatus, sessionRecord, false))
 }
 
 func (s *Service) handleRejectSession(caller *Caller, message protocol.Message) error {
 	if caller.Role != RoleDevice {
 		return newProtocolError("NOT_DEVICE", "only the target device can reject a session")
 	}
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID); err != nil {
+		return err
 	}
-	if existing, ok := s.sessions.Get(message.SessionID); ok {
-		if existing.DeviceID != caller.DeviceID || existing.DeviceConnectionID != caller.ConnectionID {
-			return newProtocolError("SESSION_NOT_FOUND", "session not found")
-		}
+	if err := s.checkDeviceSessionOwnership(caller, message.SessionID); err != nil {
+		return err
 	}
 	reason := message.Message
 	if reason == "" {
@@ -162,81 +138,55 @@ func (s *Service) handleRejectSession(caller *Caller, message protocol.Message) 
 	s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)
 	s.notifySessionStatus(sessionRecord)
 	s.audit.Event("session_rejected", "session", audit.RedactID(sessionRecord.ID), "device", audit.RedactID(sessionRecord.DeviceID))
-	sessionInfo := protocolSessionInfo(sessionRecord)
-	return s.sendResponse(caller, message, protocol.Message{
-		Type:      protocol.TypeSessionStatus,
-		SessionID: sessionRecord.ID,
-		DeviceID:  sessionRecord.DeviceID,
-		Status:    string(sessionRecord.Status),
-		Session:   &sessionInfo,
-	})
+	return s.sendResponse(caller, message, sessionMessage(protocol.TypeSessionStatus, sessionRecord, false))
 }
 
 // 获取会话状态
 func (s *Service) handleGetSessionStatus(caller *Caller, message protocol.Message) error {
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID); err != nil {
+		return err
 	}
-	sessionRecord, ok := s.sessions.Get(message.SessionID)
-	if !ok || !s.canAccessSession(caller, sessionRecord) {
-		return newProtocolError("SESSION_NOT_FOUND", "session not found")
-	}
-	sessionInfo := protocolSessionInfo(sessionRecord)
-	response := protocol.Message{
-		Type:           protocol.TypeSessionStatus,
-		SessionID:      sessionRecord.ID,
-		DeviceID:       sessionRecord.DeviceID,
-		Status:         string(sessionRecord.Status),
-		Session:        &sessionInfo,
-		ActiveSessions: s.sessions.CountOpenByDevice(sessionRecord.DeviceID),
+	sessionRecord, err := s.accessibleSession(caller, message.SessionID)
+	if err != nil {
+		return err
 	}
 	// 批准的临时密码只回传给操作者本人，用于断线后直接重连。
-	if caller.ConnectionID == sessionRecord.OperatorConnectionID {
-		response.TemporaryPassword = sessionRecord.OperatorPassword
-	}
+	response := sessionMessage(protocol.TypeSessionStatus, sessionRecord,
+		caller.ConnectionID == sessionRecord.OperatorConnectionID)
+	response.ActiveSessions = s.sessions.CountOpenByDevice(sessionRecord.DeviceID)
 	return s.sendResponse(caller, message, response)
 }
 
 // 打开会话通道
 func (s *Service) handleOpenSessionChannel(caller *Caller, message protocol.Message) error {
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID); err != nil {
+		return err
 	}
-	sessionRecord, ok := s.sessions.Get(message.SessionID)
-	if !ok || !s.canAccessSession(caller, sessionRecord) {
-		return newProtocolError("SESSION_NOT_FOUND", "session not found")
+	sessionRecord, err := s.accessibleSession(caller, message.SessionID)
+	if err != nil {
+		return err
 	}
 	if caller.ConnectionID == sessionRecord.OperatorConnectionID {
-		var err error
 		sessionRecord, err = s.sessions.Activate(sessionRecord.ID, caller.ConnectionID)
 		if err != nil {
 			return s.sessionProtocolError(err)
 		}
 		s.notifySessionStatus(sessionRecord)
 	}
-	sessionInfo := protocolSessionInfo(sessionRecord)
-	response := protocol.Message{
-		Type:      protocol.TypeSessionStatus,
-		SessionID: sessionRecord.ID,
-		DeviceID:  sessionRecord.DeviceID,
-		Status:    string(sessionRecord.Status),
-		Session:   &sessionInfo,
-	}
 	// 操作者本人拿通道时顺带拿回批准的临时密码，断线后可以直接重连。
-	if caller.ConnectionID == sessionRecord.OperatorConnectionID {
-		response.TemporaryPassword = sessionRecord.OperatorPassword
-	}
+	response := sessionMessage(protocol.TypeSessionStatus, sessionRecord,
+		caller.ConnectionID == sessionRecord.OperatorConnectionID)
 	return s.sendResponse(caller, message, response)
 }
 
 // 关闭会话
 func (s *Service) handleCloseSession(caller *Caller, message protocol.Message) error {
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID); err != nil {
+		return err
 	}
-	sessionRecord, ok := s.sessions.Get(message.SessionID)
-	if !ok || !s.canAccessSession(caller, sessionRecord) {
-		return newProtocolError("SESSION_NOT_FOUND", "session not found")
+	sessionRecord, err := s.accessibleSession(caller, message.SessionID)
+	if err != nil {
+		return err
 	}
 	reason := "closed_by_operator"
 	if caller.Role == RoleDevice {
@@ -268,30 +218,12 @@ func (s *Service) handleCloseSession(caller *Caller, message protocol.Message) e
 		s.send(closedSession.OperatorConnectionID, resultMessage)
 	}
 	s.audit.Event("session_closed", "session", audit.RedactID(closedSession.ID), "device", audit.RedactID(closedSession.DeviceID), "reason", reason)
-	sessionInfo := protocolSessionInfo(closedSession)
-	return s.sendResponse(caller, message, protocol.Message{
-		Type:      protocol.TypeSessionStatus,
-		SessionID: closedSession.ID,
-		DeviceID:  closedSession.DeviceID,
-		Status:    string(closedSession.Status),
-		Session:   &sessionInfo,
-	})
+	return s.sendResponse(caller, message, sessionMessage(protocol.TypeSessionStatus, closedSession, false))
 }
 
 // 撤销设备的所有会话
 func (s *Service) revokeDeviceSessions(deviceID, reason string) {
-	interruptedSessions := s.sessions.RevokeByDevice(deviceID, reason)
-	for _, sessionRecord := range interruptedSessions {
-		s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)
-		finishedTasks := s.tasks.FinishSession(sessionRecord.ID, task.StatusResultUnknown)
-		s.notifySessionStatus(sessionRecord)
-		for _, commandTask := range finishedTasks {
-			s.send(sessionRecord.OperatorConnectionID, commandResultMessage(commandTask))
-		}
-		for _, resultMessage := range s.finishSessionTransfers(sessionRecord.ID, transfer.StatusResultUnknown) {
-			s.send(sessionRecord.OperatorConnectionID, resultMessage)
-		}
-	}
+	s.terminateInterruptedSessions(s.sessions.RevokeByDevice(deviceID, reason))
 }
 
 // 判断是否能直接访问会话

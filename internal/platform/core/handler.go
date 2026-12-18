@@ -9,6 +9,7 @@ import (
 	"agentremote/internal/platform/auth"
 	"agentremote/internal/platform/device"
 	"agentremote/internal/platform/protocol"
+	"agentremote/internal/platform/session"
 )
 
 const (
@@ -16,6 +17,82 @@ const (
 	fileTransferTimeout     = 5 * time.Minute
 )
 
+// requireIDs 校验必需的标识字段，顺序与逐项 validateID 一致。
+func (s *Service) requireIDs(pairs ...string) error {
+	for index := 0; index+1 < len(pairs); index += 2 {
+		if err := s.validateID(pairs[index], pairs[index+1]); err != nil {
+			return newProtocolError("INVALID_ARGUMENT", err.Error())
+		}
+	}
+	return nil
+}
+
+func validateTemporaryPassword(password string) error {
+	if password != "" && len(password) < 32 {
+		return newProtocolError("WEAK_TEMPORARY_PASSWORD", "temporary password must be at least 32 characters")
+	}
+	if len(password) > maxTemporaryPasswordLen {
+		return newProtocolError("INVALID_ARGUMENT", "temporary password is too long")
+	}
+	return nil
+}
+
+// tempPasswordTTL 计算临时密码的 TTL：请求值会被限制在配置的上下限之间。
+func (s *Service) tempPasswordTTL(expiresAt int64) time.Duration {
+	ttl := s.config.TempPasswordTTL()
+	if expiresAt <= 0 {
+		return ttl
+	}
+	requested := time.Until(time.Unix(expiresAt, 0))
+	if requested < s.config.MinTempPasswordTTL() {
+		requested = s.config.MinTempPasswordTTL()
+	}
+	if requested > s.config.MaxTempPasswordTTL() {
+		requested = s.config.MaxTempPasswordTTL()
+	}
+	return requested
+}
+
+// authorizeForDevice 校验会话授权以及会话绑定的设备仍然在线。
+func (s *Service) authorizeForDevice(caller *Caller, sessionID, permission string) (*session.Session, error) {
+	sessionRecord, err := s.sessions.Authorize(sessionID, caller.ConnectionID, permission)
+	if err != nil {
+		return nil, s.sessionProtocolError(err)
+	}
+	deviceConnectionID, ok := s.devices.OnlineConnection(sessionRecord.DeviceID)
+	if !ok || deviceConnectionID != sessionRecord.DeviceConnectionID {
+		return nil, newProtocolError("DEVICE_OFFLINE", "device is no longer online")
+	}
+	return sessionRecord, nil
+}
+
+// deviceSession 查出属于当前设备连接的会话；不是该设备持有的会话一律按不存在处理。
+func (s *Service) deviceSession(caller *Caller, sessionID string) (*session.Session, error) {
+	sessionRecord, ok := s.sessions.Get(sessionID)
+	if !ok || sessionRecord.DeviceID != caller.DeviceID || sessionRecord.DeviceConnectionID != caller.ConnectionID {
+		return nil, newProtocolError("SESSION_NOT_FOUND", "session not found")
+	}
+	return sessionRecord, nil
+}
+
+// checkDeviceSessionOwnership：会话存在时必须是当前设备连接持有的那个。
+// 不存在时放行，由下游按正常错误路径处理（批准/拒绍的幂等语义）。
+func (s *Service) checkDeviceSessionOwnership(caller *Caller, sessionID string) error {
+	if existing, ok := s.sessions.Get(sessionID); ok &&
+		(existing.DeviceID != caller.DeviceID || existing.DeviceConnectionID != caller.ConnectionID) {
+		return newProtocolError("SESSION_NOT_FOUND", "session not found")
+	}
+	return nil
+}
+
+// accessibleSession 查出当前连接可访问的会话（操作者本人或绑定的设备连接）。
+func (s *Service) accessibleSession(caller *Caller, sessionID string) (*session.Session, error) {
+	sessionRecord, ok := s.sessions.Get(sessionID)
+	if !ok || !s.canAccessSession(caller, sessionRecord) {
+		return nil, newProtocolError("SESSION_NOT_FOUND", "session not found")
+	}
+	return sessionRecord, nil
+}
 func (s *Service) dispatch(caller *Caller, message protocol.Message) error {
 	if message.Version != protocol.Version { //网络协议版本比对
 		return newFatalProtocolError("BAD_VERSION", "unsupported protocol version")
@@ -153,11 +230,8 @@ func (s *Service) handleRegisterDevice(caller *Caller, message protocol.Message)
 	if err != nil {
 		return err
 	}
-	if message.TemporaryPassword != "" && len(message.TemporaryPassword) < 32 {
-		return newProtocolError("WEAK_TEMPORARY_PASSWORD", "temporary password must be at least 32 characters")
-	}
-	if len(message.TemporaryPassword) > maxTemporaryPasswordLen {
-		return newProtocolError("INVALID_ARGUMENT", "temporary password is too long")
+	if err := validateTemporaryPassword(message.TemporaryPassword); err != nil {
+		return err
 	}
 
 	// A stale online entry can survive a crash before the read loop notices
@@ -167,17 +241,7 @@ func (s *Service) handleRegisterDevice(caller *Caller, message protocol.Message)
 		s.devices.ForceOffline(message.DeviceID)
 	}
 
-	passwordTTL := s.config.TempPasswordTTL()
-	if message.ExpiresAt > 0 {
-		requestedPasswordTTL := time.Until(time.Unix(message.ExpiresAt, 0))
-		if requestedPasswordTTL < s.config.MinTempPasswordTTL() {
-			requestedPasswordTTL = s.config.MinTempPasswordTTL()
-		}
-		if requestedPasswordTTL > s.config.MaxTempPasswordTTL() {
-			requestedPasswordTTL = s.config.MaxTempPasswordTTL()
-		}
-		passwordTTL = requestedPasswordTTL
-	}
+	passwordTTL := s.tempPasswordTTL(message.ExpiresAt)
 
 	info, generatedPassword, err := s.devices.Register(device.Registration{
 		ID:              message.DeviceID,
@@ -241,23 +305,10 @@ func (s *Service) handleUpdateTemporaryPassword(caller *Caller, message protocol
 	if caller.Role != RoleDevice {
 		return newProtocolError("NOT_DEVICE", "only a registered device can rotate its temporary password")
 	}
-	if message.TemporaryPassword != "" && len(message.TemporaryPassword) < 32 {
-		return newProtocolError("WEAK_TEMPORARY_PASSWORD", "temporary password must be at least 32 characters")
+	if err := validateTemporaryPassword(message.TemporaryPassword); err != nil {
+		return err
 	}
-	if len(message.TemporaryPassword) > maxTemporaryPasswordLen {
-		return newProtocolError("INVALID_ARGUMENT", "temporary password is too long")
-	}
-	passwordTTL := s.config.TempPasswordTTL()
-	if message.ExpiresAt > 0 {
-		requestedPasswordTTL := time.Until(time.Unix(message.ExpiresAt, 0))
-		if requestedPasswordTTL < s.config.MinTempPasswordTTL() {
-			requestedPasswordTTL = s.config.MinTempPasswordTTL()
-		}
-		if requestedPasswordTTL > s.config.MaxTempPasswordTTL() {
-			requestedPasswordTTL = s.config.MaxTempPasswordTTL()
-		}
-		passwordTTL = requestedPasswordTTL
-	}
+	passwordTTL := s.tempPasswordTTL(message.ExpiresAt)
 	info, generatedPassword, err := s.devices.UpdatePassword(caller.DeviceID, message.TemporaryPassword, message.PasswordVersion, passwordTTL)
 	if err != nil {
 		return s.deviceProtocolError(err)

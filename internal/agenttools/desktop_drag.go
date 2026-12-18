@@ -30,8 +30,8 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		ExpectWindowTitle      string `json:"expect_window_title"`
 		ExpectForegroundChange bool   `json:"expect_foreground_change"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	if len(input.From) != 2 || len(input.To) != 2 {
 		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "from and to must both be [x,y]"}
@@ -80,11 +80,7 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 	rawResult, err := c.invokeNative(ctx, input.SessionID, nativeDragOperation, arguments, nativeDragTimeoutSeconds)
 	if err != nil {
 		if isUnsupportedNative(err) {
-			return nil, &Error{
-				Code:    "UNSUPPORTED_CLIENT",
-				Message: "device does not support input.drag",
-				Hint:    "该设备的客户端还不支持拖动；请设备所有者升级 Qt 客户端（其他工具不受影响）",
-			}
+			return nil, unsupportedClient(nativeDragOperation, "该设备的客户端还不支持拖动；请设备所有者升级 Qt 客户端（其他工具不受影响）")
 		}
 		return nil, err
 	}
@@ -131,22 +127,12 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 	// expect_* 是新契约：设备没回报"校验过"就不能当成校验通过。
 	// 旧客户端会静默忽略参数（照样拖了），所以这里必须失败而不是放行。
 	if guarded {
-		if result.ForegroundVerified == nil || !*result.ForegroundVerified {
-			return nil, foregroundUnverifiedError(Drag, expectTitle, result.ForegroundTitle)
-		}
-		response["foreground_verified"] = true
-		response["verified"] = true
-		if expectTitle != "" {
-			response["expect_window_title"] = expectTitle
-		}
 		if input.ExpectForegroundChange {
-			if result.ForegroundChanged == nil {
-				return nil, foregroundUnverifiedError(Drag, expectTitle, result.ForegroundTitle)
-			}
 			response["foreground_title"] = result.ForegroundTitle
-			response["foreground_after"] = result.ForegroundAfter
-			response["foreground_changed"] = *result.ForegroundChanged
-			response["verified"] = *result.ForegroundChanged
+		}
+		if err := applyForegroundAssertion(response, Drag, expectTitle, input.ExpectForegroundChange,
+			result.ForegroundVerified, result.ForegroundTitle, result.ForegroundAfter, result.ForegroundChanged); err != nil {
+			return nil, err
 		}
 	}
 	latest.Geometry.annotateCoordinates(response)

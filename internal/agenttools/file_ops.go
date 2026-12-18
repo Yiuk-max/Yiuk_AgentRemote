@@ -21,8 +21,8 @@ func (c *Core) listDir(ctx context.Context, raw json.RawMessage) (any, error) {
 		Path      string `json:"path"`
 		Limit     int    `json:"limit"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	if input.Limit == 0 {
 		input.Limit = defaultListDirLimit
@@ -90,8 +90,8 @@ func (c *Core) statPath(ctx context.Context, raw json.RawMessage) (any, error) {
 		SessionID string `json:"session_id"`
 		Path      string `json:"path"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	script := strings.NewReplacer(
 		"{{PATH_BASE64}}", base64.StdEncoding.EncodeToString([]byte(input.Path)),

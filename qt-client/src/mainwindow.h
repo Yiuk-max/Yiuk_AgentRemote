@@ -249,6 +249,7 @@ private:
                                    quint64 sequence, const QString &base64Data, bool eof);
     void reportUploadResultAndCleanup(const QSharedPointer<FileUploadState> &transferState,
                                       const QString &status);
+    void releaseUploadState(const QSharedPointer<FileUploadState> &state, bool removeTemporary);
     void discardSessionUploads(const QString &sessionId);
     void onPlatformCommandRequested(const QString &sessionId, const QString &requestId, const QString &command,
                                     const QString &workingDirectory, int timeoutSeconds);
@@ -264,11 +265,16 @@ private:
     // 工具语义仍留在这里；真要拆，先给会话/任务状态找一个能独立于 UI 的宿主。
     QJsonObject localListDevices(const QJsonObject &input);
     QJsonObject localDeviceStatus(const QJsonObject &input);
+    // 本机工具共用的会话授权检查：过期、不存在、未批准或缺少权限时写入错误结果。
+    bool localSessionAllowed(const QString &sessionId, const QString &permission, QJsonObject *errorResult);
     QJsonObject localCloseSession(const QJsonObject &input);
     QJsonObject createLocalSessionRequest(const QJsonObject &input);
     QJsonObject localSessionStatusResult(const QString &sessionId);
     void expireSessionIfNeeded(const QString &sessionId);
     void cancelSessionCommands(const QString &sessionId, const QString &status);
+    void stopSessionWork(const QString &sessionId, const QString &commandStatus, bool discardUploads);
+    void notifySessionExpired(const QString &sessionId);
+    void refreshSessionViews();
     void refreshPendingRequests();
     void showApprovalDialog(const QString &sessionId);
     void applySessionDecision(const QString &sessionId, bool approved);

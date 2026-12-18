@@ -16,8 +16,8 @@ func (c *Core) waitFor(ctx context.Context, raw json.RawMessage) (any, error) {
 		Value     string `json:"value"`
 		Timeout   int    `json:"timeout_seconds"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	if input.Timeout == 0 {
 		input.Timeout = 10
@@ -53,8 +53,8 @@ func (c *Core) wait(ctx context.Context, raw json.RawMessage) (any, error) {
 	var input struct {
 		MS int `json:"ms"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	started := time.Now()
 	if input.MS > 0 {

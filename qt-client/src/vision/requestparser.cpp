@@ -1,5 +1,7 @@
 #include "requestparser.h"
 
+#include "failure.h"
+
 #include <QJsonArray>
 #include <QJsonValue>
 #include <cmath>
@@ -12,12 +14,6 @@ namespace {
 // “找到之后再点一下 + settle 采样”，不然等到目标的瞬间就会先被平台超时杀掉。
 constexpr int kMaxClickTargetWaitSeconds = 20;
 
-bool fail(QString *code, QString *message, const QString &failureCode, const QString &failureMessage) {
-    if (code) *code = failureCode;
-    if (message) *message = failureMessage;
-    return false;
-}
-
 // region 的语义：截图坐标 [left, top, right, bottom]，右下开区间，必须正面积。
 bool parseRegion(const QJsonValue &value, QRect *out, bool *given, QString *code, QString *message) {
     if (value.isUndefined() || value.isNull()) {
@@ -26,12 +22,12 @@ bool parseRegion(const QJsonValue &value, QRect *out, bool *given, QString *code
     }
     const QJsonArray rect = value.toArray();
     if (rect.size() != 4)
-        return fail(code, message, QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("region 必须是 [left,top,right,bottom] 四个整数"));
     *out = QRect(rect.at(0).toInt(), rect.at(1).toInt(), rect.at(2).toInt() - rect.at(0).toInt(),
                  rect.at(3).toInt() - rect.at(1).toInt());
     if (out->width() <= 0 || out->height() <= 0)
-        return fail(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 的空区域无效"));
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 的空区域无效"));
     *given = true;
     return true;
 }
@@ -39,7 +35,7 @@ bool parseRegion(const QJsonValue &value, QRect *out, bool *given, QString *code
 }  // namespace
 
 bool buildLocateRequest(const QJsonObject &arguments, LocateRequest *out, QString *code, QString *message) {
-    if (out == nullptr) return fail(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("out 为空"));
+    if (out == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("out 为空"));
 
     const QString imageB64 = arguments.value(QStringLiteral("image_b64")).toString();
     const QString imagePath = arguments.value(QStringLiteral("image_path")).toString();
@@ -51,12 +47,12 @@ bool buildLocateRequest(const QJsonObject &arguments, LocateRequest *out, QStrin
     const int given = (out->locate.text.trimmed().isEmpty() ? 0 : 1) + (imageB64.isEmpty() ? 0 : 1) +
                       (imagePath.isEmpty() ? 0 : 1) + (templateId.isEmpty() ? 0 : 1);
     if (given > 1)
-        return fail(code, message, QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("text / image_path / image_b64 / template_id 只能给一个"));
 
     if (!templateId.isEmpty()) {
         if (!templateMatchingAvailable())
-            return fail(code, message, QStringLiteral("UNSUPPORTED_OPERATION"),
+            return failWith(code, message, QStringLiteral("UNSUPPORTED_OPERATION"),
                         QStringLiteral("当前客户端未编译 OpenCV，图像模板匹配不可用"));
         // 格式与存在性由 VisionService::loadTemplate 判定（那边是路径穿越防线的唯一入口）。
         out->locate.templateId = templateId;
@@ -69,30 +65,30 @@ bool buildLocateRequest(const QJsonObject &arguments, LocateRequest *out, QStrin
         }
     } else if (!imageB64.isEmpty() || !imagePath.isEmpty()) {
         if (!imageB64.isEmpty() && !imagePath.isEmpty())
-            return fail(code, message, QStringLiteral("INVALID_ARGUMENT"),
+            return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                         QStringLiteral("image_b64 与 image_path 只能给一个"));
         if (!templateMatchingAvailable())
-            return fail(code, message, QStringLiteral("UNSUPPORTED_OPERATION"),
+            return failWith(code, message, QStringLiteral("UNSUPPORTED_OPERATION"),
                         QStringLiteral("当前客户端未编译 OpenCV，图像模板匹配不可用"));
 
         if (!imageB64.isEmpty()) {
             const QByteArray raw = QByteArray::fromBase64(imageB64.toLatin1());
             if (raw.isEmpty())
-                return fail(code, message, QStringLiteral("INVALID_ARGUMENT"),
+                return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                             QStringLiteral("image_b64 不是有效的 Base64"));
             // 64 KiB 是解码后的上限：base64 体积不做限制，避免把“差不多”的图悄悄截断。
             if (raw.size() > 64 * 1024)
-                return fail(code, message, QStringLiteral("INVALID_ARGUMENT"),
+                return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                             QStringLiteral("image_b64 解码后 %1 字节，超过 64 KiB 上限").arg(raw.size()));
             if (!out->locate.needle.loadFromData(raw))
-                return fail(code, message, QStringLiteral("INVALID_ARGUMENT"),
+                return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                             QStringLiteral("image_b64 无法解码（需要 PNG/JPEG）"));
         } else if (!out->locate.needle.load(imagePath)) {
-            return fail(code, message, QStringLiteral("INVALID_ARGUMENT"),
+            return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                         QStringLiteral("image_path 无法读取或解码：%1").arg(imagePath));
         }
         if (out->locate.needle.width() > 2048 || out->locate.needle.height() > 2048)
-            return fail(code, message, QStringLiteral("INVALID_ARGUMENT"),
+            return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                         QStringLiteral("模板 %1x%2 超过 2048x2048 上限")
                             .arg(out->locate.needle.width())
                             .arg(out->locate.needle.height()));
@@ -106,7 +102,7 @@ bool buildLocateRequest(const QJsonObject &arguments, LocateRequest *out, QStrin
         }
     } else {
         if (out->locate.text.trimmed().isEmpty())
-            return fail(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("text 不能为空"));
+            return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("text 不能为空"));
         out->locate.match = arguments.value(QStringLiteral("match")).toString();
         out->locate.controlType = arguments.value(QStringLiteral("control_type")).toString();
         if (!out->locate.match.isEmpty()) out->text.match = out->locate.match;
@@ -117,7 +113,7 @@ bool buildLocateRequest(const QJsonObject &arguments, LocateRequest *out, QStrin
     const QString source = arguments.value(QStringLiteral("source")).toString().trimmed().toLower();
     if (!source.isEmpty() && source != QLatin1String("auto") && source != QLatin1String("uia") &&
         source != QLatin1String("ocr"))
-        return fail(code, message, QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("source 只能是 auto / uia / ocr"));
     if (!source.isEmpty()) out->text.source = source;
 
@@ -141,7 +137,7 @@ bool buildLocateRequest(const QJsonObject &arguments, LocateRequest *out, QStrin
 
 bool buildClickTargetOptions(const QJsonObject &arguments, ClickTargetOptions *out, QString *code,
                              QString *message) {
-    if (out == nullptr) return fail(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("out 为空"));
+    if (out == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("out 为空"));
 
     LocateRequest request;
     if (!buildLocateRequest(arguments, &request, code, message)) return false;

@@ -203,18 +203,11 @@ func (m *Manager) Register(registration Registration) (Info, string, error) {
 		generatedPassword = password
 	}
 
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
+	salt, passwordHash, err := newCredential(password)
+	if err != nil {
 		return Info{}, "", err
 	}
-	passwordHash := hashPassword(salt, password)
-	version := registration.PasswordVersion
-	if version <= 0 {
-		version = 1
-	}
-	if version <= existing.info.PasswordVersion {
-		version = existing.info.PasswordVersion + 1
-	}
+	version := nextPasswordVersion(registration.PasswordVersion, existing.info.PasswordVersion)
 
 	existing.info.ID = registration.ID
 	existing.info.Name = registration.Name
@@ -250,23 +243,15 @@ func (m *Manager) createDevice(registration Registration, requestedID string, cr
 		}
 		id = allocated
 	}
-	password := registration.TemporaryPass
-	generatedPassword := ""
-	if password == "" {
-		generated, err := GeneratePassword()
-		if err != nil {
-			return Info{}, "", err
-		}
-		password, generatedPassword = generated, generated
-	}
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
+	password, generatedPassword, err := ensurePassword(registration.TemporaryPass)
+	if err != nil {
 		return Info{}, "", err
 	}
-	version := registration.PasswordVersion
-	if version <= 0 {
-		version = 1
+	salt, passwordHash, err := newCredential(password)
+	if err != nil {
+		return Info{}, "", err
 	}
+	version := nextPasswordVersion(registration.PasswordVersion, 0)
 	if createdAt.IsZero() {
 		createdAt = now
 	}
@@ -283,7 +268,7 @@ func (m *Manager) createDevice(registration Registration, requestedID string, cr
 		Capabilities:      cloneStrings(registration.Capabilities),
 	}
 	record.passwordSalt = salt
-	record.passwordHash = hashPassword(salt, password)
+	record.passwordHash = passwordHash
 	m.devices[id] = record
 	// 原持有者 reclaim 自己的墓碑时，码从墓碑搬回 devices。
 	delete(m.tombstones, id)
@@ -338,27 +323,18 @@ func (m *Manager) UpdatePassword(deviceID, password string, version int, passwor
 	if version > 0 && version <= deviceRecord.info.PasswordVersion {
 		return Info{}, "", ErrStaleVersion
 	}
-	generatedPassword := ""
-	if password == "" {
-		var err error
-		password, err = GeneratePassword()
-		if err != nil {
-			return Info{}, "", err
-		}
-		generatedPassword = password
+	password, generatedPassword, err := ensurePassword(password)
+	if err != nil {
+		return Info{}, "", err
 	}
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
+	salt, passwordHash, err := newCredential(password)
+	if err != nil {
 		return Info{}, "", err
 	}
 	deviceRecord.passwordSalt = salt
-	deviceRecord.passwordHash = hashPassword(salt, password)
+	deviceRecord.passwordHash = passwordHash
 	deviceRecord.revoked = false
-	if version > 0 {
-		deviceRecord.info.PasswordVersion = version
-	} else {
-		deviceRecord.info.PasswordVersion = deviceRecord.info.PasswordVersion + 1
-	}
+	deviceRecord.info.PasswordVersion = nextPasswordVersion(version, deviceRecord.info.PasswordVersion)
 	deviceRecord.info.PasswordExpiresAt = now.Add(passwordTTL)
 	return deviceRecord.snapshot(now), generatedPassword, nil
 }
@@ -605,6 +581,35 @@ func (d *device) snapshot(now time.Time) Info {
 		info.Online = d.onlineConnectionID != ""
 	}
 	return info
+}
+
+// ensurePassword 保留调用方给的密码，空值时生成一个新密码并同时返回它。
+func ensurePassword(password string) (value, generated string, err error) {
+	if password != "" {
+		return password, "", nil
+	}
+	value, err = GeneratePassword()
+	if err != nil {
+		return "", "", err
+	}
+	return value, value, nil
+}
+
+// newCredential 为新密码生成随机盐与哈希。
+func newCredential(password string) (salt, hash []byte, err error) {
+	salt = make([]byte, 16)
+	if _, err = rand.Read(salt); err != nil {
+		return nil, nil, err
+	}
+	return salt, hashPassword(salt, password), nil
+}
+
+// nextPasswordVersion 确保版本号严格递增：请求的版本不高于当前值时自动加一。
+func nextPasswordVersion(requested, current int) int {
+	if requested > current {
+		return requested
+	}
+	return current + 1
 }
 
 func cloneStrings(values []string) []string {

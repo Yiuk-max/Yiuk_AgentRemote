@@ -17,8 +17,8 @@ func (c *Client) handleExecuteCommand(ctx context.Context, arguments json.RawMes
 		WorkingDirectory string `json:"working_directory"`
 		TimeoutSeconds   int    `json:"timeout_seconds"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
 	}
 	requestID, status, err := c.submitCommand(ctx, input.SessionID, input.Command, input.WorkingDirectory, input.TimeoutSeconds)
 	if err != nil {
@@ -49,8 +49,8 @@ func (c *Client) handleGetCommandResult(ctx context.Context, arguments json.RawM
 		RequestID string `json:"request_id"`
 		Cursor    int    `json:"cursor"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
 	}
 	return c.fetchCommandResult(ctx, input.SessionID, input.RequestID, input.Cursor)
 }
@@ -84,8 +84,8 @@ func (c *Client) handleRunCommand(ctx context.Context, arguments json.RawMessage
 		WaitForApprovalSeconds int    `json:"wait_for_approval_seconds"`
 		KeepSessionOpen        bool   `json:"keep_session_open"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
 	}
 	if input.Purpose == "" {
 		input.Purpose = "run a remote command"
@@ -178,8 +178,8 @@ func (c *Client) handleCancelCommand(ctx context.Context, arguments json.RawMess
 		SessionID string `json:"session_id"`
 		RequestID string `json:"request_id"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
 	}
 	response, err := c.sendRequest(ctx, protocol.Message{
 		Type: protocol.TypeCancelCommand, SessionID: input.SessionID, RequestID: input.RequestID,

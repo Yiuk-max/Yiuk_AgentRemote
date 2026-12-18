@@ -14,6 +14,22 @@ import (
 // 2. 传输过期处理：检查所有文件传输任务是否过期，如果过期，则向操作端发送传输结果消息，并向设备发送取消文件下载的消息
 // 3. 任务过期处理：检查所有命令执行任务是否过期，如果过期，则向操作端发送任务结果消息，并向设备发送取消命令的消息
 // 4. 离线设备清理：清理长时间离线的设备，并记录清理的数量
+// expireTransfers 通知操作者传输终态，并让设备取消仍在读写的传输。
+func (s *Service) expireTransfers(expired []*transfer.Transfer, cancelType string,
+	resultMessage func(*transfer.Transfer) protocol.Message, auditEvent string) {
+	for _, expiredOperation := range expired {
+		sessionRecord, ok := s.sessions.Get(expiredOperation.SessionID)
+		if !ok {
+			continue
+		}
+		s.send(sessionRecord.OperatorConnectionID, resultMessage(expiredOperation))
+		s.send(sessionRecord.DeviceConnectionID, protocol.Message{
+			Type: cancelType, SessionID: expiredOperation.SessionID, RequestID: expiredOperation.RequestID,
+		})
+		s.audit.Event(auditEvent, "session", audit.RedactID(expiredOperation.SessionID), "request", audit.RedactID(expiredOperation.RequestID))
+	}
+}
+
 func (s *Service) expireOperationsAndPruneDevices() {
 	expiredSessions := s.sessions.Expire()
 	for _, sessionRecord := range expiredSessions {
@@ -39,28 +55,8 @@ func (s *Service) expireOperationsAndPruneDevices() {
 	}
 	s.expireUserQuestions()
 	s.questions.Reap(s.config.TerminalRecordRetain())
-	for _, expiredOperation := range s.uploads.Expire() {
-		sessionRecord, ok := s.sessions.Get(expiredOperation.SessionID)
-		if !ok {
-			continue
-		}
-		s.send(sessionRecord.OperatorConnectionID, uploadResultMessage(expiredOperation))
-		s.send(sessionRecord.DeviceConnectionID, protocol.Message{
-			Type: protocol.TypeCancelFileUpload, SessionID: expiredOperation.SessionID, RequestID: expiredOperation.RequestID,
-		})
-		s.audit.Event("file_upload_timed_out", "session", audit.RedactID(expiredOperation.SessionID), "request", audit.RedactID(expiredOperation.RequestID))
-	}
-	for _, expiredOperation := range s.downloads.Expire() {
-		sessionRecord, ok := s.sessions.Get(expiredOperation.SessionID)
-		if !ok {
-			continue
-		}
-		s.send(sessionRecord.OperatorConnectionID, downloadResultMessage(expiredOperation))
-		s.send(sessionRecord.DeviceConnectionID, protocol.Message{
-			Type: protocol.TypeCancelFileDownload, SessionID: expiredOperation.SessionID, RequestID: expiredOperation.RequestID,
-		})
-		s.audit.Event("file_download_timed_out", "session", audit.RedactID(expiredOperation.SessionID), "request", audit.RedactID(expiredOperation.RequestID))
-	}
+	s.expireTransfers(s.uploads.Expire(), protocol.TypeCancelFileUpload, uploadResultMessage, "file_upload_timed_out")
+	s.expireTransfers(s.downloads.Expire(), protocol.TypeCancelFileDownload, downloadResultMessage, "file_download_timed_out")
 	for _, expiredOperation := range s.tasks.Expire() {
 		sessionRecord, ok := s.sessions.Get(expiredOperation.SessionID)
 		if !ok {

@@ -21,61 +21,39 @@ const (
 //
 // 加一个组合工具 = 目录里加一条 schema + 这里加一行；TestEveryToolHasExactlyOneHandler
 // 会检查两边没有漏项。
-var composedTools = map[string]func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error){
-	TakeScreenshot: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		return core.takeScreenshot(ctx, raw)
-	},
-	SaveTemplate: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.saveTemplate(ctx, raw)
+type composedHandler func(*Core, context.Context, json.RawMessage) (any, []Image, error)
+
+// noImages 适配只返回 JSON 数据的组合工具，图片结果只有 take_screenshot 有。
+func noImages(handler func(*Core, context.Context, json.RawMessage) (any, error)) composedHandler {
+	return func(core *Core, ctx context.Context, raw json.RawMessage) (any, []Image, error) {
+		data, err := handler(core, ctx, raw)
 		return data, nil, err
-	},
-	FindOnScreen: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.findOnScreen(ctx, raw)
-		return data, nil, err
-	},
-	ClickTarget: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.clickTarget(ctx, raw)
-		return data, nil, err
-	},
-	Click: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.click(ctx, raw)
-		return data, nil, err
-	}, TypeText: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.typeText(ctx, raw)
-		return data, nil, err
-	},
-	PressKeys: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.pressKeys(ctx, raw)
-		return data, nil, err
-	},
-	Drag: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.dragOnScreen(ctx, raw)
-		return data, nil, err
-	},
-	MoveMouse: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.moveMouse(ctx, raw)
-		return data, nil, err
-	},
-	ListWindows: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.listWindows(ctx, raw)
-		return data, nil, err
-	},
-	WindowAt: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.windowAt(ctx, raw)
-		return data, nil, err
-	},
-	WaitFor: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.waitFor(ctx, raw)
-		return data, nil, err
-	},
-	ListDir: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.listDir(ctx, raw)
-		return data, nil, err
-	},
-	StatPath: func(ctx context.Context, core *Core, raw json.RawMessage) (any, []Image, error) {
-		data, err := core.statPath(ctx, raw)
-		return data, nil, err
-	},
+	}
+}
+
+var composedTools = map[string]composedHandler{
+	TakeScreenshot: (*Core).takeScreenshot,
+	SaveTemplate:   noImages((*Core).saveTemplate),
+	FindOnScreen:   noImages((*Core).findOnScreen),
+	ClickTarget:    noImages((*Core).clickTarget),
+	Click:          noImages((*Core).click),
+	TypeText:       noImages((*Core).typeText),
+	PressKeys:      noImages((*Core).pressKeys),
+	Drag:           noImages((*Core).dragOnScreen),
+	MoveMouse:      noImages((*Core).moveMouse),
+	ListWindows:    noImages((*Core).listWindows),
+	WindowAt:       noImages((*Core).windowAt),
+	WaitFor:        noImages((*Core).waitFor),
+	ListDir:        noImages((*Core).listDir),
+	StatPath:       noImages((*Core).statPath),
+}
+
+// decodeArguments 解析工具原始 JSON 参数。
+func decodeArguments(raw json.RawMessage, out any) error {
+	if err := json.Unmarshal(raw, out); err != nil {
+		return &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	}
+	return nil
 }
 
 // runDesktopJSON 运行组合脚本，并把 stdout 最后一行解析到 out。

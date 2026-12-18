@@ -38,10 +38,7 @@ void MainWindow::cancelSessionCommands(const QString &sessionId, const QString &
 
 
 void MainWindow::refreshPendingRequests() {
-    while (QLayoutItem *item = pendingLayout->takeAt(0)) {
-        if (item->widget()) item->widget()->deleteLater();
-        delete item;
-    }
+    clearLayout(pendingLayout);
     for (auto sessionIt = sessions.cbegin(); sessionIt != sessions.cend(); ++sessionIt) {
         expireSessionIfNeeded(sessionIt.key());
         const QJsonObject session = sessions.value(sessionIt.key());
@@ -117,9 +114,7 @@ void MainWindow::applySessionDecision(const QString &sessionId, bool approved) {
     session.insert("decided_at", QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
     sessions.insert(sessionId, session);
     persistSessionState();
-    refreshPendingRequests();
-    refreshActiveSessions();
-    refreshSessionsPage();
+    refreshSessionViews();
     const bool platformSession = session.value("source").toString() == "platform";
     if (platformSession && platform && platform->isConnected()) {
         if (approved) platform->approveSession(sessionId); else platform->rejectSession(sessionId);
@@ -132,10 +127,7 @@ void MainWindow::applySessionDecision(const QString &sessionId, bool approved) {
 
 
 void MainWindow::refreshActiveSessions() {
-    while (QLayoutItem *item = activeLayout->takeAt(0)) {
-        if (item->widget()) item->widget()->deleteLater();
-        delete item;
-    }
+    clearLayout(activeLayout);
     bool hasActive = false;
     const QStringList sessionIds = sessions.keys();
     for (const QString &sessionId : sessionIds) {
@@ -197,9 +189,7 @@ QJsonObject MainWindow::closeSessionAndStopTasks(const QString &sessionId) {
     persistSessionState();
     cancelSessionCommands(sessionId, "cancelled");
     discardSessionUploads(sessionId);
-    refreshPendingRequests();
-    refreshActiveSessions();
-    refreshSessionsPage();
+    refreshSessionViews();
     notificationSessions.remove(sessionId);
     if (platformSession && platform && platform->isConnected()) platform->requestSessionClose(sessionId);
     appendActivity(sessionId, "本机会话已断开，远程控制已停止", ActivityKind::Session);
@@ -250,9 +240,7 @@ void MainWindow::interruptPlatformSessions() {
         return;
     }
     persistSessionState();
-    refreshPendingRequests();
-    refreshActiveSessions();
-    refreshSessionsPage();
+    refreshSessionViews();
     refreshOpenActivityPanel();
     showStatusMessage("平台连接已断开，远程协助已中断", 5000);
     // 关闭模态框必须发生在会话已被标为 interrupted 之后：applySessionDecision()

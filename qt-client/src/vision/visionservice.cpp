@@ -1,3 +1,4 @@
+#include "failure.h"
 #include "visionservice.h"
 
 #include "ocrlocator.h"
@@ -36,6 +37,39 @@ QString normalizedFormat(const QString &format) {
         format.compare(QLatin1String("jpg"), Qt::CaseInsensitive) == 0)
         return QStringLiteral("jpeg");
     return QStringLiteral("png");
+}
+
+// 临时抓屏（不落盘、保留像素给识别用）：沿用会话已有快照的输出宽度。
+CaptureOptions transientCaptureOptions(int maxWidth) {
+    CaptureOptions options;
+    options.saveToDisk = false;
+    options.keepImage = true;
+    options.maxWidth = maxWidth;
+    return options;
+}
+
+// 视觉结果共用的坐标基准字段。
+QJsonObject capturedPayload(const ScreenGeometry &geometry, const QString &screenshotId,
+                            const QString &layoutVersion) {
+    QJsonObject payload = geometryToJson(geometry);
+    payload.insert(QStringLiteral("captured"), true);
+    payload.insert(QStringLiteral("screenshot_id"), screenshotId);
+    payload.insert(QStringLiteral("layout_version"), layoutVersion);
+    return payload;
+}
+
+// 一个视觉命中（UIA / OCR / OpenCV）的统一 JSON 形状。
+QJsonObject matchJson(const QRect &rect, double score, const QString &source, const QString &text,
+                      const QString &controlType) {
+    return QJsonObject{
+        {QStringLiteral("bbox"),
+         QJsonArray{rect.left(), rect.top(), rect.left() + rect.width(), rect.top() + rect.height()}},
+        {QStringLiteral("center"), QJsonArray{rect.left() + rect.width() / 2, rect.top() + rect.height() / 2}},
+        {QStringLiteral("score"), score},
+        {QStringLiteral("source"), source},
+        {QStringLiteral("text"), text},
+        {QStringLiteral("control_type"), controlType},
+    };
 }
 
 }  // namespace
@@ -181,12 +215,7 @@ bool VisionService::capture(const QString &sessionId, const CaptureOptions &opti
 bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions &options,
                                   const std::atomic_bool *cancelled, CaptureOutcome *outcome, QString *code,
                                   QString *message) {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (sessionId.isEmpty()) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("会话 ID 为空"));
+    if (sessionId.isEmpty()) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("会话 ID 为空"));
 
     if (!limiter_.acquire(sessionId, cancelled, message)) {
         if (code) *code = QStringLiteral("CANCELLED");
@@ -202,7 +231,7 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
     }
 
     if (cancelled != nullptr && cancelled->load())
-        return fail(QStringLiteral("CANCELLED"), QStringLiteral("操作已被取消"));
+        return failWith(code, message, QStringLiteral("CANCELLED"), QStringLiteral("操作已被取消"));
 
     ScreenCapture shot;
     QString error;
@@ -211,27 +240,27 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
     // 不再抓整屏再 QImage::copy，固定开销从"整屏拷贝 + 裁剪"降为"只拷区域"。
     if (options.hasRegion) {
         if (options.region.width() <= 0 || options.region.height() <= 0)
-            return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须有正面积"));
+            return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须有正面积"));
         SnapshotRef base;
         if (!store_.latest(sessionId, &base))
-            return fail(QStringLiteral("SCREENSHOT_REQUIRED"),
+            return failWith(code, message, QStringLiteral("SCREENSHOT_REQUIRED"),
                         QStringLiteral("该会话还没有截图；region 坐标必须以最近一次截图为基准"));
         if (base.geometry.width <= 0 || base.geometry.height <= 0)
-            return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("快照缺少有效的输出尺寸"));
+            return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("快照缺少有效的输出尺寸"));
         const QRect bounds(0, 0, base.geometry.width, base.geometry.height);
         const QRect area = options.region.intersected(bounds);
         if (area.width() <= 0 || area.height() <= 0 || area != options.region)
-            return fail(QStringLiteral("INVALID_ARGUMENT"),
+            return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                         QStringLiteral("region 必须完整落在最近一张截图内（%1x%2）")
                             .arg(base.geometry.width)
                             .arg(base.geometry.height));
         const QRect physicalRect = screenshotRectToScreen(base.geometry, options.region);
         if (physicalRect.width() <= 0 || physicalRect.height() <= 0)
-            return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 换算后的物理区域为空"));
+            return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 换算后的物理区域为空"));
         if (!captureDesktopRect(physicalRect, &shot, &error))
-            return fail(QStringLiteral("SCREENSHOT_FAILED"), error);
+            return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), error);
         image = scaleByFactor(shot.image, qBound(0.1, options.scale, 4.0));
-        if (image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));
+        if (image.isNull()) return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));
         // 几何仍是 region 的物理矩形 + 输出尺寸：click / window_at 换算不变。
         shot.geometry.left = physicalRect.left();
         shot.geometry.top = physicalRect.top();
@@ -240,10 +269,10 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
         shot.geometry.width = image.width();
         shot.geometry.height = image.height();
     } else {
-        if (!captureDesktop(&shot, &error)) return fail(QStringLiteral("SCREENSHOT_FAILED"), error);
+        if (!captureDesktop(&shot, &error)) return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), error);
         const int maxWidth = qBound(0, options.maxWidth, kMaxOutputWidth);
         image = scaleToWidth(shot.image, maxWidth);
-        if (image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));
+        if (image.isNull()) return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));
         shot.geometry.width = image.width();
         shot.geometry.height = image.height();
     }
@@ -264,14 +293,14 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
                                      .arg(format);
         const QString path = QDir(screenshotsDirectory()).filePath(fileName);
         if (!saveImage(image, path, format, options.jpegQuality, &error))
-            return fail(QStringLiteral("SCREENSHOT_SAVE_FAILED"), error);
+            return failWith(code, message, QStringLiteral("SCREENSHOT_SAVE_FAILED"), error);
         ref.filePath = path;
     }
 
     // 像素只留最近一张（约 16 MB 预算），save_template 靠它裁剪；旧快照的图会被放掉。
     ref.image = image;
     if (!store_.remember(sessionId, ref))
-        return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("无法登记快照"));
+        return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("无法登记快照"));
 
     // 崩溃/断电会留下不在任何快照里的文件：每次抓屏顺手清掉 5 分钟前的残留。
     pruneOrphanScreenshots(screenshotsDirectory(), 5 * 60 * 1000, store_.trackedFiles(),
@@ -290,14 +319,9 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
 
 bool VisionService::validateScreenshotId(const QString &sessionId, const QString &id, QString *code,
                                          QString *message) const {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
     SnapshotRef latest;
     if (!store_.latest(sessionId, &latest))
-        return fail(QStringLiteral("SCREENSHOT_REQUIRED"),
+        return failWith(code, message, QStringLiteral("SCREENSHOT_REQUIRED"),
                     QStringLiteral("该会话还没有截图；坐标必须以最近一次截图为基准"));
     if (id.isEmpty()) return true;
     if (id == latest.id) return true;
@@ -307,12 +331,12 @@ bool VisionService::validateScreenshotId(const QString &sessionId, const QString
         case SnapshotStore::Validation::Ok:
             return true;
         case SnapshotStore::Validation::Stale:
-            return fail(QStringLiteral("STALE_SCREENSHOT"),
+            return failWith(code, message, QStringLiteral("STALE_SCREENSHOT"),
                         QStringLiteral("screenshot_id 已过期（有更新的截图或桌面布局变化），请重新截图后再操作"));
         case SnapshotStore::Validation::Unknown:
             break;
     }
-    return fail(QStringLiteral("STALE_SCREENSHOT"),
+    return failWith(code, message, QStringLiteral("STALE_SCREENSHOT"),
                 QStringLiteral("screenshot_id 不是本会话的截图，请重新截图后再操作"));
 }
 
@@ -362,12 +386,7 @@ bool VisionService::clickPointLocked(const QString &sessionId, const QString &sc
                                      const QString &button, bool doubleClick, bool detectChange, int settleMs,
                                      const std::atomic_bool *cancelled, QJsonObject *data, QString *code,
                                      QString *message) {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (data == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("data 为空"));
+    if (data == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("data 为空"));
 
     int screenX = 0;
     int screenY = 0;
@@ -377,12 +396,12 @@ bool VisionService::clickPointLocked(const QString &sessionId, const QString &sc
     const QString foreground = yiuk::input::foregroundTitle();
     QVector<uchar> before;
     if (detectChange && !yiuk::input::sampleRegion(screenX, screenY, &before, message))
-        return fail(QStringLiteral("INPUT_FAILED"), *message);
+        return failWith(code, message, QStringLiteral("INPUT_FAILED"), *message);
 
     QString error;
     if (!yiuk::input::click(screenX, screenY, button, doubleClick ? 2 : 1, cancelled, &error)) {
         const bool cancelledByCaller = cancelled != nullptr && cancelled->load();
-        return fail(cancelledByCaller ? QStringLiteral("CANCELLED") : QStringLiteral("INPUT_FAILED"), error);
+        return failWith(code, message, cancelledByCaller ? QStringLiteral("CANCELLED") : QStringLiteral("INPUT_FAILED"), error);
     }
 
     QJsonObject payload{
@@ -396,10 +415,10 @@ bool VisionService::clickPointLocked(const QString &sessionId, const QString &sc
     };
     if (detectChange) {
         if (!waitCancellable(settleMs, cancelled))
-            return fail(QStringLiteral("CANCELLED"), QStringLiteral("操作已被取消"));
+            return failWith(code, message, QStringLiteral("CANCELLED"), QStringLiteral("操作已被取消"));
         QVector<uchar> after;
         if (!yiuk::input::sampleRegion(screenX, screenY, &after, message))
-            return fail(QStringLiteral("INPUT_FAILED"), *message);
+            return failWith(code, message, QStringLiteral("INPUT_FAILED"), *message);
         const yiuk::input::ChangeMetrics metrics = yiuk::input::compareSamples(before, after);
         payload.insert(QStringLiteral("diff_ratio"), metrics.diffRatio);
         payload.insert(QStringLiteral("changed_ratio"), metrics.changedRatio);
@@ -413,16 +432,8 @@ namespace {
 QJsonArray candidatesToJson(const QVector<TargetCandidate> &candidates) {
     QJsonArray array;
     for (const TargetCandidate &candidate : candidates) {
-        const QRect &box = candidate.bbox;
-        array.append(QJsonObject{
-            {QStringLiteral("bbox"),
-             QJsonArray{box.left(), box.top(), box.left() + box.width(), box.top() + box.height()}},
-            {QStringLiteral("center"), QJsonArray{candidate.center().x(), candidate.center().y()}},
-            {QStringLiteral("score"), candidate.score},
-            {QStringLiteral("source"), candidate.source},
-            {QStringLiteral("text"), candidate.text},
-            {QStringLiteral("control_type"), candidate.controlType},
-        });
+        array.append(matchJson(candidate.bbox, candidate.score, candidate.source, candidate.text,
+                               candidate.controlType));
     }
     return array;
 }
@@ -432,19 +443,14 @@ QJsonArray candidatesToJson(const QVector<TargetCandidate> &candidates) {
 bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptions &options,
                                 const std::atomic_bool *cancelled, QJsonObject *data, QString *code,
                                 QString *message) {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (data == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("data 为空"));
-    if (sessionId.isEmpty()) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("会话 ID 为空"));
+    if (data == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("data 为空"));
+    if (sessionId.isEmpty()) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("会话 ID 为空"));
     if (!options.useImage && options.text.text.trimmed().isEmpty())
-        return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("text 不能为空"));
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("text 不能为空"));
     QImage needle = options.needle;
     if (options.useImage && needle.isNull()) {
         if (options.templateId.isEmpty())
-            return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("模板图像为空"));
+            return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("模板图像为空"));
         // 引用已保存的模板：像素读在门外面，文件 IO 不该占着设备门。
         if (!loadTemplate(options.templateId, &needle, code, message)) return false;
     }
@@ -456,10 +462,10 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
         bool ok = false;
         const int number = pickLower.mid(6).trimmed().toInt(&ok);
         if (!ok || number < 1)
-            return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("pick 的 index:N 需要 N >= 1"));
+            return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("pick 的 index:N 需要 N >= 1"));
     } else if (pickLower != QLatin1String("unique") && pickLower != QLatin1String("best") &&
                pickLower != QLatin1String("first")) {
-        return fail(QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("pick 只能是 unique / best / first / index:N"));
     }
 
@@ -478,10 +484,7 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
 
     // 1. 抓一帧作为坐标基准。不落盘。若会话已有最近一张快照，沿用它的输出宽度，
     // 让定位/点击坐标与用户看到的那张图同比例；没有快照时保持物理全宽。
-    CaptureOptions captureOptions;
-    captureOptions.saveToDisk = false;
-    captureOptions.keepImage = true;
-    captureOptions.maxWidth = inheritedMaxWidth(sessionId);
+    const CaptureOptions captureOptions = transientCaptureOptions(inheritedMaxWidth(sessionId));
     CaptureOutcome shot;
     if (!captureLocked(sessionId, captureOptions, cancelled, &shot, code, message)) return false;
 
@@ -494,7 +497,7 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
     const QString wantedSource = options.useImage ? QString() : options.text.source.trimmed().toLower();
     if (!options.useImage && wantedSource != QLatin1String("auto") && wantedSource != QLatin1String("uia") &&
         wantedSource != QLatin1String("ocr"))
-        return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("source 只能是 auto / uia / ocr"));
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("source 只能是 auto / uia / ocr"));
     QString source = options.useImage ? QStringLiteral("opencv") : QStringLiteral("uia");
     // OCR 是否真的跑过：决定 source 报 uia 还是 ocr。
     // 以前只有"OCR 有候选"时才把 source 改成 ocr，于是 wanted=ocr 但没命中时会谎报 uia，
@@ -559,9 +562,9 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
             QString ocrCode;
             QString ocrMessage;
             if (!recognizeText(shot.image, query.text, cancelled, &ocr, &ocrCode, &ocrMessage)) {
-                if (ocrCode == QLatin1String("CANCELLED")) return fail(ocrCode, ocrMessage);
+                if (ocrCode == QLatin1String("CANCELLED")) return failWith(code, message, ocrCode, ocrMessage);
                 if (wantedSource == QLatin1String("ocr"))
-                    return fail(ocrCode, ocrMessage);
+                    return failWith(code, message, ocrCode, ocrMessage);
                 ocrNote = ocrMessage;
             } else {
                 ocrLanguage = ocr.language;
@@ -600,10 +603,7 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
     }
 
     // 3. 选择。未命中 / 歧义都在这里收口，保证不发任何 down 事件。
-    QJsonObject detail = geometryToJson(shot.geometry);
-    detail.insert(QStringLiteral("captured"), true);
-    detail.insert(QStringLiteral("screenshot_id"), shot.screenshotId);
-    detail.insert(QStringLiteral("layout_version"), shot.layoutVersion);
+    QJsonObject detail = capturedPayload(shot.geometry, shot.screenshotId, shot.layoutVersion);
     detail.insert(QStringLiteral("matches"), candidatesToJson(candidates));
     detail.insert(QStringLiteral("candidate_count"), candidates.size());
     detail.insert(QStringLiteral("source"), source);
@@ -652,7 +652,7 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
                 if (options.waitUntilFound && !expired) {
                     lock.release();  // 轮间不霸占设备：另一个会话要截屏/点鼠标得能进来
                     if (!waitCancellable(500, cancelled))
-                        return fail(QStringLiteral("CANCELLED"), QStringLiteral("操作已被取消"));
+                        return failWith(code, message, QStringLiteral("CANCELLED"), QStringLiteral("操作已被取消"));
                     continue;
                 }
                 detail.insert(QStringLiteral("timed_out"), options.waitUntilFound && expired);
@@ -665,12 +665,12 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
                                               .arg(options.waitTimeoutMs)
                                               .arg(attempts)
                                         : choice.message;
-                return fail(QStringLiteral("NOT_FOUND"), why);
+                return failWith(code, message, QStringLiteral("NOT_FOUND"), why);
             }
             case TargetPickStatus::Ambiguous:
-                return fail(QStringLiteral("AMBIGUOUS_TARGET"), choice.message);
+                return failWith(code, message, QStringLiteral("AMBIGUOUS_TARGET"), choice.message);
             default:
-                return fail(QStringLiteral("INVALID_ARGUMENT"), choice.message);
+                return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), choice.message);
         }
     }
 
@@ -687,18 +687,9 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
 
     QJsonObject payload = detail;
     for (auto it = clicked.begin(); it != clicked.end(); ++it) payload.insert(it.key(), it.value());
-    const QRect &box = chosen.bbox;
-    payload.insert(QStringLiteral("picked"),
-                   QJsonObject{
-                       {QStringLiteral("index"), choice.index + 1},
-                       {QStringLiteral("bbox"),
-                        QJsonArray{box.left(), box.top(), box.left() + box.width(), box.top() + box.height()}},
-                       {QStringLiteral("center"), QJsonArray{point.x(), point.y()}},
-                       {QStringLiteral("score"), chosen.score},
-                       {QStringLiteral("source"), chosen.source},
-                       {QStringLiteral("text"), chosen.text},
-                       {QStringLiteral("control_type"), chosen.controlType},
-                   });
+    QJsonObject picked = matchJson(chosen.bbox, chosen.score, chosen.source, chosen.text, chosen.controlType);
+    picked.insert(QStringLiteral("index"), choice.index + 1);
+    payload.insert(QStringLiteral("picked"), picked);
     payload.insert(QStringLiteral("detect_change"), options.detectChange);
     payload.insert(QStringLiteral("attempts"), attempts);
     payload.insert(QStringLiteral("waited_ms"), QDateTime::currentMSecsSinceEpoch() - startedAtMs);
@@ -712,21 +703,13 @@ bool VisionService::clickTarget(const QString &sessionId, const ClickTargetOptio
 bool VisionService::matchImage(const QString &sessionId, const QImage &needle, const TemplateOptions &options,
                                const std::atomic_bool *cancelled, QJsonObject *data, QString *code,
                                QString *message) {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (data == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("data 为空"));
-    if (needle.isNull()) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("模板图像为空"));
+    if (data == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("data 为空"));
+    if (needle.isNull()) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("模板图像为空"));
 
-    CaptureOptions captureOptions;
-    captureOptions.saveToDisk = false;
-    captureOptions.keepImage = true;
-    captureOptions.maxWidth = inheritedMaxWidth(sessionId);
+    const CaptureOptions captureOptions = transientCaptureOptions(inheritedMaxWidth(sessionId));
     CaptureOutcome shot;
     if (!capture(sessionId, captureOptions, cancelled, &shot, code, message)) return false;
-    if (shot.image.isNull()) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("抓屏结果为空"));
+    if (shot.image.isNull()) return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("抓屏结果为空"));
 
     // ROI 缓存：只在这个调用只想要一个命中时启用（limit == 1）。
     // 要多个候选却只查旧位置，会悄悄少报结果——那比慢更糟。
@@ -767,22 +750,10 @@ bool VisionService::matchImage(const QString &sessionId, const QImage &needle, c
 
     QJsonArray matches;
     for (const TemplateHit &hit : hits) {
-        matches.append(QJsonObject{
-            {QStringLiteral("bbox"),
-             QJsonArray{hit.rect.left(), hit.rect.top(), hit.rect.left() + hit.rect.width(),
-                        hit.rect.top() + hit.rect.height()}},
-            {QStringLiteral("center"),
-             QJsonArray{hit.rect.left() + hit.rect.width() / 2, hit.rect.top() + hit.rect.height() / 2}},
-            {QStringLiteral("score"), hit.score},
-            {QStringLiteral("source"), QStringLiteral("opencv")},
-            {QStringLiteral("text"), QString()},
-        });
+        matches.append(matchJson(hit.rect, hit.score, QStringLiteral("opencv"), QString(), QString()));
     }
 
-    QJsonObject payload = geometryToJson(shot.geometry);
-    payload.insert(QStringLiteral("captured"), true);
-    payload.insert(QStringLiteral("screenshot_id"), shot.screenshotId);
-    payload.insert(QStringLiteral("layout_version"), shot.layoutVersion);
+    QJsonObject payload = capturedPayload(shot.geometry, shot.screenshotId, shot.layoutVersion);
     payload.insert(QStringLiteral("matches"), matches);
     payload.insert(QStringLiteral("truncated"), false);
     payload.insert(QStringLiteral("visited_nodes"), 0);
@@ -810,17 +781,12 @@ bool VisionService::matchImage(const QString &sessionId, const QImage &needle, c
 bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
                                const std::atomic_bool *cancelled, QJsonObject *data, QString *code,
                                QString *message) {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (data == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("data 为空"));
+    if (data == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("data 为空"));
 
     // 定位来源：auto（UIA 优先，找不到再 OCR）/ uia / ocr。
     const QString wanted = query.source.trimmed().toLower();
     if (wanted != QLatin1String("auto") && wanted != QLatin1String("uia") && wanted != QLatin1String("ocr"))
-        return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("source 只能是 auto / uia / ocr"));
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("source 只能是 auto / uia / ocr"));
 
     // 坐标基准：没有就必须先抓一张（不落盘），否则返回的坐标无处可用。
     // 明确只要 OCR 时不先抓：下面那次抓屏会同时建立基准，少一次全屏抓取。
@@ -838,7 +804,7 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
             CaptureOutcome outcome;
             if (!capture(sessionId, options, cancelled, &outcome, code, message)) return false;
             haveRef = latestScreenshot(sessionId, &ref);
-            if (!haveRef) return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("无法建立坐标基准"));
+            if (!haveRef) return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("无法建立坐标基准"));
         }
         TextSearchOutcome outcome;
         if (!findText(query, &outcome, code, message)) {
@@ -862,22 +828,19 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
     if (hits.isEmpty() && wanted != QLatin1String("uia")) {
         // OCR 要像素：抓一帧不落盘的画面，并让它成为新的坐标基准。
         // 沿用会话已有快照的输出宽度，让 OCR 框与用户看到的图同比例。
-        CaptureOptions captureOptions;
-        captureOptions.saveToDisk = false;
-        captureOptions.keepImage = true;
-        captureOptions.maxWidth = inheritedMaxWidth(sessionId);
+        const CaptureOptions captureOptions = transientCaptureOptions(inheritedMaxWidth(sessionId));
         CaptureOutcome shot;
         if (!capture(sessionId, captureOptions, cancelled, &shot, code, message)) return false;
         ref = SnapshotRef{};
         if (!latestScreenshot(sessionId, &ref))
-            return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("无法建立坐标基准"));
+            return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("无法建立坐标基准"));
 
         ocrAttempted = true;
         OcrOutcome ocr;
         QString ocrCode;
         QString ocrMessage;
         if (!recognizeText(shot.image, query.text, cancelled, &ocr, &ocrCode, &ocrMessage)) {
-            if (ocrCode == QLatin1String("CANCELLED")) return fail(ocrCode, ocrMessage);
+            if (ocrCode == QLatin1String("CANCELLED")) return failWith(code, message, ocrCode, ocrMessage);
             if (wanted == QLatin1String("ocr")) {
                 const QString hint = ocrCode == QLatin1String("OCR_UNAVAILABLE")
                                          ? QStringLiteral("在设备上安装 OCR 语言包（设置 → 时间和语言 → 语言），或用 image 模板匹配")
@@ -886,9 +849,7 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
                 if (message) *message = ocrMessage;
                 // 显式要 OCR 却没成：带 hint 交给上层，不当成"找不到"。
                 if (data) {
-                    QJsonObject detail = geometryToJson(ref.geometry);
-                    detail.insert(QStringLiteral("captured"), true);
-                    detail.insert(QStringLiteral("screenshot_id"), ref.id);
+                    QJsonObject detail = capturedPayload(ref.geometry, ref.id, ref.layoutVersion);
                     detail.insert(QStringLiteral("source"), QStringLiteral("ocr"));
                     detail.insert(QStringLiteral("requested_source"), QStringLiteral("ocr"));
                     detail.insert(QStringLiteral("ocr_hint"), hint);
@@ -935,25 +896,12 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
         QRect shotRect;
         SnapshotRef ignored;
         if (!screenRectToScreenshot(sessionId, hit.rect, &shotRect, &ignored, code, message)) continue;
-        const int left = shotRect.left();
-        const int top = shotRect.top();
         // bbox 为 [left,top,right,bottom]，右下开区间；center 取像素中心。
-        matches.append(QJsonObject{
-            {QStringLiteral("bbox"), QJsonArray{left, top, left + shotRect.width(), top + shotRect.height()}},
-            {QStringLiteral("center"),
-             QJsonArray{left + shotRect.width() / 2, top + shotRect.height() / 2}},
-            {QStringLiteral("score"), hit.score},
-            {QStringLiteral("source"), hit.source},
-            {QStringLiteral("text"), hit.name},
-            {QStringLiteral("control_type"), hit.controlType},
-        });
+        matches.append(matchJson(shotRect, hit.score, hit.source, hit.name, hit.controlType));
         ++emitted;
     }
 
-    QJsonObject payload = geometryToJson(ref.geometry);
-    payload.insert(QStringLiteral("captured"), true);
-    payload.insert(QStringLiteral("screenshot_id"), ref.id);
-    payload.insert(QStringLiteral("layout_version"), ref.layoutVersion);
+    QJsonObject payload = capturedPayload(ref.geometry, ref.id, ref.layoutVersion);
     payload.insert(QStringLiteral("matches"), matches);
     payload.insert(QStringLiteral("truncated"), truncated);
     payload.insert(QStringLiteral("visited_nodes"), visitedNodes);
@@ -977,18 +925,13 @@ bool VisionService::searchText(const QString &sessionId, const TextQuery &query,
 
 bool VisionService::screenRectToScreenshot(const QString &sessionId, const QRect &screenRect, QRect *out,
                                             SnapshotRef *ref, QString *code, QString *message) const {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
     SnapshotRef latest;
     if (!store_.latest(sessionId, &latest))
-        return fail(QStringLiteral("SCREENSHOT_REQUIRED"),
+        return failWith(code, message, QStringLiteral("SCREENSHOT_REQUIRED"),
                     QStringLiteral("该会话还没有截图；坐标必须以最近一次截图为基准"));
     const ScreenGeometry &geometry = latest.geometry;
     if (geometry.width <= 0 || geometry.height <= 0 || geometry.screenWidth <= 0 || geometry.screenHeight <= 0)
-        return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("快照缺少有效的几何信息"));
+        return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("快照缺少有效的几何信息"));
     if (ref) *ref = latest;
     if (out) {
         const auto scaleX = [&](int value) {
@@ -1162,36 +1105,31 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
 
 bool VisionService::saveTemplate(const QString &sessionId, const QString &screenshotId, const QRect &region,
                                  bool autoTighten, TemplateOutcome *outcome, QString *code, QString *message) {
-    const auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (outcome == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("outcome 为空"));
+    if (outcome == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("outcome 为空"));
     *outcome = TemplateOutcome{};
-    if (sessionId.isEmpty()) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("会话 ID 为空"));
+    if (sessionId.isEmpty()) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("会话 ID 为空"));
     if (region.width() <= 0 || region.height() <= 0)
-        return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须有正面积"));
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须有正面积"));
 
     SnapshotRef ref;
     if (!store_.latest(sessionId, &ref))
-        return fail(QStringLiteral("SCREENSHOT_REQUIRED"),
+        return failWith(code, message, QStringLiteral("SCREENSHOT_REQUIRED"),
                     QStringLiteral("该会话还没有截图；先 take_screenshot 再裁剪模板"));
     // 只认"最近一张"：旧截图的像素已经放掉，绝不能拿现在的画面顶替。
     if (!screenshotId.isEmpty() && screenshotId != ref.id)
-        return fail(QStringLiteral("STALE_SCREENSHOT"),
+        return failWith(code, message, QStringLiteral("STALE_SCREENSHOT"),
                     QStringLiteral("screenshot_id 不是最近一张截图；模板只能从当前这一帧裁剪，请重新截图"));
     if (ref.image.isNull())
-        return fail(QStringLiteral("STALE_SCREENSHOT"),
+        return failWith(code, message, QStringLiteral("STALE_SCREENSHOT"),
                     QStringLiteral("这一帧的像素已被回收（只在最近一张快照上保留）；请重新 take_screenshot"));
     if (ref.layoutVersion != currentLayoutVersion())
-        return fail(QStringLiteral("STALE_SCREENSHOT"),
+        return failWith(code, message, QStringLiteral("STALE_SCREENSHOT"),
                     QStringLiteral("桌面布局已变化；请重新 take_screenshot 再裁剪模板"));
 
     const QRect imageRect(0, 0, ref.image.width(), ref.image.height());
     const QRect area = region.intersected(imageRect);
     if (area.width() <= 0 || area.height() <= 0 || area != region)
-        return fail(QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("region 必须完整落在最近一张截图内（%1x%2）")
                         .arg(imageRect.width())
                         .arg(imageRect.height()));
@@ -1199,7 +1137,7 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
     QRect cropArea = area;
     if (autoTighten) cropArea = tightenToContent(ref.image, area);
     if (cropArea.width() > 2048 || cropArea.height() > 2048)
-        return fail(QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("模板 %1x%2 超过 2048x2048 上限").arg(cropArea.width()).arg(cropArea.height()));
 
     const QImage crop = ref.image.copy(cropArea);
@@ -1207,10 +1145,10 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
     {
         QBuffer buffer(&png);
         if (!buffer.open(QIODevice::WriteOnly) || !crop.save(&buffer, "PNG"))
-            return fail(QStringLiteral("TEMPLATE_SAVE_FAILED"), QStringLiteral("模板编码失败"));
+            return failWith(code, message, QStringLiteral("TEMPLATE_SAVE_FAILED"), QStringLiteral("模板编码失败"));
     }
     if (png.size() > kMaxTemplateBytes)
-        return fail(QStringLiteral("TEMPLATE_TOO_LARGE"),
+        return failWith(code, message, QStringLiteral("TEMPLATE_TOO_LARGE"),
                     QStringLiteral("模板编码后 %1 字节，超过单个上限 %2 字节（缩小 region 或降低分辨率）")
                         .arg(png.size())
                         .arg(kMaxTemplateBytes));
@@ -1222,12 +1160,12 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
     for (auto it = templates.begin(); it != templates.end(); ++it)
         totalBytes += static_cast<qint64>(it.value().toObject().value(QStringLiteral("bytes")).toDouble());
     if (templates.size() >= kMaxTemplateCount)
-        return fail(QStringLiteral("TEMPLATE_QUOTA_EXCEEDED"),
+        return failWith(code, message, QStringLiteral("TEMPLATE_QUOTA_EXCEEDED"),
                     QStringLiteral("模板数量已达上限 %1 个；请清理 %2 后重试")
                         .arg(kMaxTemplateCount)
                         .arg(templatesDirectory()));
     if (totalBytes + png.size() > kMaxTemplatesTotalBytes)
-        return fail(QStringLiteral("TEMPLATE_QUOTA_EXCEEDED"),
+        return failWith(code, message, QStringLiteral("TEMPLATE_QUOTA_EXCEEDED"),
                     QStringLiteral("模板总大小将超过 %1 字节（当前 %2）；请清理 %3 后重试")
                         .arg(kMaxTemplatesTotalBytes)
                         .arg(totalBytes)
@@ -1235,12 +1173,12 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
 
     const QString directory = templatesDirectory();
     if (!QDir().mkpath(directory))
-        return fail(QStringLiteral("TEMPLATE_SAVE_FAILED"),
+        return failWith(code, message, QStringLiteral("TEMPLATE_SAVE_FAILED"),
                     QStringLiteral("无法创建模板目录 %1").arg(directory));
     const QString id = SnapshotStore::newId();
     QString writeError;
     if (!writeAtomically(QDir(directory).filePath(id + QStringLiteral(".png")), png, &writeError))
-        return fail(QStringLiteral("TEMPLATE_SAVE_FAILED"),
+        return failWith(code, message, QStringLiteral("TEMPLATE_SAVE_FAILED"),
                     QStringLiteral("模板写入失败：%1").arg(writeError));
 
     // 记录来源缩放：模板是在这张截图坐标系里裁的，之后按同一缩放匹配才有意义。
@@ -1260,7 +1198,7 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
                          &writeError)) {
         // 索引写不进去就把刚写的 PNG 删掉，别留一个没人登记的孤儿文件。
         QFile::remove(QDir(directory).filePath(id + QStringLiteral(".png")));
-        return fail(QStringLiteral("TEMPLATE_SAVE_FAILED"),
+        return failWith(code, message, QStringLiteral("TEMPLATE_SAVE_FAILED"),
                     QStringLiteral("模板索引写入失败：%1").arg(writeError));
     }
 
@@ -1276,31 +1214,26 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
 
 bool VisionService::loadTemplate(const QString &templateId, QImage *image, QString *code,
                                  QString *message) const {
-    const auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (image == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("image 为空"));
+    if (image == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("image 为空"));
     *image = QImage();
     // id 只允许 12 位小写 hex：这既是格式校验，也是路径穿越防线。
     if (!validTemplateId(templateId))
-        return fail(QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("template_id 必须是 12 位小写十六进制"));
     const QString path = QDir(templatesDirectory()).filePath(templateId + QStringLiteral(".png"));
     const QFileInfo info(path);
     if (!info.exists())
-        return fail(QStringLiteral("TEMPLATE_NOT_FOUND"),
+        return failWith(code, message, QStringLiteral("TEMPLATE_NOT_FOUND"),
                     QStringLiteral("没有这个模板（可能已被清理）：%1").arg(templateId));
     if (info.size() > kMaxTemplateBytes)
-        return fail(QStringLiteral("TEMPLATE_CORRUPTED"),
+        return failWith(code, message, QStringLiteral("TEMPLATE_CORRUPTED"),
                     QStringLiteral("模板 %1 体积异常（%2 字节）").arg(templateId).arg(info.size()));
     QImage loaded;
     if (!loaded.load(path))
-        return fail(QStringLiteral("TEMPLATE_CORRUPTED"),
+        return failWith(code, message, QStringLiteral("TEMPLATE_CORRUPTED"),
                     QStringLiteral("模板 %1 无法解码（文件可能已损坏）").arg(templateId));
     if (loaded.width() > 2048 || loaded.height() > 2048)
-        return fail(QStringLiteral("TEMPLATE_CORRUPTED"),
+        return failWith(code, message, QStringLiteral("TEMPLATE_CORRUPTED"),
                     QStringLiteral("模板 %1 尺寸异常（%2x%3）")
                         .arg(templateId)
                         .arg(loaded.width())
@@ -1311,17 +1244,12 @@ bool VisionService::loadTemplate(const QString &templateId, QImage *image, QStri
 
 bool VisionService::releaseScreenshotFile(const QString &sessionId, const QString &path, QString *code,
                                           QString *message) {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (path.isEmpty()) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("path 为空"));
+    if (path.isEmpty()) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("path 为空"));
     // 只允许删截图目录里的文件：这条能力不能被用来删用户的任意文件。
     const QString canonical = QFileInfo(path).canonicalFilePath();
     const QString allowedRoot = QFileInfo(screenshotsDirectory()).canonicalFilePath();
     if (canonical.isEmpty() || allowedRoot.isEmpty() || !canonical.startsWith(allowedRoot + QLatin1Char('/')))
-        return fail(QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("path 不在客户端截图目录内，拒绝删除"));
 
     // 元数据保留：screenshot_id 依然可以作为坐标基准，只是没有图片了。
@@ -1347,21 +1275,16 @@ int VisionService::pruneOrphanScreenshots(const QString &directory, qint64 older
 
 bool VisionService::toScreenPoint(const QString &sessionId, const QString &screenshotId, int x, int y,
                                   int *screenX, int *screenY, QString *code, QString *message) const {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
     if (!validateScreenshotId(sessionId, screenshotId, code, message)) return false;
     SnapshotRef ref;
     if (!store_.latest(sessionId, &ref))
-        return fail(QStringLiteral("SCREENSHOT_REQUIRED"),
+        return failWith(code, message, QStringLiteral("SCREENSHOT_REQUIRED"),
                     QStringLiteral("该会话还没有截图；坐标必须以最近一次截图为基准"));
     const ScreenGeometry &geometry = ref.geometry;
     if (geometry.width <= 0 || geometry.height <= 0)
-        return fail(QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("快照缺少有效的输出尺寸"));
+        return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("快照缺少有效的输出尺寸"));
     if (x < 0 || y < 0 || x >= geometry.width || y >= geometry.height)
-        return fail(QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("x/y 必须落在最近一次截图内（%1x%2）").arg(geometry.width).arg(geometry.height));
     // 截图可能是缩放后的（max_width），屏幕坐标必须按输出尺寸等比换回物理像素。
     if (screenX)

@@ -27,8 +27,8 @@ func (c *Client) handleDownloadFile(ctx context.Context, arguments json.RawMessa
 		RemotePath      string `json:"remote_path"`
 		DestinationPath string `json:"destination_path"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(input.RemotePath) == "" || len(input.RemotePath) > 4096 {
 		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "remote_path is required and bounded"}

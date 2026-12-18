@@ -37,8 +37,8 @@ func (c *Client) handleUploadFile(ctx context.Context, arguments json.RawMessage
 		RemotePath string `json:"remote_path"`
 		Overwrite  bool   `json:"overwrite"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
 	}
 	localPath := strings.TrimSpace(input.LocalPath)
 	if localPath == "" || !filepath.IsAbs(localPath) {

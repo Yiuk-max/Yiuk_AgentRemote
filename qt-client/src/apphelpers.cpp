@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QLayout>
 #include <QRandomGenerator>
 #include <QStandardPaths>
 
@@ -199,6 +200,14 @@ QString joinJsonStringArray(const QJsonArray &array) {
     QStringList values;
     for (const QJsonValue &value : array) values.append(value.toString());
     return values.join(", ");
+}
+
+void clearLayout(QLayout *layout) {
+    if (!layout) return;
+    while (QLayoutItem *item = layout->takeAt(0)) {
+        if (item->widget()) item->widget()->deleteLater();
+        delete item;
+    }
 }
 
 QJsonObject loadYiukIdentity() {

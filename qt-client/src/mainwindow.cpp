@@ -452,10 +452,7 @@ void MainWindow::refreshDevicesPage() {
     if (deviceIdValue) deviceIdValue->setText(deviceCode);
     savedDevices = QSettings().value("savedDevices").toStringList();
     if (!deviceListLayout) return;
-    while (QLayoutItem *item = deviceListLayout->takeAt(0)) {
-        if (item->widget()) item->widget()->deleteLater();
-        delete item;
-    }
+    clearLayout(deviceListLayout);
     deviceListLayout->addWidget(deviceRow(deviceCode, "本机设备", true));
     for (const QString &code : savedDevices)
         deviceListLayout->addWidget(deviceRow(code, "已添加设备", false));
@@ -516,10 +513,7 @@ QString MainWindow::sessionTargetCode(const QJsonObject &session) const {
 
 void MainWindow::refreshSessionsPage() {
     if (!sessionsListLayout) return;
-    while (QLayoutItem *item = sessionsListLayout->takeAt(0)) {
-        if (item->widget()) item->widget()->deleteLater();
-        delete item;
-    }
+    clearLayout(sessionsListLayout);
     QStringList ids = sessions.keys();
     std::sort(ids.begin(), ids.end(), [this](const QString &left, const QString &right) {
         return sessionCreatedMs(sessions.value(left)) > sessionCreatedMs(sessions.value(right));

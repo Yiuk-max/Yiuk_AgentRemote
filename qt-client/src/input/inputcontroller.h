@@ -97,6 +97,9 @@ QVector<QPoint> buildPath(int fromX, int fromY, int toX, int toY, int durationMs
 // 采样点击点周围 192x108 的灰度（与原 PowerShell 判据同一块区域、同一判据）。
 bool sampleRegion(int centerX, int centerY, QVector<uchar> *gray, QString *error);
 
+// 可取消的等待：点击/移动后的 settle 等待期间取消也要立刻生效。返回 false 表示已取消。
+bool waitCancellable(int milliseconds, const std::atomic_bool *cancelled);
+
 struct ChangeMetrics {
     double diffRatio = 0;     // 平均差 / 255
     double changedRatio = 0;  // 变化 >= 24 灰阶的像素占比

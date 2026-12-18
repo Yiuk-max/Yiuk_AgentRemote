@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 
-	"agentremote/internal/agenttools"
 	"agentremote/internal/platform/protocol"
 )
 
@@ -25,8 +24,8 @@ func (c *Client) handleGetDeviceStatus(ctx context.Context, arguments json.RawMe
 		DeviceID   string `json:"device_id"`
 		DeviceName string `json:"device_name"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
 	}
 	device, err := c.resolveDevice(ctx, input.DeviceID, input.DeviceName)
 	if err != nil {

@@ -6,6 +6,51 @@
 #include "powershellrunner.h"
 
 
+namespace {
+
+struct CopyFailure {
+    QString code;
+    QString message;
+};
+
+// 把源文件分块写入目标并计算 SHA-256；失败时取消写入，不留下半个目标文件。
+bool copyFileWithChecksum(QFile &source, QSaveFile &destination, qint64 expectedSize,
+                          const QString &readCode, const QString &readMessage,
+                          const QString &writeMessage, const QString &commitMessage,
+                          qint64 *copiedBytes, QByteArray *digest, CopyFailure *failure) {
+    QCryptographicHash checksum(QCryptographicHash::Sha256);
+    qint64 copied = 0;
+    while (!source.atEnd()) {
+        const QByteArray chunk = source.read(64 * 1024);
+        if (chunk.isEmpty() && source.error() != QFile::NoError) {
+            destination.cancelWriting();
+            *failure = {readCode, readMessage};
+            return false;
+        }
+        if (destination.write(chunk) != chunk.size()) {
+            destination.cancelWriting();
+            *failure = {QStringLiteral("LOCAL_WRITE_FAILED"), writeMessage};
+            return false;
+        }
+        checksum.addData(chunk);
+        copied += chunk.size();
+    }
+    if (copied != expectedSize) {
+        destination.cancelWriting();
+        *failure = {QStringLiteral("FILE_INTEGRITY_FAILED"), QStringLiteral("读取文件大小与预期不一致")};
+        return false;
+    }
+    if (!destination.commit()) {
+        *failure = {QStringLiteral("LOCAL_WRITE_FAILED"), commitMessage};
+        return false;
+    }
+    *copiedBytes = copied;
+    *digest = checksum.result();
+    return true;
+}
+
+}  // namespace
+
 QJsonObject MainWindow::localToolSuccessResult(const QJsonValue &data) {
     QJsonObject result{{"ok", true}, {"code", "OK"}};
     if (!data.isUndefined()) result.insert("data", data);
@@ -26,6 +71,27 @@ QJsonObject MainWindow::deviceRecord() const {
             {"backend", platformConnected ? "platform" : "local-demo"}};
 }
 
+
+bool MainWindow::localSessionAllowed(const QString &sessionId, const QString &permission,
+                                     QJsonObject *errorResult) {
+    expireSessionIfNeeded(sessionId);
+    if (!sessions.contains(sessionId)) {
+        *errorResult = localToolErrorResult("SESSION_EXPIRED", "会话不存在或已过期");
+        return false;
+    }
+    const QJsonObject session = sessions.value(sessionId);
+    const QString status = session.value("status").toString();
+    if (status != "active" && status != "approved") {
+        *errorResult = localToolErrorResult("PERMISSION_DENIED", "设备所有者尚未批准此会话");
+        return false;
+    }
+    if (!session.value("permissions").toArray().contains(QJsonValue(permission))) {
+        *errorResult = localToolErrorResult("PERMISSION_DENIED",
+                                            QString("会话未获得 %1 权限").arg(permission));
+        return false;
+    }
+    return true;
+}
 
 QJsonObject MainWindow::localListDevices(const QJsonObject &) {
     return localToolSuccessResult(QJsonArray{deviceRecord()});
@@ -113,16 +179,8 @@ QJsonObject MainWindow::localSessionStatusResult(const QString &sessionId) {
 
 QJsonObject MainWindow::downloadLocalFile(const QJsonObject &input) {
     const QString sessionId = input.value("session_id").toString();
-    expireSessionIfNeeded(sessionId);
-    if (!sessions.contains(sessionId)) return localToolErrorResult("SESSION_EXPIRED", "会话不存在或已过期");
-    const QJsonObject session = sessions.value(sessionId);
-    const QString status = session.value("status").toString();
-    if (status != "active" && status != "approved") return localToolErrorResult("PERMISSION_DENIED", "设备所有者尚未批准此会话");
-    bool canRead = false;
-    for (const QJsonValue &permission : session.value("permissions").toArray()) {
-        if (permission.toString() == QLatin1String("read_file")) canRead = true;
-    }
-    if (!canRead) return localToolErrorResult("PERMISSION_DENIED", "会话未获得 read_file 权限");
+    QJsonObject sessionError;
+    if (!localSessionAllowed(sessionId, QStringLiteral("read_file"), &sessionError)) return sessionError;
     const QString remotePath = input.value("remote_path").toString().trimmed();
     if (remotePath.isEmpty() || remotePath.size() > 4096) return localToolErrorResult("INVALID_ARGUMENT", "远程路径为空或过长");
     QFileInfo remoteInfo(remotePath);
@@ -144,30 +202,17 @@ QJsonObject MainWindow::downloadLocalFile(const QJsonObject &input) {
     if (!sourceFile.open(QIODevice::ReadOnly)) return localToolErrorResult("FILE_NOT_FOUND", "无法打开远程文件");
     QSaveFile destinationFile(destination);
     if (!destinationFile.open(QIODevice::WriteOnly)) return localToolErrorResult("LOCAL_WRITE_FAILED", "无法创建本地文件");
-    QCryptographicHash checksum(QCryptographicHash::Sha256);
     qint64 copiedBytes = 0;
-    while (!sourceFile.atEnd()) {
-        const QByteArray chunk = sourceFile.read(64 * 1024);
-        if (chunk.isEmpty() && sourceFile.error() != QFile::NoError) {
-            destinationFile.cancelWriting();
-            return localToolErrorResult("FILE_READ_FAILED", "读取远程文件失败");
-        }
-        if (destinationFile.write(chunk) != chunk.size()) {
-            destinationFile.cancelWriting();
-            return localToolErrorResult("LOCAL_WRITE_FAILED", "写入本地文件失败");
-        }
-        checksum.addData(chunk);
-        copiedBytes += chunk.size();
-    }
-    if (remoteInfo.size() >= 0 && copiedBytes != remoteInfo.size()) {
-        destinationFile.cancelWriting();
-        return localToolErrorResult("FILE_INTEGRITY_FAILED", "读取文件大小与预期不一致");
-    }
-    if (!destinationFile.commit()) return localToolErrorResult("LOCAL_WRITE_FAILED", "提交本地文件失败");
+    QByteArray digest;
+    CopyFailure failure;
+    if (!copyFileWithChecksum(sourceFile, destinationFile, remoteInfo.size(), "FILE_READ_FAILED",
+                              "读取远程文件失败", "写入本地文件失败", "提交本地文件失败",
+                              &copiedBytes, &digest, &failure))
+        return localToolErrorResult(failure.code, failure.message);
     return localToolSuccessResult(QJsonObject{{"session_id", sessionId}, {"remote_path", remotePath},
                           {"file_name", remoteInfo.fileName()}, {"local_path", destination},
                           {"size", static_cast<double>(copiedBytes)},
-                          {"sha256", QString::fromLatin1(checksum.result().toHex())},
+                          {"sha256", QString::fromLatin1(digest.toHex())},
                           {"status", "succeeded"}});
 }
 
@@ -176,16 +221,8 @@ QJsonObject MainWindow::downloadLocalFile(const QJsonObject &input) {
 // 本地桥接没有远程设备，因此源文件和目标文件位于同一台主机
 QJsonObject MainWindow::uploadLocalFile(const QJsonObject &input) {
     const QString sessionId = input.value("session_id").toString();
-    expireSessionIfNeeded(sessionId);
-    if (!sessions.contains(sessionId)) return localToolErrorResult("SESSION_EXPIRED", "会话不存在或已过期");
-    const QJsonObject session = sessions.value(sessionId);
-    const QString status = session.value("status").toString();
-    if (status != "active" && status != "approved") return localToolErrorResult("PERMISSION_DENIED", "设备所有者尚未批准此会话");
-    bool canWrite = false;
-    for (const QJsonValue &permission : session.value("permissions").toArray()) {
-        if (permission.toString() == QLatin1String("write_file")) canWrite = true;
-    }
-    if (!canWrite) return localToolErrorResult("PERMISSION_DENIED", "会话未获得 write_file 权限");
+    QJsonObject sessionError;
+    if (!localSessionAllowed(sessionId, QStringLiteral("write_file"), &sessionError)) return sessionError;
     const QString localPath = input.value("local_path").toString().trimmed();
     if (localPath.isEmpty() || !QFileInfo(localPath).isAbsolute()) {
         return localToolErrorResult("INVALID_ARGUMENT", "local_path 必须是绝对路径");
@@ -211,30 +248,17 @@ QJsonObject MainWindow::uploadLocalFile(const QJsonObject &input) {
     if (!sourceFile.open(QIODevice::ReadOnly)) return localToolErrorResult("LOCAL_READ_FAILED", "无法打开 local_path");
     QSaveFile destinationFile(targetPath);
     if (!destinationFile.open(QIODevice::WriteOnly)) return localToolErrorResult("LOCAL_WRITE_FAILED", "无法创建目标文件");
-    QCryptographicHash checksum(QCryptographicHash::Sha256);
     qint64 copiedBytes = 0;
-    while (!sourceFile.atEnd()) {
-        const QByteArray chunk = sourceFile.read(64 * 1024);
-        if (chunk.isEmpty() && sourceFile.error() != QFile::NoError) {
-            destinationFile.cancelWriting();
-            return localToolErrorResult("LOCAL_READ_FAILED", "读取 local_path 失败");
-        }
-        if (destinationFile.write(chunk) != chunk.size()) {
-            destinationFile.cancelWriting();
-            return localToolErrorResult("LOCAL_WRITE_FAILED", "写入目标文件失败");
-        }
-        checksum.addData(chunk);
-        copiedBytes += chunk.size();
-    }
-    if (copiedBytes != localInfo.size()) {
-        destinationFile.cancelWriting();
-        return localToolErrorResult("FILE_INTEGRITY_FAILED", "读取文件大小与预期不一致");
-    }
-    if (!destinationFile.commit()) return localToolErrorResult("LOCAL_WRITE_FAILED", "提交目标文件失败");
+    QByteArray digest;
+    CopyFailure failure;
+    if (!copyFileWithChecksum(sourceFile, destinationFile, localInfo.size(), "LOCAL_READ_FAILED",
+                              "读取 local_path 失败", "写入目标文件失败", "提交目标文件失败",
+                              &copiedBytes, &digest, &failure))
+        return localToolErrorResult(failure.code, failure.message);
     return localToolSuccessResult(QJsonObject{{"session_id", sessionId}, {"local_path", localPath},
                           {"remote_path", targetPath}, {"file_name", QFileInfo(targetPath).fileName()},
                           {"size", static_cast<double>(copiedBytes)},
-                          {"sha256", QString::fromLatin1(checksum.result().toHex())},
+                          {"sha256", QString::fromLatin1(digest.toHex())},
                           {"overwrite", overwrite}, {"status", "succeeded"}});
 }
 

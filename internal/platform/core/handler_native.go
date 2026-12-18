@@ -88,11 +88,8 @@ func sanitizeCapabilities(raw []string) ([]string, error) {
 // 与 handleExecuteCommand 的差别只在“载荷是白名单操作 + JSON”：
 // 会话授权、设备在线、任务限额、request_id 幂等、取消与终态语义全部复用。
 func (s *Service) handleExecuteNative(caller *Caller, message protocol.Message) error {
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
 	operation := strings.TrimSpace(message.Operation)
 	if operation == "" || len(operation) > protocol.MaxNativeOperationLen {
@@ -120,13 +117,9 @@ func (s *Service) handleExecuteNative(caller *Caller, message protocol.Message) 
 	}
 
 	// 授权与命令完全一致：已批准/活跃会话、同一操作者连接、会话仍有余期。
-	sessionRecord, err := s.sessions.Authorize(message.SessionID, caller.ConnectionID, session.PermissionExecuteCommand)
+	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID, session.PermissionExecuteCommand)
 	if err != nil {
-		return s.sessionProtocolError(err)
-	}
-	deviceConnectionID, ok := s.devices.OnlineConnection(sessionRecord.DeviceID)
-	if !ok || deviceConnectionID != sessionRecord.DeviceConnectionID {
-		return newProtocolError("DEVICE_OFFLINE", "device is no longer online")
+		return err
 	}
 	deviceInfo, ok := s.devices.Get(sessionRecord.DeviceID)
 	if !ok {

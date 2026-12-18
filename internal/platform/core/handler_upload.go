@@ -13,11 +13,8 @@ import (
 // 文件上传：操作者把本地文件推送到目标设备。平台只校验权限、分块序号与累计
 // 字节数，不保存文件内容；分块按操作者 → 平台 → 设备的顺序转发。
 func (s *Service) handleUploadFile(caller *Caller, message protocol.Message) error {
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
 	if len(strings.TrimSpace(message.RemotePath)) > s.config.WorkingDirMaxLen {
 		return newProtocolError("INVALID_ARGUMENT", "remote_path is too long")
@@ -28,15 +25,9 @@ func (s *Service) handleUploadFile(caller *Caller, message protocol.Message) err
 	if message.FileSize < 0 || message.FileSize > int64(s.config.MaxUploadBytes) {
 		return newProtocolError("FILE_TOO_LARGE", "file upload exceeds the configured size limit")
 	}
-	sessionRecord, err := s.sessions.Authorize(message.SessionID, caller.ConnectionID, session.PermissionWriteFile)
+	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID, session.PermissionWriteFile)
 	if err != nil {
-		return s.sessionProtocolError(err)
-	}
-	// 连接是否还活着不再在这里查：投递失败就是“设备不可用”，
-	// 下面 send 失败的既有分支会把任务/传输收敛成终态。
-	deviceConnectionID, ok := s.devices.OnlineConnection(sessionRecord.DeviceID)
-	if !ok || deviceConnectionID != sessionRecord.DeviceConnectionID {
-		return newProtocolError("DEVICE_OFFLINE", "device is no longer online")
+		return err
 	}
 	maxBytes := int64(s.config.MaxUploadBytes)
 	if message.FileSize > 0 && message.FileSize < maxBytes {
@@ -72,11 +63,8 @@ func (s *Service) handleUploadFile(caller *Caller, message protocol.Message) err
 
 // 处理文件上传分片（操作者 → 设备）
 func (s *Service) handleFileUploadChunk(caller *Caller, message protocol.Message) error {
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
 	sessionRecord, ok := s.sessions.Get(message.SessionID)
 	if !ok || sessionRecord.OperatorConnectionID != caller.ConnectionID {
@@ -106,11 +94,8 @@ func (s *Service) handleFileUploadChunk(caller *Caller, message protocol.Message
 
 // 处理文件上传结果（设备 → 操作者）
 func (s *Service) handleFileUploadResult(caller *Caller, message protocol.Message) error {
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
 	sessionRecord, ok := s.sessions.Get(message.SessionID)
 	if !ok || sessionRecord.DeviceConnectionID != caller.ConnectionID {
@@ -137,11 +122,8 @@ func (s *Service) handleFileUploadResult(caller *Caller, message protocol.Messag
 
 // 处理上传取消（操作者主动取消）
 func (s *Service) handleCancelFileUpload(caller *Caller, message protocol.Message) error {
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
 	sessionRecord, ok := s.sessions.Get(message.SessionID)
 	if !ok || sessionRecord.OperatorConnectionID != caller.ConnectionID {
@@ -158,21 +140,8 @@ func (s *Service) handleCancelFileUpload(caller *Caller, message protocol.Messag
 	return s.sendResponse(caller, message, uploadResultMessage(fileTransfer))
 }
 
-// uploadResultMessage 将上传传输记录转换为携带原请求关联 ID 的结果消息。
 func uploadResultMessage(fileTransfer *transfer.Transfer) protocol.Message {
-	if fileTransfer == nil {
-		return protocol.Message{Type: protocol.TypeFileUploadResult}
-	}
-	return protocol.Message{
-		Type:          protocol.TypeFileUploadResult,
-		SessionID:     fileTransfer.SessionID,
-		RequestID:     fileTransfer.RequestID,
-		CorrelationID: fileTransfer.CorrelationID,
-		Status:        string(fileTransfer.Status),
-		FileName:      fileTransfer.FileName,
-		FileSize:      fileTransfer.TransferredBytes,
-		ResultKnown:   fileTransfer.ResultKnown,
-	}
+	return transferResultMessage(fileTransfer, protocol.TypeFileUploadResult, "", "")
 }
 
 // finishSessionTransfers 结束会话中所有未完成的上传和下载，返回发给操作者的结果消息。

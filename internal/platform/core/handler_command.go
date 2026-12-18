@@ -13,11 +13,8 @@ import (
 // 处理命令执行请求
 func (s *Service) handleExecuteCommand(caller *Caller, message protocol.Message) error {
 	// 先进行参数、权限检查
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
 	if strings.TrimSpace(message.Command) == "" || len(message.Command) > s.config.CommandMaxLen {
 		return newProtocolError("INVALID_ARGUMENT", "command is required and bounded")
@@ -32,16 +29,10 @@ func (s *Service) handleExecuteCommand(caller *Caller, message protocol.Message)
 	if timeoutSeconds < 1 || timeoutSeconds > 3600 {
 		return newProtocolError("INVALID_ARGUMENT", "timeout_seconds must be between 1 and 3600")
 	}
-	// 连接是否有权限执行命令
-	sessionRecord, err := s.sessions.Authorize(message.SessionID, caller.ConnectionID, session.PermissionExecuteCommand)
+	// 连接是否有权限执行命令，且绑定的设备仍然在线。
+	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID, session.PermissionExecuteCommand)
 	if err != nil {
-		return s.sessionProtocolError(err)
-	}
-	// 连接是否还活着不再在这里查：投递失败就是“设备不可用”，
-	// 下面 send 失败的既有分支会把任务/传输收敛成终态。
-	deviceConnectionID, ok := s.devices.OnlineConnection(sessionRecord.DeviceID)
-	if !ok || deviceConnectionID != sessionRecord.DeviceConnectionID {
-		return newProtocolError("DEVICE_OFFLINE", "device is no longer online")
+		return err
 	}
 	// 提交到设备：任务限额、request_id 幂等、会话激活、投递与回执都在 submitTask 里，
 	// 与原生操作共用同一套语义（见 handler_native.go）。
@@ -73,15 +64,12 @@ func (s *Service) handleCommandOutput(caller *Caller, message protocol.Message) 
 	if caller.Role != RoleDevice {
 		return newProtocolError("NOT_DEVICE", "only the target device can send command output")
 	}
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	sessionRecord, ok := s.sessions.Get(message.SessionID)
-	if !ok || sessionRecord.DeviceID != caller.DeviceID || sessionRecord.DeviceConnectionID != caller.ConnectionID {
-		return newProtocolError("SESSION_NOT_FOUND", "session not found")
+	sessionRecord, err := s.deviceSession(caller, message.SessionID)
+	if err != nil {
+		return err
 	}
 	// 校验完，开始处理业务---------------------------------------
 	commandTask, err := s.tasks.AppendOutput(sessionRecord.ID, message.RequestID, message.Stream, message.Data)
@@ -116,15 +104,12 @@ func (s *Service) handleCommandResult(caller *Caller, message protocol.Message) 
 	if caller.Role != RoleDevice {
 		return newProtocolError("NOT_DEVICE", "only the target device can report a command result")
 	}
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	sessionRecord, ok := s.sessions.Get(message.SessionID)
-	if !ok || sessionRecord.DeviceID != caller.DeviceID || sessionRecord.DeviceConnectionID != caller.ConnectionID {
-		return newProtocolError("SESSION_NOT_FOUND", "session not found")
+	sessionRecord, err := s.deviceSession(caller, message.SessionID)
+	if err != nil {
+		return err
 	}
 	status, err := parseTerminalTaskStatus(message.Status)
 	if err != nil {
@@ -145,15 +130,12 @@ func (s *Service) handleCommandResult(caller *Caller, message protocol.Message) 
 // 处理获取命令执行结果
 func (s *Service) handleGetCommandResult(caller *Caller, message protocol.Message) error {
 	// 校验-----------------------------------------------------
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	sessionRecord, ok := s.sessions.Get(message.SessionID)
-	if !ok || !s.canAccessSession(caller, sessionRecord) {
-		return newProtocolError("SESSION_NOT_FOUND", "session not found")
+	sessionRecord, err := s.accessibleSession(caller, message.SessionID)
+	if err != nil {
+		return err
 	}
 	// 校验完，开始处理业务---------------------------------------
 	// 获取命令执行结果，可能是终态，也可能是中间态
@@ -183,15 +165,12 @@ func (s *Service) handleGetCommandResult(caller *Caller, message protocol.Messag
 // 处理取消命令执行请求
 func (s *Service) handleCancelCommand(caller *Caller, message protocol.Message) error {
 	// 校验-----------------------------------------------------
-	if err := s.validateID("session_id", message.SessionID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
+	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
+		return err
 	}
-	if err := s.validateID("request_id", message.RequestID); err != nil {
-		return newProtocolError("INVALID_ARGUMENT", err.Error())
-	}
-	sessionRecord, ok := s.sessions.Get(message.SessionID)
-	if !ok || !s.canAccessSession(caller, sessionRecord) {
-		return newProtocolError("SESSION_NOT_FOUND", "session not found")
+	sessionRecord, err := s.accessibleSession(caller, message.SessionID)
+	if err != nil {
+		return err
 	}
 	commandTask, err := s.tasks.RequestCancel(sessionRecord.ID, message.RequestID)
 	if err != nil {

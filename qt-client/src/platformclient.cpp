@@ -25,6 +25,15 @@ constexpr int kMaxMessageBytes = 256 * 1024;
 // 限流是 1 分钟窗口的临时状态：用比普通重连更长的固定退避，等窗口滑过去。
 constexpr int kRateLimitedRetryDelayMs = 60000;
 
+QString certificateFingerprint(const QSslCertificate &certificate) {
+    return QString::fromLatin1(certificate.digest(QCryptographicHash::Sha256).toHex());
+}
+
+bool matchesPinnedFingerprint(const QString &pin, const QString &fingerprint) {
+    return !pin.isEmpty() && !fingerprint.isEmpty() &&
+           fingerprint.compare(pin, Qt::CaseInsensitive) == 0;
+}
+
 QString makeTemporaryPassword() {
     static constexpr char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     constexpr int alphabetSize = sizeof(alphabet) - 1;
@@ -48,6 +57,14 @@ PlatformClient::PlatformClient(QObject *parent) : QObject(parent) {
     connect(&connectTimeoutTimer_, &QTimer::timeout, this, &PlatformClient::onConnectTimeout);
 }
 
+void PlatformClient::closeSocket() {
+    if (!socket_) return;
+    QTcpSocket *socket = socket_;
+    socket_ = nullptr;
+    socket->abort();
+    socket->deleteLater();
+}
+
 void PlatformClient::setConfig(const Config &config) {
     config_ = config;
     proxyFallbackAttempted_ = false;
@@ -69,11 +86,7 @@ void PlatformClient::connectToPlatform() {
     reconnectTimer_.stop();
     // 残留 socket（上次建连失败 / 被中止后未清理）先彻底清理再建连：
     // 这里绝不静默 return，避免“既不建连也不改状态”的分支。
-    if (socket_) {
-        socket_->abort();
-        socket_->deleteLater();
-        socket_ = nullptr;
-    }
+    closeSocket();
     receiveBuffer_.clear();
     websocketHandshakeKey_.clear();
     websocketHandshakeComplete_ = false;
@@ -127,10 +140,8 @@ void PlatformClient::connectToPlatform() {
             socket->ignoreSslErrors();
             return;
         }
-        const QSslCertificate certificate = socket->peerCertificate();
-        const QString fingerprint = QString::fromLatin1(certificate.digest(QCryptographicHash::Sha256).toHex());
-        if (!config_.pinnedFingerprint.isEmpty() && !fingerprint.isEmpty() &&
-            fingerprint.compare(config_.pinnedFingerprint, Qt::CaseInsensitive) == 0) {
+        const QString fingerprint = certificateFingerprint(socket->peerCertificate());
+        if (matchesPinnedFingerprint(config_.pinnedFingerprint, fingerprint)) {
             // QueryPeer 仍要求明确忽略匹配的证书错误，否则 Qt 会在触发 encrypted() 前中止连接
             socket->ignoreSslErrors();
             return;
@@ -144,6 +155,8 @@ void PlatformClient::connectToPlatform() {
     setState(QStringLiteral("connecting"));
     // 单次建连（TCP+TLS+WS 握手+认证+注册）超时保护：不依赖 TCP 自身的长时间超时。
     connectTimeoutTimer_.start(config_.connectTimeoutMs);
+    const auto networkProtocol = config_.forceIPv4 ? QAbstractSocket::IPv4Protocol
+                                                   : QAbstractSocket::AnyIPProtocol;
     if (config_.tls) {
         // TLS 握手完成后，根据证书的 DER 指纹精确验证固定证书
         // 此处避免依赖不同后端的 CA 验证：Schannel 可能在 encrypted() 触发前中止自签名证书握手，并只报告容易误导的“远程主机已关闭”错误
@@ -166,15 +179,11 @@ void PlatformClient::connectToPlatform() {
                 socket->setSslConfiguration(sslConfiguration);
             }
         }
-        const auto networkProtocol = config_.forceIPv4 ? QAbstractSocket::IPv4Protocol
-                                                       : QAbstractSocket::AnyIPProtocol;
         // 保留原始主机名用于 SNI 和证书主机名检查
         // 仅限制 DNS 和套接字路由使用的地址族
         socket->connectToHostEncrypted(host, static_cast<quint16>(port), host,
                                        QIODevice::ReadWrite, networkProtocol);
     } else {
-        const auto networkProtocol = config_.forceIPv4 ? QAbstractSocket::IPv4Protocol
-                                                       : QAbstractSocket::AnyIPProtocol;
         socket->connectToHost(host, static_cast<quint16>(port), QIODevice::ReadWrite,
                               networkProtocol);
     }
@@ -188,12 +197,7 @@ void PlatformClient::disconnectFromPlatform() {
     heartbeatTimer_.stop();
     linkWatchdogTimer_.stop();
     connectTimeoutTimer_.stop();
-    QTcpSocket *socket = socket_;
-    socket_ = nullptr;
-    if (socket) {
-        socket->abort();
-        socket->deleteLater();
-    }
+    closeSocket();
     receiveBuffer_.clear();
     authenticated_ = false;
     registered_ = false;
@@ -232,13 +236,8 @@ void PlatformClient::onTlsEncrypted() {
     auto *socket = qobject_cast<QSslSocket *>(sender());
     if (!socket || socket != socket_) return;
     const QSslCertificate certificate = socket->peerCertificate();
-    const QString fingerprint = QString::fromLatin1(certificate.digest(QCryptographicHash::Sha256).toHex());
-    if (config_.allowInsecure) {
-        beginWebSocketHandshake();
-        return;
-    }
-    if (!config_.pinnedFingerprint.isEmpty() && !fingerprint.isEmpty() &&
-        fingerprint.compare(config_.pinnedFingerprint, Qt::CaseInsensitive) == 0) {
+    const QString fingerprint = certificateFingerprint(certificate);
+    if (config_.allowInsecure || matchesPinnedFingerprint(config_.pinnedFingerprint, fingerprint)) {
         beginWebSocketHandshake();
         return;
     }
@@ -456,12 +455,7 @@ void PlatformClient::retryWithoutProxy() {
     if (proxyFallbackAttempted_ || reconnectSuppressed_) return;
     proxyFallbackAttempted_ = true;
     forceDirectConnection_ = true;
-    QSslSocket *socket = qobject_cast<QSslSocket *>(socket_);
-    socket_ = nullptr;
-    if (socket) {
-        socket->abort();
-        socket->deleteLater();
-    }
+    closeSocket();
     connectToPlatform();
 }
 
@@ -479,12 +473,7 @@ void PlatformClient::scheduleReconnect() {
 // 统一清理当前 socket 并回到 disconnected；未抑制时排程重连。可重复调用：
 // socket_ 置空后第二次调用只做状态收敛，不会重复排程。
 void PlatformClient::handleSocketFailure() {
-    QTcpSocket *socket = socket_;
-    socket_ = nullptr;
-    if (socket) {
-        socket->abort();
-        socket->deleteLater();
-    }
+    closeSocket();
     heartbeatTimer_.stop();
     linkWatchdogTimer_.stop();
     connectTimeoutTimer_.stop();

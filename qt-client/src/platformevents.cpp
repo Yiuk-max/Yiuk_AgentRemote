@@ -16,6 +16,32 @@
 #endif
 
 
+void MainWindow::refreshSessionViews() {
+    refreshPendingRequests();
+    refreshActiveSessions();
+    refreshSessionsPage();
+}
+
+void MainWindow::notifySessionExpired(const QString &sessionId) {
+    if (expiredNotifiedSessions.contains(sessionId)) return;
+    expiredNotifiedSessions.insert(sessionId);
+    showStatusMessage(QStringLiteral("会话已过期，远程协助已停止"), 5000);
+    if (trayIcon && QSystemTrayIcon::supportsMessages()) {
+        trayIcon->showMessage(QStringLiteral("远程协助已停止"),
+                              QStringLiteral("会话已过期，远程协助已停止"),
+                              QSystemTrayIcon::Warning, 10000);
+    }
+}
+
+// 会话结束时停止一切仍在进行的工作：命令、原生操作、截图快照与上传临时文件。
+void MainWindow::stopSessionWork(const QString &sessionId, const QString &commandStatus, bool discardUploads) {
+    cancelSessionCommands(sessionId, commandStatus);
+    if (nativeOps) nativeOps->cancelSession(sessionId);
+    if (vision) vision->forgetSession(sessionId);
+    if (discardUploads) discardSessionUploads(sessionId);
+}
+
+
 // storeIncomingDeviceSession 记录本客户端作为被协助设备参与的会话
 // 包括平台跳过批准请求的直连模式
 void MainWindow::storeIncomingDeviceSession(const QJsonObject &session, bool approved) {
@@ -43,9 +69,7 @@ void MainWindow::storeIncomingDeviceSession(const QJsonObject &session, bool app
         notificationSessions.insert(sessionId, sessionRecord.value("purpose").toString());
     }
     persistSessionState();
-    refreshPendingRequests();
-    refreshActiveSessions();
-    refreshSessionsPage();
+    refreshSessionViews();
     showStatusMessage(approved ? "已建立直接连接会话" : "有待批准的协助请求", 4000);
     if (approved) openOrActivateActivityPanel(sessionId);
     if (isNewSession && trayIcon && QSystemTrayIcon::supportsMessages()) {
@@ -122,25 +146,11 @@ void MainWindow::onPlatformSessionUpdated(const QJsonObject &session) {
     const QString status = session.value("status").toString();
     // 平台也会在过期时推送 session_status expired：与 close_session 的提示合并成
     // 一次性可见提示，避免每次刷新/重推都重弹。普通 closed/rejected 不弹。
-    if (status == QLatin1String("expired") && !expiredNotifiedSessions.contains(sessionId)) {
-        expiredNotifiedSessions.insert(sessionId);
-        showStatusMessage(QStringLiteral("会话已过期，远程协助已停止"), 5000);
-        if (trayIcon && QSystemTrayIcon::supportsMessages()) {
-            trayIcon->showMessage(QStringLiteral("远程协助已停止"),
-                                  QStringLiteral("会话已过期，远程协助已停止"),
-                                  QSystemTrayIcon::Warning, 10000);
-        }
-    }
+    if (status == QLatin1String("expired")) notifySessionExpired(sessionId);
     if (status != "active" && status != "approved" && status != "pending_approval") {
-        cancelSessionCommands(sessionId, status == "closed" ? "cancelled" : "result_unknown");
-        if (nativeOps) nativeOps->cancelSession(sessionId);
-        // 会话结束时删掉本会话的临时截图，并让旧 screenshot_id 失效。
-        if (vision) vision->forgetSession(sessionId);
-        discardSessionUploads(sessionId);
+        stopSessionWork(sessionId, status == "closed" ? "cancelled" : "result_unknown", true);
     }
-    refreshPendingRequests();
-    refreshActiveSessions();
-    refreshSessionsPage();
+    refreshSessionViews();
 }
 
 
@@ -174,27 +184,14 @@ void MainWindow::onPlatformCloseRequested(const QString &sessionId, const QStrin
     appendActivity(sessionId, expired ? QStringLiteral("会话已过期，远程协助已停止")
                                       : QStringLiteral("平台已请求结束会话"),
                    ActivityKind::Session);
-    cancelSessionCommands(sessionId, "cancelled");
-    // 原生操作也要停：会话没了，它们的截图与输入都不该继续。
-    if (nativeOps) nativeOps->cancelSession(sessionId);
-    if (vision) vision->forgetSession(sessionId);
+    stopSessionWork(sessionId, "cancelled", false);
     QJsonObject session = sessions.value(sessionId);
     // 过期不是普通的关闭：把状态明确标成 expired，而不是 closed。
     session.insert("status", expired ? QStringLiteral("expired") : QStringLiteral("closed"));
     sessions.insert(sessionId, session);
     persistSessionState();
-    refreshPendingRequests();
-    refreshActiveSessions();
-    refreshSessionsPage();
-    if (expired && !expiredNotifiedSessions.contains(sessionId)) {
-        expiredNotifiedSessions.insert(sessionId);
-        showStatusMessage(QStringLiteral("会话已过期，远程协助已停止"), 5000);
-        if (trayIcon && QSystemTrayIcon::supportsMessages()) {
-            trayIcon->showMessage(QStringLiteral("远程协助已停止"),
-                                  QStringLiteral("会话已过期，远程协助已停止"),
-                                  QSystemTrayIcon::Warning, 10000);
-        }
-    }
+    refreshSessionViews();
+    if (expired) notifySessionExpired(sessionId);
 }
 
 
@@ -223,13 +220,22 @@ bool MainWindow::sessionAllowsFileRead(const QString &sessionId) {
     const QJsonObject session = sessions.value(sessionId);
     const QString status = session.value("status").toString();
     if (status != "active" && status != "approved") return false;
-    const QJsonArray permissions = session.value("permissions").toArray();
-    for (const QJsonValue &permission : permissions) {
-        if (permission.toString() == QLatin1String("read_file")) return true;
-    }
-    return false;
+    return session.value("permissions").toArray().contains(QJsonValue(QStringLiteral("read_file")));
 }
 
+
+// releaseUploadState 关闭上传文件句柄、销毁校验器，按需清理临时文件。
+void MainWindow::releaseUploadState(const QSharedPointer<FileUploadState> &state, bool removeTemporary) {
+    if (!state) return;
+    if (state->file) {
+        state->file->close();
+        state->file->deleteLater();
+        state->file = nullptr;
+    }
+    delete state->checksum;
+    state->checksum = nullptr;
+    if (removeTemporary && !state->temporaryPath.isEmpty()) QFile::remove(state->temporaryPath);
+}
 
 // 上报下载结果并释放文件和校验资源。
 void MainWindow::reportDownloadResultAndCleanup(const QSharedPointer<FileDownloadState> &transferState,
@@ -365,11 +371,7 @@ bool MainWindow::sessionAllowsFileWrite(const QString &sessionId) {
     const QJsonObject session = sessions.value(sessionId);
     const QString status = session.value("status").toString();
     if (status != "active" && status != "approved") return false;
-    const QJsonArray permissions = session.value("permissions").toArray();
-    for (const QJsonValue &permission : permissions) {
-        if (permission.toString() == QLatin1String("write_file")) return true;
-    }
-    return false;
+    return session.value("permissions").toArray().contains(QJsonValue(QStringLiteral("write_file")));
 }
 
 
@@ -449,16 +451,8 @@ void MainWindow::reportUploadResultAndCleanup(const QSharedPointer<FileUploadSta
     QString fileSHA256;
     if (status == QLatin1String("succeeded") && transferState->checksum)
         fileSHA256 = QString::fromLatin1(transferState->checksum->result().toHex());
-    if (transferState->file) {
-        transferState->file->close();
-        transferState->file->deleteLater();
-        transferState->file = nullptr;
-    }
-    delete transferState->checksum;
-    transferState->checksum = nullptr;
+    releaseUploadState(transferState, status != QLatin1String("succeeded"));
     activeFileUploads.remove(transferState->requestId);
-    if (status != QLatin1String("succeeded") && !transferState->temporaryPath.isEmpty())
-        QFile::remove(transferState->temporaryPath);
     if (sessionLive && platform && platform->isConnected()) {
         platform->sendFileUploadResult(transferState->sessionId, transferState->requestId, status,
                                       status == QLatin1String("succeeded") ? transferState->targetPath : QString(),
@@ -479,14 +473,7 @@ void MainWindow::discardSessionUploads(const QString &sessionId) {
         if (!transferState || transferState->sessionId != sessionId) continue;
         appendActivity(sessionId, QString("文件上传 %1 已停止：会话已结束").arg(requestId.left(8)),
                        ActivityKind::Error);
-        if (transferState->file) {
-            transferState->file->close();
-            transferState->file->deleteLater();
-            transferState->file = nullptr;
-        }
-        delete transferState->checksum;
-        transferState->checksum = nullptr;
-        if (!transferState->temporaryPath.isEmpty()) QFile::remove(transferState->temporaryPath);
+        releaseUploadState(transferState, true);
         activeFileUploads.remove(requestId);
     }
     refreshActiveSessions();
@@ -664,19 +651,6 @@ void MainWindow::onPlatformFileUploadChunk(const QString &sessionId, const QStri
 
 namespace {
 
-// 可取消的等待：点击后的 settle 与移动后的 settle 都不能吞掉取消，
-// 否则"取消一个已经点完的请求"要等满 settle 才会退出。
-bool waitCancellable(int milliseconds, const std::atomic_bool *cancelled) {
-    int remaining = milliseconds;
-    while (remaining > 0) {
-        if (cancelled != nullptr && cancelled->load()) return false;
-        const int slice = qMin(remaining, 10);
-        QThread::msleep(static_cast<unsigned long>(slice));
-        remaining -= slice;
-    }
-    return cancelled == nullptr || !cancelled->load();
-}
-
 // 视觉/输入类错误的下一步建议：不要只说"失败了"。
 QString nativeHintForCode(const QString &code) {
     if (code == QLatin1String("STALE_SCREENSHOT"))
@@ -686,6 +660,17 @@ QString nativeHintForCode(const QString &code) {
     if (code == QLatin1String("INPUT_FAILED") || code == QLatin1String("SCREENSHOT_FAILED"))
         return QStringLiteral("确认设备未锁屏、没有停留在 UAC 安全桌面");
     return QString();
+}
+
+QJsonObject inputFailureEnvelope(const QString &error, const std::atomic_bool *cancelled) {
+    const bool cancelledByCaller = cancelled != nullptr && cancelled->load();
+    return NativeOperationDispatcher::envelopeError(
+        cancelledByCaller ? QStringLiteral("CANCELLED") : QStringLiteral("INPUT_FAILED"), error,
+        nativeHintForCode(QStringLiteral("INPUT_FAILED")));
+}
+
+QJsonObject visionFailure(const QString &code, const QString &message) {
+    return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code));
 }
 
 }  // namespace
@@ -768,7 +753,7 @@ void MainWindow::setupNativeOperations() {
                                           arguments.value(QStringLiteral("double")).toBool(),
                                           arguments.value(QStringLiteral("detect_change")).toBool(), settleMs,
                                           cancelled, &data, &code, &message))
-                return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code));
+                return visionFailure(code, message);
             return NativeOperationDispatcher::envelopeOk(data);
         });
 
@@ -791,17 +776,14 @@ void MainWindow::setupNativeOperations() {
             int screenX = 0;
             int screenY = 0;
             if (!vision->toScreenPoint(sessionId, screenshotId, x, y, &screenX, &screenY, &code, &message))
-                return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code));
+                return visionFailure(code, message);
 
             const QString foreground = yiuk::input::foregroundTitle();
             QString error;
             if (!yiuk::input::move(screenX, screenY, durationMs, cancelled, &error)) {
-                const bool cancelledByCaller = cancelled != nullptr && cancelled->load();
-                return NativeOperationDispatcher::envelopeError(
-                    cancelledByCaller ? QStringLiteral("CANCELLED") : QStringLiteral("INPUT_FAILED"), error,
-                    nativeHintForCode(QStringLiteral("INPUT_FAILED")));
+                return inputFailureEnvelope(error, cancelled);
             }
-            if (settleMs > 0 && !waitCancellable(settleMs, cancelled))
+            if (settleMs > 0 && !yiuk::input::waitCancellable(settleMs, cancelled))
                 return NativeOperationDispatcher::envelopeError(QStringLiteral("CANCELLED"),
                                                                QStringLiteral("操作已被取消"));
 
@@ -845,10 +827,7 @@ void MainWindow::setupNativeOperations() {
             const QString foreground = yiuk::input::foregroundTitle();
             QString error;
             if (!yiuk::input::keys(vks, repeat, intervalMs, cancelled, &error)) {
-                const bool cancelledByCaller = cancelled != nullptr && cancelled->load();
-                return NativeOperationDispatcher::envelopeError(
-                    cancelledByCaller ? QStringLiteral("CANCELLED") : QStringLiteral("INPUT_FAILED"), error,
-                    nativeHintForCode(QStringLiteral("INPUT_FAILED")));
+                return inputFailureEnvelope(error, cancelled);
             }
             return NativeOperationDispatcher::envelopeOk(QJsonObject{
                 {QStringLiteral("sent"), true},
@@ -875,10 +854,7 @@ void MainWindow::setupNativeOperations() {
             const QString foreground = yiuk::input::foregroundTitle();
             QString error;
             if (!yiuk::input::typeText(text, method, pressEnter, cancelled, &error)) {
-                const bool cancelledByCaller = cancelled != nullptr && cancelled->load();
-                return NativeOperationDispatcher::envelopeError(
-                    cancelledByCaller ? QStringLiteral("CANCELLED") : QStringLiteral("INPUT_FAILED"), error,
-                    nativeHintForCode(QStringLiteral("INPUT_FAILED")));
+                return inputFailureEnvelope(error, cancelled);
             }
             return NativeOperationDispatcher::envelopeOk(QJsonObject{
                 {QStringLiteral("method"), method},
@@ -936,18 +912,15 @@ void MainWindow::setupNativeOperations() {
             int screenToY = 0;
             if (!vision->toScreenPoint(sessionId, screenshotId, from.at(0).toInt(), from.at(1).toInt(),
                                        &screenFromX, &screenFromY, &code, &message))
-                return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code));
+                return visionFailure(code, message);
             if (!vision->toScreenPoint(sessionId, screenshotId, to.at(0).toInt(), to.at(1).toInt(), &screenToX,
                                        &screenToY, &code, &message))
-                return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code));
+                return visionFailure(code, message);
 
             QString error;
             if (!yiuk::input::drag(screenFromX, screenFromY, screenToX, screenToY, durationMs, holdMs, cancelled,
                                    &error)) {
-                const bool cancelledByCaller = cancelled != nullptr && cancelled->load();
-                return NativeOperationDispatcher::envelopeError(
-                    cancelledByCaller ? QStringLiteral("CANCELLED") : QStringLiteral("INPUT_FAILED"), error,
-                    nativeHintForCode(QStringLiteral("INPUT_FAILED")));
+                return inputFailureEnvelope(error, cancelled);
             }
             return NativeOperationDispatcher::envelopeOk(QJsonObject{
                 {QStringLiteral("from"), QJsonArray{from.at(0).toInt(), from.at(1).toInt()}},
@@ -995,7 +968,7 @@ void MainWindow::setupNativeOperations() {
             int screenX = 0;
             int screenY = 0;
             if (!vision->toScreenPoint(sessionId, screenshotId, x, y, &screenX, &screenY, &code, &message))
-                return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code));
+                return visionFailure(code, message);
             QJsonObject window = yiuk::window::windowAtPoint(screenX, screenY);
             if (window.isEmpty())
                 return NativeOperationDispatcher::envelopeError(

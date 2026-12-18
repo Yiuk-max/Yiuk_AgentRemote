@@ -27,20 +27,26 @@ int normalizeAxis(int value, int origin, int size) {
     return static_cast<int>(std::lround(ratio));
 }
 
-DWORD buttonDownFlag(const QString &button) {
-    if (button.compare(QLatin1String("right"), Qt::CaseInsensitive) == 0) return MOUSEEVENTF_RIGHTDOWN;
-    if (button.compare(QLatin1String("middle"), Qt::CaseInsensitive) == 0) return MOUSEEVENTF_MIDDLEDOWN;
-    return MOUSEEVENTF_LEFTDOWN;
-}
+struct ButtonFlags {
+    DWORD down;
+    DWORD up;
+};
 
-DWORD buttonUpFlag(const QString &button) {
-    if (button.compare(QLatin1String("right"), Qt::CaseInsensitive) == 0) return MOUSEEVENTF_RIGHTUP;
-    if (button.compare(QLatin1String("middle"), Qt::CaseInsensitive) == 0) return MOUSEEVENTF_MIDDLEUP;
-    return MOUSEEVENTF_LEFTUP;
+ButtonFlags buttonFlags(const QString &button) {
+    if (button.compare(QLatin1String("right"), Qt::CaseInsensitive) == 0)
+        return {MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP};
+    if (button.compare(QLatin1String("middle"), Qt::CaseInsensitive) == 0)
+        return {MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP};
+    return {MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP};
 }
 
 bool isCancelled(const std::atomic_bool *cancelled) {
     return cancelled != nullptr && cancelled->load();
+}
+
+bool fail(QString *error, const QString &message) {
+    if (error) *error = message;
+    return false;
 }
 
 // 可取消的睡眠：长等待不能吞掉取消。
@@ -257,7 +263,7 @@ void ButtonGuard::release() {
     if (!held_) return;
     held_ = false;
     // 无论因为异常、取消还是超时离开作用域，都不能把鼠标键留在按下状态。
-    sendMouse(buttonUpFlag(button_), 0, 0);
+    sendMouse(buttonFlags(button_).up, 0, 0);
 }
 
 bool click(int screenX, int screenY, const QString &button, int count, const std::atomic_bool *cancelled,
@@ -266,27 +272,22 @@ bool click(int screenX, int screenY, const QString &button, int count, const std
     // 前台断言必须在移动鼠标之前：不匹配时连指针都不动（todo 27/38）。
     if (!foregroundAllowsInput(error)) return false;
     if (!moveTo(screenX, screenY)) {
-        if (error) *error = QStringLiteral("无法移动鼠标：桌面可能已锁定或处于安全桌面");
-        return false;
+        return fail(error, QStringLiteral("无法移动鼠标：桌面可能已锁定或处于安全桌面"));
     }
     if (!sleepCancellable(50, cancelled)) {
-        if (error) *error = QStringLiteral("操作已被取消");
-        return false;
+        return fail(error, QStringLiteral("操作已被取消"));
     }
     for (int i = 0; i < presses; ++i) {
         if (isCancelled(cancelled)) {
-            if (error) *error = QStringLiteral("操作已被取消");
-            return false;
+            return fail(error, QStringLiteral("操作已被取消"));
         }
         ButtonGuard guard(button);
-        if (!sendMouse(buttonDownFlag(button), screenX, screenY)) {
-            if (error) *error = QStringLiteral("鼠标按下被系统拒绝：桌面可能已锁定或处于安全桌面");
-            return false;
+        if (!sendMouse(buttonFlags(button).down, screenX, screenY)) {
+            return fail(error, QStringLiteral("鼠标按下被系统拒绝：桌面可能已锁定或处于安全桌面"));
         }
         guard.release();
         if (i + 1 < presses && !sleepCancellable(80, cancelled)) {
-            if (error) *error = QStringLiteral("操作已被取消");
-            return false;
+            return fail(error, QStringLiteral("操作已被取消"));
         }
     }
     return true;
@@ -320,32 +321,26 @@ bool drag(int fromX, int fromY, int toX, int toY, int durationMs, int holdMs, co
     // 拖动同样只向当前前台窗口投递；断言失败时连按下都不发。
     if (!foregroundAllowsInput(error)) return false;
     if (!moveTo(fromX, fromY)) {
-        if (error) *error = QStringLiteral("无法移动鼠标到拖动起点：桌面可能已锁定或处于安全桌面");
-        return false;
+        return fail(error, QStringLiteral("无法移动鼠标到拖动起点：桌面可能已锁定或处于安全桌面"));
     }
     if (!sleepCancellable(50, cancelled)) {
-        if (error) *error = QStringLiteral("操作已被取消");
-        return false;
+        return fail(error, QStringLiteral("操作已被取消"));
     }
     ButtonGuard guard(QStringLiteral("left"));
     if (!sendMouse(MOUSEEVENTF_LEFTDOWN, fromX, fromY)) {
-        if (error) *error = QStringLiteral("鼠标按下被系统拒绝：桌面可能已锁定或处于安全桌面");
-        return false;
+        return fail(error, QStringLiteral("鼠标按下被系统拒绝：桌面可能已锁定或处于安全桌面"));
     }
     if (holdMs > 0 && !sleepCancellable(holdMs, cancelled)) {
-        if (error) *error = QStringLiteral("操作已被取消");
-        return false;  // guard 在这里抬起按键
+        return fail(error, QStringLiteral("操作已被取消"));  // guard 在这里抬起按键
     }
     const QVector<QPoint> path = buildPath(fromX, fromY, toX, toY, durationMs);
     for (int i = 1; i < path.size(); ++i) {
         if (isCancelled(cancelled)) {
-            if (error) *error = QStringLiteral("操作已被取消");
-            return false;  // guard 抬起按键，不会把窗口/滑块留在拖动状态
+            return fail(error, QStringLiteral("操作已被取消"));  // guard 抬起按键，不会把窗口/滑块留在拖动状态
         }
         const QPoint &point = path.at(i);
         if (!moveTo(point.x(), point.y())) {
-            if (error) *error = QStringLiteral("拖动过程中无法移动鼠标");
-            return false;
+            return fail(error, QStringLiteral("拖动过程中无法移动鼠标"));
         }
         QThread::msleep(kStepMs);
     }
@@ -356,8 +351,7 @@ bool drag(int fromX, int fromY, int toX, int toY, int durationMs, int holdMs, co
 bool move(int screenX, int screenY, int durationMs, const std::atomic_bool *cancelled, QString *error) {
     if (durationMs <= 0) {
         if (!moveTo(screenX, screenY)) {
-            if (error) *error = QStringLiteral("无法移动鼠标：桌面可能已锁定或处于安全桌面");
-            return false;
+            return fail(error, QStringLiteral("无法移动鼠标：桌面可能已锁定或处于安全桌面"));
         }
         return true;
     }
@@ -366,13 +360,11 @@ bool move(int screenX, int screenY, int durationMs, const std::atomic_bool *canc
     const QVector<QPoint> path = buildPath(current.x, current.y, screenX, screenY, durationMs);
     for (int i = 1; i < path.size(); ++i) {
         if (isCancelled(cancelled)) {
-            if (error) *error = QStringLiteral("操作已被取消");
-            return false;
+            return fail(error, QStringLiteral("操作已被取消"));
         }
         const QPoint &point = path.at(i);
         if (!moveTo(point.x(), point.y())) {
-            if (error) *error = QStringLiteral("无法移动鼠标：桌面可能已锁定或处于安全桌面");
-            return false;
+            return fail(error, QStringLiteral("无法移动鼠标：桌面可能已锁定或处于安全桌面"));
         }
         QThread::msleep(kStepMs);
     }
@@ -381,8 +373,7 @@ bool move(int screenX, int screenY, int durationMs, const std::atomic_bool *canc
 
 bool keys(const QVector<int> &vks, int repeat, int intervalMs, const std::atomic_bool *cancelled, QString *error) {
     if (vks.isEmpty()) {
-        if (error) *error = QStringLiteral("keys 不能为空");
-        return false;
+        return fail(error, QStringLiteral("keys 不能为空"));
     }
     // 前台断言必须在任何按键之前：不匹配时一个事件都不发。
     if (!foregroundAllowsInput(error)) return false;
@@ -407,18 +398,14 @@ bool keys(const QVector<int> &vks, int repeat, int intervalMs, const std::atomic
         if (failed) {
             // 无论失败还是取消，都不能把已经按下的键留在按下状态。
             for (int i = pressed.size() - 1; i >= 0; --i) sendKey(pressed.at(i), KEYEVENTF_KEYUP);
-            if (error) {
-                *error = isCancelled(cancelled)
-                             ? QStringLiteral("操作已被取消")
-                             : QStringLiteral("按键被系统拒绝：桌面可能已锁定或处于安全桌面");
-            }
-            return false;
+            return fail(error, isCancelled(cancelled)
+                                   ? QStringLiteral("操作已被取消")
+                                   : QStringLiteral("按键被系统拒绝：桌面可能已锁定或处于安全桌面"));
         }
         QThread::msleep(25);
         for (int i = pressed.size() - 1; i >= 0; --i) sendKey(pressed.at(i), KEYEVENTF_KEYUP);
         if (round + 1 < times && intervalMs > 0 && !sleepCancellable(intervalMs, cancelled)) {
-            if (error) *error = QStringLiteral("操作已被取消");
-            return false;
+            return fail(error, QStringLiteral("操作已被取消"));
         }
     }
     return true;
@@ -437,31 +424,26 @@ bool typeText(const QString &text, const QString &method, bool pressEnter, const
         QString previous;
         const bool hadPrevious = readClipboardText(&previous);
         if (!writeClipboardText(normalized)) {
-            if (error) *error = QStringLiteral("无法写入剪贴板：桌面可能已锁定或剪贴板被占用");
-            return false;
+            return fail(error, QStringLiteral("无法写入剪贴板：桌面可能已锁定或剪贴板被占用"));
         }
         if (!chord(0x11, 0x56)) {
             if (hadPrevious) writeClipboardText(previous);
-            if (error) *error = QStringLiteral("无法发送 Ctrl+V：桌面可能已锁定或处于安全桌面");
-            return false;
+            return fail(error, QStringLiteral("无法发送 Ctrl+V：桌面可能已锁定或处于安全桌面"));
         }
         QThread::msleep(500);
         if (hadPrevious) writeClipboardText(previous);
     } else {
         for (int i = 0; i < normalized.size(); ++i) {
             if (isCancelled(cancelled)) {
-                if (error) *error = QStringLiteral("操作已被取消");
-                return false;
+                return fail(error, QStringLiteral("操作已被取消"));
             }
             const QChar ch = normalized.at(i);
             if (ch == QLatin1Char('\n')) {
                 if (!chord(0x10, 0x0D)) {
-                    if (error) *error = QStringLiteral("按键被系统拒绝：桌面可能已锁定或处于安全桌面");
-                    return false;
+                    return fail(error, QStringLiteral("按键被系统拒绝：桌面可能已锁定或处于安全桌面"));
                 }
             } else if (!sendUnicodeChar(static_cast<ushort>(ch.unicode()))) {
-                if (error) *error = QStringLiteral("文本输入被系统拒绝：桌面可能已锁定或处于安全桌面");
-                return false;
+                return fail(error, QStringLiteral("文本输入被系统拒绝：桌面可能已锁定或处于安全桌面"));
             }
             QThread::msleep(3);
         }
@@ -470,11 +452,14 @@ bool typeText(const QString &text, const QString &method, bool pressEnter, const
     if (pressEnter) {
         QThread::msleep(150);
         if (!pressKey(0x0D)) {
-            if (error) *error = QStringLiteral("无法发送 Enter：桌面可能已锁定或处于安全桌面");
-            return false;
+            return fail(error, QStringLiteral("无法发送 Enter：桌面可能已锁定或处于安全桌面"));
         }
     }
     return true;
+}
+
+bool waitCancellable(int milliseconds, const std::atomic_bool *cancelled) {
+    return sleepCancellable(milliseconds, cancelled);
 }
 
 bool sampleRegion(int centerX, int centerY, QVector<uchar> *gray, QString *error) {
@@ -487,16 +472,14 @@ bool sampleRegion(int centerX, int centerY, QVector<uchar> *gray, QString *error
     const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
     const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     if (width < kSampleWidth || height < kSampleHeight) {
-        if (error) *error = QStringLiteral("虚拟桌面小于变化检测采样区域");
-        return false;
+        return fail(error, QStringLiteral("虚拟桌面小于变化检测采样区域"));
     }
     const int sx = qBound(left, centerX - kSampleWidth / 2, left + width - kSampleWidth);
     const int sy = qBound(top, centerY - kSampleHeight / 2, top + height - kSampleHeight);
 
     HDC screenDc = GetDC(nullptr);
     if (screenDc == nullptr) {
-        if (error) *error = QStringLiteral("无法获取桌面设备上下文");
-        return false;
+        return fail(error, QStringLiteral("无法获取桌面设备上下文"));
     }
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -513,8 +496,7 @@ bool sampleRegion(int centerX, int centerY, QVector<uchar> *gray, QString *error
         if (bitmap) DeleteObject(bitmap);
         if (memoryDc) DeleteDC(memoryDc);
         ReleaseDC(nullptr, screenDc);
-        if (error) *error = QStringLiteral("无法创建变化检测位图");
-        return false;
+        return fail(error, QStringLiteral("无法创建变化检测位图"));
     }
     HGDIOBJ previous = SelectObject(memoryDc, bitmap);
     const BOOL copied = BitBlt(memoryDc, 0, 0, kSampleWidth, kSampleHeight, screenDc, sx, sy, SRCCOPY | CAPTUREBLT);
@@ -534,8 +516,7 @@ bool sampleRegion(int centerX, int centerY, QVector<uchar> *gray, QString *error
     DeleteDC(memoryDc);
     ReleaseDC(nullptr, screenDc);
     if (!copied) {
-        if (error) *error = QStringLiteral("采样点击区域失败：桌面可能已锁定或处于安全桌面");
-        return false;
+        return fail(error, QStringLiteral("采样点击区域失败：桌面可能已锁定或处于安全桌面"));
     }
     if (gray) *gray = values;
     return true;

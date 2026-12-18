@@ -3,6 +3,7 @@ package platformclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -162,40 +163,28 @@ func decodeNativeResult(operation string, result map[string]any) (json.RawMessag
 // 缓存本身就是"最近一次看到的设备快照"，设备重连会刷新能力；
 // 这里额外刷新一次列表，保证升级后的客户端不会被旧能力挡住。
 func (c *Client) sessionDevice(ctx context.Context, sessionID string) (protocol.DeviceInfo, error) {
-	deviceID := c.cachedSessionDeviceID(sessionID)
-	if deviceID == "" {
-		response, err := c.sendRequest(ctx, protocol.Message{
+	if c.cachedSessionDeviceID(sessionID) == "" {
+		if _, err := c.sendRequest(ctx, protocol.Message{
 			Type: protocol.TypeSessionStatus, SessionID: sessionID,
 		}, func(message protocol.Message) bool {
 			return message.Type == protocol.TypeSessionStatus
-		})
-		if err != nil {
+		}); err != nil {
 			return protocol.DeviceInfo{}, err
 		}
-		if response.Session != nil {
-			deviceID = response.Session.DeviceID
-		}
 	}
-	if deviceID == "" {
-		return protocol.DeviceInfo{}, &agenttools.Error{
-			Code: "SESSION_NOT_FOUND", Message: "session has no device binding",
-			Hint: "先调用 get_session_status 或 request_connection",
-		}
-	}
-	if device, ok := c.cachedDeviceByID(deviceID); ok {
+	device, err := c.deviceForSession(sessionID, true)
+	if err == nil {
 		return device, nil
+	}
+	var toolErr *agenttools.Error
+	if !errors.As(err, &toolErr) || toolErr.Code != "DEVICE_NOT_FOUND" {
+		return protocol.DeviceInfo{}, err
 	}
 	// 缓存里没有（例如刚连上平台）：拉一次设备列表再查。
 	if _, err := c.handleListDevices(ctx); err != nil {
 		return protocol.DeviceInfo{}, err
 	}
-	if device, ok := c.cachedDeviceByID(deviceID); ok {
-		return device, nil
-	}
-	return protocol.DeviceInfo{}, &agenttools.Error{
-		Code: "DEVICE_NOT_FOUND", Message: "device of this session is no longer listed",
-		Hint: "平台是内存态，设备可能已离线；调用 list_devices 确认",
-	}
+	return c.deviceForSession(sessionID, true)
 }
 
 // sessionDeviceFresh 强制刷新设备列表后再解析会话所属设备。
@@ -203,14 +192,27 @@ func (c *Client) sessionDeviceFresh(ctx context.Context, sessionID string) (prot
 	if _, err := c.handleListDevices(ctx); err != nil {
 		return protocol.DeviceInfo{}, err
 	}
+	return c.deviceForSession(sessionID, false)
+}
+
+// deviceForSession 从会话与设备缓存解析会话所属设备。withHint 控制错误是否带操作建议。
+func (c *Client) deviceForSession(sessionID string, withHint bool) (protocol.DeviceInfo, error) {
 	deviceID := c.cachedSessionDeviceID(sessionID)
 	if deviceID == "" {
-		return protocol.DeviceInfo{}, &agenttools.Error{Code: "SESSION_NOT_FOUND", Message: "session has no device binding"}
+		err := &agenttools.Error{Code: "SESSION_NOT_FOUND", Message: "session has no device binding"}
+		if withHint {
+			err.Hint = "先调用 get_session_status 或 request_connection"
+		}
+		return protocol.DeviceInfo{}, err
 	}
 	if device, ok := c.cachedDeviceByID(deviceID); ok {
 		return device, nil
 	}
-	return protocol.DeviceInfo{}, &agenttools.Error{Code: "DEVICE_NOT_FOUND", Message: "device of this session is no longer listed"}
+	err := &agenttools.Error{Code: "DEVICE_NOT_FOUND", Message: "device of this session is no longer listed"}
+	if withHint {
+		err.Hint = "平台是内存态，设备可能已离线；调用 list_devices 确认"
+	}
+	return protocol.DeviceInfo{}, err
 }
 
 func (c *Client) cachedSessionDeviceID(sessionID string) string {

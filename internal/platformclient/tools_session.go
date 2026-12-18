@@ -28,8 +28,8 @@ func (c *Client) handleRequestConnection(ctx context.Context, arguments json.Raw
 		TemporaryPassword      string `json:"temporary_password"`
 		WaitForApprovalSeconds int    `json:"wait_for_approval_seconds"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
 	}
 	device, err := c.resolveDevice(ctx, input.DeviceID, input.DeviceName)
 	if err != nil {
@@ -101,8 +101,8 @@ func (c *Client) handleGetSessionStatus(ctx context.Context, arguments json.RawM
 		SessionID   string `json:"session_id"`
 		WaitSeconds int    `json:"wait_seconds"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
 	}
 	if input.WaitSeconds <= 0 {
 		return c.fetchSessionStatus(ctx, input.SessionID)
@@ -174,8 +174,8 @@ func (c *Client) handleCloseSession(ctx context.Context, arguments json.RawMessa
 	var input struct {
 		SessionID string `json:"session_id"`
 	}
-	if err := json.Unmarshal(arguments, &input); err != nil {
-		return nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
 	}
 	return c.requestSessionClose(ctx, input.SessionID)
 }

@@ -120,6 +120,41 @@ func foregroundUnverifiedError(tool, expected, actual string) *Error {
 	}
 }
 
+// unsupportedClient 是「设备不支持某原生操作」的唯一构造点。
+func unsupportedClient(operation, hint string) *Error {
+	return &Error{
+		Code:    "UNSUPPORTED_CLIENT",
+		Message: "device does not support " + operation,
+		Hint:    hint,
+	}
+}
+
+// applyForegroundAssertion 把设备回报的前台断言应用到工具结果；
+// 调用方要求了校验而设备没有确认时返回错误，绝不把「没校验」当成通过。
+func applyForegroundAssertion(result map[string]any, tool, expectTitle string, expectChange bool,
+	verified *bool, actual, after string, changed *bool) error {
+	if expectTitle == "" && !expectChange {
+		return nil
+	}
+	if verified == nil || !*verified {
+		return foregroundUnverifiedError(tool, expectTitle, actual)
+	}
+	result["foreground_verified"] = true
+	result["verified"] = true
+	if expectTitle != "" {
+		result["expect_window_title"] = expectTitle
+	}
+	if expectChange {
+		if changed == nil {
+			return foregroundUnverifiedError(tool, expectTitle, actual)
+		}
+		result["foreground_after"] = after
+		result["foreground_changed"] = *changed
+		result["verified"] = *changed
+	}
+	return nil
+}
+
 // screenPoint 把「最近一次截图」的像素坐标换算成物理屏幕坐标，click 与 move_mouse 共用。
 func (c *Core) screenPoint(sessionID string, x, y int) (int, int, screenGeometry, error) {
 	ref, ok := c.desktop.latest(sessionID)
@@ -146,8 +181,8 @@ type pressKeysInput struct {
 
 func (c *Core) pressKeys(ctx context.Context, raw json.RawMessage) (any, error) {
 	var input pressKeysInput
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	if input.Repeat == 0 {
 		input.Repeat = 1
@@ -210,9 +245,9 @@ func (c *Core) pressKeys(ctx context.Context, raw json.RawMessage) (any, error) 
 		"sent":             true,
 		"foreground_title": pressed.Foreground,
 	}
-	if expectTitle != "" {
-		result["expect_window_title"] = expectTitle
-		result["foreground_verified"] = true
+	verified := true
+	if err := applyForegroundAssertion(result, PressKeys, expectTitle, false, &verified, pressed.Foreground, "", nil); err != nil {
+		return nil, err
 	}
 	return result, nil
 }
@@ -230,8 +265,8 @@ type moveMouseInput struct {
 
 func (c *Core) moveMouse(ctx context.Context, raw json.RawMessage) (any, error) {
 	var input moveMouseInput
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
 	if err := c.requireFreshScreenshot(input.SessionID, input.ScreenshotID); err != nil {
 		return nil, err

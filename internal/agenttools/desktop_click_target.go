@@ -46,82 +46,23 @@ func clickTargetWaitTimeoutSeconds(timeoutSeconds int) int {
 
 func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error) {
 	var input struct {
-		SessionID      string  `json:"session_id"`
-		Text           string  `json:"text"`
-		ImagePath      string  `json:"image_path"`
-		ImageB64       string  `json:"image_b64"`
-		TemplateID     string  `json:"template_id"`
-		Threshold      float64 `json:"threshold"`
-		Match          string  `json:"match"`
-		ControlType    string  `json:"control_type"`
-		Region         []int   `json:"region"`
-		Limit          int     `json:"limit"`
-		Source         string  `json:"source"`
-		Pick           string  `json:"pick"`
-		Button         string  `json:"button"`
-		Double         bool    `json:"double"`
-		DetectChange   *bool   `json:"detect_change"`
-		SettleMS       *int    `json:"settle_ms"`
-		WaitUntilFound bool    `json:"wait_until_found"`
-		TimeoutSeconds int     `json:"timeout_seconds"`
+		locateTargetInput
+		Pick         string `json:"pick"`
+		Button       string `json:"button"`
+		Double       bool   `json:"double"`
+		DetectChange *bool  `json:"detect_change"`
+		SettleMS     *int   `json:"settle_ms"`
 		// 前台断言（todo 38）：不传 = 不校验。校验点在客户端的"已定位、尚未发 down"，
 		// 因此不匹配时同样一个 down 事件都不发。
 		ExpectWindowTitle      string `json:"expect_window_title"`
 		ExpectForegroundChange bool   `json:"expect_foreground_change"`
 	}
-	if err := json.Unmarshal(raw, &input); err != nil {
-		return nil, &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, err
 	}
-
-	text := strings.TrimSpace(input.Text)
-	imagePath := strings.TrimSpace(input.ImagePath)
-	imageB64 := strings.TrimSpace(input.ImageB64)
-	templateID := strings.TrimSpace(input.TemplateID)
-	given := 0
-	for _, value := range []string{text, imagePath, imageB64, templateID} {
-		if value != "" {
-			given++
-		}
-	}
-	if given != 1 {
-		return nil, &Error{Code: "INVALID_ARGUMENT",
-			Message: "give exactly one of text, image_path, image_b64 or template_id"}
-	}
-
-	arguments := map[string]any{}
-	switch {
-	case templateID != "":
-		arguments["template_id"] = templateID
-	case imagePath != "":
-		arguments["image_path"] = imagePath
-	case imageB64 != "":
-		arguments["image_b64"] = imageB64
-	default:
-		arguments["text"] = text
-		if input.Match != "" {
-			arguments["match"] = input.Match
-		}
-		if input.ControlType != "" {
-			arguments["control_type"] = input.ControlType
-		}
-	}
-	if imagePath != "" || imageB64 != "" || templateID != "" {
-		if input.Threshold > 0 {
-			arguments["threshold"] = input.Threshold
-		}
-	}
-	if len(input.Region) > 0 {
-		if len(input.Region) != 4 || input.Region[2] <= input.Region[0] || input.Region[3] <= input.Region[1] {
-			return nil, &Error{Code: "INVALID_ARGUMENT",
-				Message: "region must be [left,top,right,bottom] with a positive area"}
-		}
-		arguments["region"] = input.Region
-	}
-	if input.Limit > 0 {
-		arguments["limit"] = input.Limit
-	}
-	if source := strings.TrimSpace(input.Source); source != "" {
-		arguments["source"] = source
+	arguments, err := buildLocateArguments(input.locateTargetInput)
+	if err != nil {
+		return nil, err
 	}
 	if pick := strings.TrimSpace(input.Pick); pick != "" {
 		arguments["pick"] = pick
@@ -169,39 +110,18 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		clickTargetWaitTimeoutSeconds(input.TimeoutSeconds))
 	if err != nil {
 		if isUnsupportedNative(err) {
-			return nil, &Error{
-				Code:    "UNSUPPORTED_CLIENT",
-				Message: "device does not support vision.click_target",
-				Hint:    "该设备的客户端还没有 click_target；请设备所有者升级 Qt 客户端，或先用 find_on_screen + click 组合",
-			}
+			return nil, unsupportedClient(nativeClickTargetOperation,
+				"该设备的客户端还没有 click_target；请设备所有者升级 Qt 客户端，或先用 find_on_screen + click 组合")
 		}
 		return nil, err
 	}
 
 	var result struct {
-		ScreenshotID string `json:"screenshot_id"`
-		ScreenLeft   int    `json:"screen_left"`
-		ScreenTop    int    `json:"screen_top"`
-		ScreenWidth  int    `json:"screen_width"`
-		ScreenHeight int    `json:"screen_height"`
-		Width        int    `json:"width"`
-		Height       int    `json:"height"`
-		Matches      []struct {
-			BBox        []int   `json:"bbox"`
-			Center      []int   `json:"center"`
-			Score       float64 `json:"score"`
-			Source      string  `json:"source"`
-			Text        string  `json:"text"`
-			ControlType string  `json:"control_type"`
-		} `json:"matches"`
-		Picked struct {
-			Index       int     `json:"index"`
-			BBox        []int   `json:"bbox"`
-			Center      []int   `json:"center"`
-			Score       float64 `json:"score"`
-			Source      string  `json:"source"`
-			Text        string  `json:"text"`
-			ControlType string  `json:"control_type"`
+		locateGeometry
+		Matches []locateMatch `json:"matches"`
+		Picked  struct {
+			Index int `json:"index"`
+			locateMatch
 		} `json:"picked"`
 		CandidateCount int     `json:"candidate_count"`
 		X              int     `json:"x"`
@@ -235,7 +155,7 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 			Message: "device returned a malformed click_target result",
 			Hint:    "客户端与 MCP 的版本可能不匹配；升级到同一发布批次后重试"}
 	}
-	if result.Width <= 0 || result.Height <= 0 || result.ScreenWidth <= 0 || result.ScreenHeight <= 0 {
+	if !result.valid() {
 		return nil, &Error{Code: "NATIVE_RESULT_INVALID",
 			Message: "vision.click_target did not return a usable coordinate base"}
 	}
@@ -244,38 +164,8 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 			Message: "vision.click_target did not report which candidate it clicked"}
 	}
 
-	// 点击用的是新抓的这一帧：把它的坐标基准登记到 Go 侧快照表，
-	// 这样后续 click / drag 带同一个 screenshot_id 也不会被判过期。
-	geometry := screenGeometry{
-		Left:         result.ScreenLeft,
-		Top:          result.ScreenTop,
-		ScreenWidth:  result.ScreenWidth,
-		ScreenHeight: result.ScreenHeight,
-		Width:        result.Width,
-		Height:       result.Height,
-	}
-	if validScreenshotID(result.ScreenshotID) {
-		if _, _, known := c.desktop.find(input.SessionID, result.ScreenshotID); !known {
-			c.desktop.remember(input.SessionID, screenshotRef{ID: result.ScreenshotID, Geometry: geometry})
-		}
-	}
-
-	matches := make([]map[string]any, 0, len(result.Matches))
-	for _, match := range result.Matches {
-		entry := map[string]any{
-			"text":         match.Text,
-			"source":       match.Source,
-			"control_type": match.ControlType,
-			"score":        roundScore(match.Score),
-		}
-		if len(match.BBox) == 4 {
-			entry["bbox"] = match.BBox
-		}
-		if len(match.Center) == 2 {
-			entry["center"] = match.Center
-		}
-		matches = append(matches, entry)
-	}
+	geometry := c.rememberLocateGeometry(input.SessionID, result.locateGeometry)
+	matches := locateMatchesJSON(result.Matches)
 
 	// 坐标用设备回显的截图坐标（x/y）与物理坐标（screen_x/y）成对返回：
 	// 前者用于继续跟 screenshot_id 配合，后者用于核对真实落点。
@@ -289,7 +179,7 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		"screen_y":         result.ScreenY,
 		"button":           input.Button,
 		"double":           result.Double,
-		"picked":           pickedJSON(result.Picked.Index, result.Picked.BBox, result.Picked.Center, result.Picked.Score, result.Picked.Source, result.Picked.Text, result.Picked.ControlType),
+		"picked":           pickedJSON(result.Picked.Index, result.Picked.locateMatch),
 		"matches":          matches,
 		"candidate_count":  result.CandidateCount,
 		"source":           firstNonEmpty(result.Source, "uia"),
@@ -323,43 +213,17 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		data["diff_ratio"] = result.DiffRatio
 		data["changed_ratio"] = result.ChangedRatio
 	}
-	// 前台断言：客户端没回报"校验过"就不能当成校验通过（旧客户端会静默忽略参数）。
-	if expectTitle != "" || input.ExpectForegroundChange {
-		if result.ForegroundVerified == nil || !*result.ForegroundVerified {
-			return nil, foregroundUnverifiedError(ClickTarget, expectTitle, result.Foreground)
-		}
-		data["foreground_verified"] = true
-		data["verified"] = true
-		if expectTitle != "" {
-			data["expect_window_title"] = expectTitle
-		}
-		if input.ExpectForegroundChange {
-			if result.ForegroundChanged == nil {
-				return nil, foregroundUnverifiedError(ClickTarget, expectTitle, result.Foreground)
-			}
-			data["foreground_after"] = result.ForegroundAfter
-			data["foreground_changed"] = *result.ForegroundChanged
-			data["verified"] = *result.ForegroundChanged
-		}
+	if err := applyForegroundAssertion(data, ClickTarget, expectTitle, input.ExpectForegroundChange,
+		result.ForegroundVerified, result.Foreground, result.ForegroundAfter, result.ForegroundChanged); err != nil {
+		return nil, err
 	}
 	geometry.annotateCoordinates(data)
 	return data, nil
 }
 
-func pickedJSON(index int, bbox, center []int, score float64, source, text, controlType string) map[string]any {
-	entry := map[string]any{
-		"index":        index,
-		"score":        roundScore(score),
-		"source":       source,
-		"text":         text,
-		"control_type": controlType,
-	}
-	if len(bbox) == 4 {
-		entry["bbox"] = bbox
-	}
-	if len(center) == 2 {
-		entry["center"] = center
-	}
+func pickedJSON(index int, match locateMatch) map[string]any {
+	entry := match.toMap()
+	entry["index"] = index
 	return entry
 }
 

@@ -1,3 +1,4 @@
+#include "failure.h"
 #include "templatematcher.h"
 
 #include <algorithm>
@@ -29,33 +30,28 @@ bool templateMatchingAvailable() {
 
 bool matchTemplateImage(const QImage &haystack, const QImage &needle, const TemplateOptions &options,
                         QVector<TemplateHit> *hits, TemplateStats *stats, QString *code, QString *message) {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (hits == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("hits 为空"));
+    if (hits == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("hits 为空"));
     hits->clear();
     if (stats) *stats = TemplateStats{};
     if (haystack.isNull() || needle.isNull())
-        return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("屏幕或模板图像为空"));
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("屏幕或模板图像为空"));
     if (needle.width() <= 0 || needle.height() <= 0)
-        return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("模板尺寸无效"));
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("模板尺寸无效"));
 
 #ifndef YIUK_HAS_OPENCV
-    return fail(QStringLiteral("UNSUPPORTED_OPERATION"),
+    return failWith(code, message, QStringLiteral("UNSUPPORTED_OPERATION"),
                 QStringLiteral("当前客户端未编译 OpenCV，图像模板匹配不可用"));
 #else
     const QImage hay = asGray(haystack);
     const QImage tpl = asGray(needle);
     if (hay.isNull() || tpl.isNull())
-        return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("灰度转换失败"));
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("灰度转换失败"));
 
     QRect region = options.region.isNull()
                        ? QRect(0, 0, hay.width(), hay.height())
                        : options.region.intersected(QRect(0, 0, hay.width(), hay.height()));
     if (region.width() < tpl.width() || region.height() < tpl.height())
-        return fail(QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("模板 %1x%2 大于搜索区域 %3x%4")
                         .arg(tpl.width())
                         .arg(tpl.height())

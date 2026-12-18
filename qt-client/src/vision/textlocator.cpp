@@ -1,3 +1,4 @@
+#include "failure.h"
 #include "textlocator.h"
 
 #include <QElapsedTimer>
@@ -140,22 +141,17 @@ using ControlVisitor = std::function<bool(const QString &name, const QRect &boun
 
 bool forSelectedControls(const QRect &region, int maxNodes, int timeBudgetMs, const ControlVisitor &accept,
                          int *visitedOut, bool *truncatedOut, int *elapsedMsOut, QString *code, QString *message) {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
 
     ComScope com;
     if (!com.usable())
-        return fail(QStringLiteral("UIA_UNAVAILABLE"),
+        return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"),
                     QStringLiteral("UIA 初始化失败（COM 不可用），可能处于受限会话"));
 
     IUIAutomation *automation = nullptr;
     const HRESULT created = CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
                                              __uuidof(IUIAutomation), reinterpret_cast<void **>(&automation));
     if (FAILED(created) || automation == nullptr)
-        return fail(QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("无法创建 UIA 实例"));
+        return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("无法创建 UIA 实例"));
 
     auto releaseAutomation = [&automation]() {
         if (automation) {
@@ -167,13 +163,13 @@ bool forSelectedControls(const QRect &region, int maxNodes, int timeBudgetMs, co
     const HWND foreground = GetForegroundWindow();
     if (foreground == nullptr) {
         releaseAutomation();
-        return fail(QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("没有前台窗口（桌面可能已锁定）"));
+        return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("没有前台窗口（桌面可能已锁定）"));
     }
 
     IUIAutomationElement *root = nullptr;
     if (FAILED(automation->ElementFromHandle(foreground, &root)) || root == nullptr) {
         releaseAutomation();
-        return fail(QStringLiteral("UIA_UNAVAILABLE"),
+        return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"),
                     QStringLiteral("无法读取前台窗口 %1 的控件树").arg(foregroundTitle()));
     }
 
@@ -182,7 +178,7 @@ bool forSelectedControls(const QRect &region, int maxNodes, int timeBudgetMs, co
     if (FAILED(automation->get_ControlViewCondition(&condition)) || condition == nullptr) {
         root->Release();
         releaseAutomation();
-        return fail(QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("无法获取 UIA 控制视图条件"));
+        return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("无法获取 UIA 控制视图条件"));
     }
 
     QElapsedTimer timer;
@@ -193,7 +189,7 @@ bool forSelectedControls(const QRect &region, int maxNodes, int timeBudgetMs, co
     root->Release();
     if (FAILED(found) || array == nullptr) {
         releaseAutomation();
-        return fail(QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("UIA 遍历前台窗口失败"));
+        return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("UIA 遍历前台窗口失败"));
     }
 
     int length = 0;
@@ -294,22 +290,17 @@ QStringList nearbyAccessibleNames(const QRect &region, int maxNames) {
 }
 
 bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code, QString *message) {
-    auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (outcome == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("outcome 为空"));
+    if (outcome == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("outcome 为空"));
     *outcome = TextSearchOutcome{};
 
     const QString needle = normalizeText(query.text);
     if (needle.isEmpty())
-        return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("text 不能为空（归一化后没有内容）"));
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("text 不能为空（归一化后没有内容）"));
     const bool exact = query.match.compare(QLatin1String("exact"), Qt::CaseInsensitive) == 0;
     const int limit = std::max(1, query.limit);
     const int wantedControlType = controlTypeId(query.controlType);
     if (!query.controlType.isEmpty() && wantedControlType == 0)
-        return fail(QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("未知的 control_type：%1").arg(query.controlType));
 
     int visited = 0;

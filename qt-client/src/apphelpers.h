@@ -38,3 +38,7 @@ QString generateRandomDigits(int count);
 // 密码使用 32 字符的 base32 字符表，并排除语音沟通中容易混淆的字符
 QString generateTemporaryPassword(int count);
 QString joinJsonStringArray(const QJsonArray &array);
+
+class QLayout;
+// 清空布局并异步释放其中控件。
+void clearLayout(QLayout *layout);

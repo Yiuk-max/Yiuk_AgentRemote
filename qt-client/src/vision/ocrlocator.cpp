@@ -1,3 +1,4 @@
+#include "failure.h"
 #include "ocrlocator.h"
 
 #include <QByteArray>
@@ -383,37 +384,32 @@ void collectLines(IOcrResultAbi *result, OcrOutcome *outcome) {
 
 bool recognizeText(const QImage &image, const QString &preferredText, const std::atomic_bool *cancelled,
                    OcrOutcome *outcome, QString *code, QString *message) {
-    const auto fail = [code, message](const QString &failureCode, const QString &failureMessage) {
-        if (code) *code = failureCode;
-        if (message) *message = failureMessage;
-        return false;
-    };
-    if (outcome == nullptr) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("outcome 为空"));
+    if (outcome == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("outcome 为空"));
     *outcome = OcrOutcome{};
-    if (image.isNull()) return fail(QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("待识别图像为空"));
+    if (image.isNull()) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("待识别图像为空"));
     if (cancelled != nullptr && cancelled->load())
-        return fail(QStringLiteral("CANCELLED"), QStringLiteral("操作已被取消"));
+        return failWith(code, message, QStringLiteral("CANCELLED"), QStringLiteral("操作已被取消"));
 
     QElapsedTimer timer;
     timer.start();
 
     RoScope ro;
     if (!ro.usable())
-        return fail(QStringLiteral("OCR_UNAVAILABLE"),
+        return failWith(code, message, QStringLiteral("OCR_UNAVAILABLE"),
                     QStringLiteral("OCR 初始化失败（WinRT 不可用），可能处于受限会话"));
 
     IOcrEngineStaticsAbi *statics = nullptr;
     HRESULT hr = activate(L"Windows.Media.Ocr.OcrEngine", kIID_OcrEngineStatics,
                           reinterpret_cast<void **>(&statics));
     if (FAILED(hr) || statics == nullptr)
-        return fail(QStringLiteral("OCR_UNAVAILABLE"),
+        return failWith(code, message, QStringLiteral("OCR_UNAVAILABLE"),
                     QStringLiteral("无法访问 Windows.Media.Ocr（可能需要安装“可选功能 → 语言”里的 OCR 组件）"));
 
     UINT32 maxDimension = 0;
     statics->get_MaxImageDimension(&maxDimension);
     if (maxDimension > 0 && (UINT32(image.width()) > maxDimension || UINT32(image.height()) > maxDimension)) {
         release(statics);
-        return fail(QStringLiteral("INVALID_ARGUMENT"),
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("图像 %1x%2 超过 OCR 上限 %3 像素")
                         .arg(image.width())
                         .arg(image.height())
@@ -425,13 +421,13 @@ bool recognizeText(const QImage &image, const QString &preferredText, const std:
     IOcrEngineAbi *engine = createEngine(statics, preferredText, &language, &engineError);
     release(statics);
     if (engine == nullptr)
-        return fail(QStringLiteral("OCR_UNAVAILABLE"), engineError);
+        return failWith(code, message, QStringLiteral("OCR_UNAVAILABLE"), engineError);
 
     QString bitmapError;
     IInspectable *bitmap = softwareBitmapFrom(image, &bitmapError);
     if (bitmap == nullptr) {
         release(engine);
-        return fail(QStringLiteral("OCR_FAILED"), bitmapError);
+        return failWith(code, message, QStringLiteral("OCR_FAILED"), bitmapError);
     }
 
     IAsyncOperationAbi<IOcrResultAbi> *operation = nullptr;
@@ -439,13 +435,13 @@ bool recognizeText(const QImage &image, const QString &preferredText, const std:
     release(bitmap);
     release(engine);
     if (FAILED(hr) || operation == nullptr)
-        return fail(QStringLiteral("OCR_FAILED"), QStringLiteral("RecognizeAsync 失败（hr=%1）").arg(qlonglong(hr)));
+        return failWith(code, message, QStringLiteral("OCR_FAILED"), QStringLiteral("RecognizeAsync 失败（hr=%1）").arg(qlonglong(hr)));
 
     IAsyncInfoAbi *info = nullptr;
     hr = operation->QueryInterface(kIID_AsyncInfo, reinterpret_cast<void **>(&info));
     if (FAILED(hr) || info == nullptr) {
         release(operation);
-        return fail(QStringLiteral("OCR_FAILED"), QStringLiteral("IAsyncInfo 不可用（hr=%1）").arg(qlonglong(hr)));
+        return failWith(code, message, QStringLiteral("OCR_FAILED"), QStringLiteral("IAsyncInfo 不可用（hr=%1）").arg(qlonglong(hr)));
     }
 
     int status = kAsyncStarted;
@@ -457,14 +453,14 @@ bool recognizeText(const QImage &image, const QString &preferredText, const std:
             info->Close();
             release(info);
             release(operation);
-            return fail(QStringLiteral("CANCELLED"), QStringLiteral("操作已被取消"));
+            return failWith(code, message, QStringLiteral("CANCELLED"), QStringLiteral("操作已被取消"));
         }
         if (timer.elapsed() > kRecognizeTimeoutMs) {
             info->Cancel();
             info->Close();
             release(info);
             release(operation);
-            return fail(QStringLiteral("OCR_FAILED"),
+            return failWith(code, message, QStringLiteral("OCR_FAILED"),
                         QStringLiteral("OCR 识别超过 %1 ms 未完成").arg(kRecognizeTimeoutMs));
         }
         QThread::msleep(2);
@@ -475,7 +471,7 @@ bool recognizeText(const QImage &image, const QString &preferredText, const std:
     if (status == kAsyncCompleted) operation->GetResults(&result);
     release(operation);
     if (result == nullptr)
-        return fail(QStringLiteral("OCR_FAILED"),
+        return failWith(code, message, QStringLiteral("OCR_FAILED"),
                     QStringLiteral("OCR 识别未完成（状态 %1）").arg(status));
 
     collectLines(result, outcome);
