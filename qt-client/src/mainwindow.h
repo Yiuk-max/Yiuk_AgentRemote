@@ -55,6 +55,7 @@
 #include <QScrollArea>
 #include <QSaveFile>
 #include <QTimer>
+#include <QTableWidget>
 
 #include <atomic>
 
@@ -119,6 +120,7 @@ private:
     QLineEdit *platformAddress = nullptr;
     QCheckBox *platformTls = nullptr;
     QPushButton *platformConnectButton = nullptr;
+    QTableWidget *appRoutingTable = nullptr;
     QString pendingDeviceLookupCorrelationId;
     QString pendingDeviceLookupDeviceId;
     QHash<QString, quint64> nextPlatformOutputSequenceByRequest;
@@ -199,6 +201,7 @@ private:
     void startLocalBridge();
     void loadPlatformConfig();
     void savePlatformConfig();
+    void saveAppRoutingConfig();
     QString mcpExecutablePath() const;
     QString mcpSetupPromptText() const;
     bool writeMcpPlatformClientConfig(const PlatformClient::Config &platformConfig);
@@ -223,6 +226,8 @@ private:
     void setupNativeOperations();
     // 原生操作 vision.find：文本 / 图像定位，返回最近截图的坐标与 screenshot_id。
     QJsonObject runVisionFind(const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled);
+    QJsonObject runVisionFindImage(const QString &sessionId, const QJsonObject &arguments,
+                                   const std::atomic_bool *cancelled);
     // 原生操作 vision.click_target：客户端内 find -> pick -> click 一笔事务。
     QJsonObject runVisionClickTarget(const QString &sessionId, const QJsonObject &arguments,
                                      const std::atomic_bool *cancelled);

@@ -101,6 +101,12 @@ int test(HWND win) {
     const auto tree = result["tree"].toArray();
     CHECK(tree.size() == 1 && tree.first().toObject()["element"] == "#0");
     CHECK(tree.first().toObject()["children"].toArray().size() >= 4);
+    QImage desktop(320, 220, QImage::Format_RGB32);
+    desktop.fill(Qt::black);
+    const QRect frame = windowFrame(quintptr(win));
+    CHECK(ui.markDesktop(&desktop, frame, &cancel, &result, &code, &msg));
+    CHECK(result["marks"].toBool() && result["uia_available"].toBool() &&
+          result["marked_count"].toInt() >= 3);
     args = request;
     args["limit"] = 2;
     args["offset"] = 2;

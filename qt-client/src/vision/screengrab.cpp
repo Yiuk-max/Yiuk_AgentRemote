@@ -201,6 +201,16 @@ QImage scaleToWidth(const QImage &image, int maxWidth) {
     return image.scaled(maxWidth, targetHeight, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }
 
+QImage scaleToLongestEdge(const QImage &image, int maxEdge) {
+    if (image.isNull() || maxEdge <= 0) return image;
+    const int longest = qMax(image.width(), image.height());
+    if (longest <= maxEdge) return image.copy();
+    const double scale = double(maxEdge) / longest;
+    const int width = qMax(1, qRound(image.width() * scale));
+    const int height = qMax(1, qRound(image.height() * scale));
+    return image.scaled(width, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
 QImage scaleByFactor(const QImage &image, double factor) {
     if (image.isNull() || factor <= 0) return image;
     const int targetWidth = qMax(1, qRound(image.width() * factor));

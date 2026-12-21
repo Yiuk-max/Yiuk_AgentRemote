@@ -21,6 +21,8 @@ public:
                   QJsonObject *data, QString *code, QString *message);
     bool act(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
              QJsonObject *data, QString *code, QString *message);
+    bool hasSession(const QString &session) const;
+    void discardSnapshot(const QString &session, const QString &snapshotId);
     void forgetSession(const QString &session);
     void forgetAll();
 
@@ -56,7 +58,7 @@ private:
     bool endpointFor(const QString &session, const QJsonObject &args, QString *endpoint,
                      QString *code, QString *message) const;
     bool selectTarget(const QString &endpoint, const QString &targetId, QJsonObject *target,
-                      QString *code, QString *message) const;
+                      QString *code, QString *message, bool requireFocused = false) const;
     bool consume(const QString &session, const QString &id, const std::atomic_bool *cancelled,
                  Snapshot *snapshot, QString *code, QString *message);
     mutable QMutex mutex_;

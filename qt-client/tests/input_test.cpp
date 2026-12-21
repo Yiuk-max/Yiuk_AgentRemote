@@ -6,6 +6,7 @@
 #include "input/inputcontroller.h"
 
 #include <QCoreApplication>
+#include <QImage>
 #include <QVector>
 
 #include <windows.h>
@@ -101,6 +102,19 @@ void testChangeMetrics() {
     metrics = yiuk::input::compareSamples(before, QVector<uchar>());
     check(metrics.diffRatio == 0 && metrics.changedRatio == 0,
           QStringLiteral("mismatched sample sizes are rejected safely"));
+
+    QImage beforeImage(20, 10, QImage::Format_RGB32);
+    QImage afterImage(20, 10, QImage::Format_RGB32);
+    beforeImage.fill(QColor(100, 100, 100));
+    afterImage.fill(QColor(100, 100, 100));
+    metrics = yiuk::input::compareImages(beforeImage, afterImage);
+    check(metrics.diffRatio == 0 && metrics.changedRatio == 0,
+          QStringLiteral("identical images report no change"));
+    afterImage.fill(QColor(200, 200, 200));
+    metrics = yiuk::input::compareImages(beforeImage, afterImage);
+    check(metrics.changedRatio >= yiuk::input::kChangedPixelRatioThreshold &&
+              metrics.diffRatio >= yiuk::input::kChangedMeanThreshold,
+          QStringLiteral("changed images cross the frame-difference thresholds"));
 }
 
 void testSamplingAndTitle() {

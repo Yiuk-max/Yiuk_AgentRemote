@@ -1,6 +1,6 @@
 # Pi 电脑操作插件与 Yiuk：迁移评估
 
-> 评估基线：Yiuk `7506270`（Qt 0.2.4），本机 `dsh-plugin-computer-use` 2.7.1、`@trycua/cua-driver` 0.47.24（Windows x64）。下文记录最初提案。现已在源码中落地 P0 `inspect_window`（编号窗口图、扁平控件、父子关系、嵌套树、结构化语义筛选和分页）、`act_on_element`、`scroll`、`window_action` 和 `run_steps`；P1 已落地设备端受控 Chrome/Edge/CDP 的 `browser_open`、`browser_targets`、`browser_snapshot` 和 `browser_act`；P2 已落地 Qt/Electron/CEF/Chromium/unknown 框架识别、Qt UIA DPI 坐标换算和像素兜底状态。未改变 `click_target` 入参；未引入 Cua。现有契约见 [MCP 工具参考](mcp-tools.md)。
+> 评估基线：Yiuk `7506270`（Qt 0.2.4），本机 `dsh-plugin-computer-use` 2.7.1、`@trycua/cua-driver` 0.47.24（Windows x64）。下文记录最初提案。现已在源码中落地 P0 `inspect_window`（编号窗口图、扁平控件、父子关系、嵌套树、结构化语义筛选和分页）、`act_on_element`、`scroll`、`window_action` 和 `run_steps`；P1 已落地设备端受控 Chrome/Edge/CDP 的 `browser_open`、`browser_targets`、`browser_snapshot` 和 `browser_act`；P2 已落地 Qt/Electron/CEF/Chromium/unknown 框架识别、Qt UIA DPI 坐标换算和像素兜底状态。感知管线 P0 已落地模型专用 `screenshot`：固定最长边 1280、ROI、坐标映射和 UIA Set-of-Marks；感知 P1 已落地设备端 `wait_for_change` / `wait_until_stable` 通用帧差等待；感知 P2 已落地模板名称库和 `find_image`，内部使用 ROI、0.75/1/1.25/1.5 多尺度和 NMS；感知 P3 已落地 `read_color` / `read_progress`、alpha 掩膜和边缘匹配回退。MCP 默认 `computer-use` 面已收敛为 26 个高内聚工具，完整 43 个能力仍可通过 `YIUK_TOOL_PROFILE=full` 暴露。未改变 `click_target` 入参；未引入 Cua。现有契约见 [MCP 工具参考](mcp-tools.md)。
 
 **建议保留 Yiuk 远程通道和 Qt 执行器，先移植插件的窗口控件列表、编号引用和动作反馈。** 本机 Pi 自动化直接用插件；若确实需要遮挡窗口操作或浏览器 DOM，再在被控设备上试验可选的 Cua 后端。不把整套依赖塞进默认安装包。
 

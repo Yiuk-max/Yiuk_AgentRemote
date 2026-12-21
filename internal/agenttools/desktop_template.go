@@ -25,6 +25,7 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 		ScreenshotID string `json:"screenshot_id"`
 		Region       []int  `json:"region"`
 		AutoTighten  bool   `json:"auto_tighten"`
+		Name         string `json:"name"`
 	}
 	if err := decodeArguments(raw, &input); err != nil {
 		return nil, err
@@ -47,6 +48,9 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 	if input.AutoTighten {
 		arguments["auto_tighten"] = true
 	}
+	if name := strings.TrimSpace(input.Name); name != "" {
+		arguments["template_name"] = name
+	}
 
 	rawResult, err := c.invokeNative(ctx, input.SessionID, nativeSaveTemplateOperation, arguments,
 		nativeSaveTemplateTimeoutSeconds)
@@ -66,6 +70,7 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 		Region         []int  `json:"region"`
 		OriginalRegion []int  `json:"original_region"`
 		Tightened      bool   `json:"tightened"`
+		TemplateName   string `json:"template_name"`
 	}
 	if err := json.Unmarshal(rawResult, &result); err != nil {
 		return nil, &Error{Code: "NATIVE_RESULT_INVALID",
@@ -87,6 +92,7 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 		"region":          result.Region,
 		"original_region": result.OriginalRegion,
 		"tightened":       result.Tightened,
+		"template_name":   result.TemplateName,
 		"hint":            fmt.Sprintf("find_on_screen / click_target with template_id=%s", result.TemplateID),
 	}, nil
 }

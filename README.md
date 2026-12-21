@@ -37,7 +37,7 @@ Agent: get_command_result(session_id, request_id)
 
 ## 能力
 
-MCP 共 37 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tools.md)。
+MCP 完整能力层共 43 个工具，默认只向模型暴露 `computer-use` 精简面 26 个高内聚工具；设置 `YIUK_TOOL_PROFILE=full` 可恢复完整工具面。完整清单与使用约束见 [MCP 工具](docs/mcp-tools.md)。
 
 **授权与会话**
 
@@ -54,6 +54,10 @@ MCP 共 37 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tool
 **桌面与交互**
 
 * `take_screenshot` / `click` / `move_mouse` / `press_keys` / `type_text`：全屏截图缩放、坐标换算、Unicode 输入或剪贴板投递；截图返回 `screenshot_id`，`click` 绑定时效性与变化检测。抓屏与鼠标操作优先走客户端原生通道，旧客户端自动回退脚本
+* `screenshot`：模型专用统一截图入口，固定最长边 1280 px、可选 ROI、默认 UIA Set-of-Marks 编号，返回新的 `screenshot_id` 和精确坐标映射；不回退旧脚本。
+* `wait_for_change` / `wait_until_stable`：按截图坐标区域做设备端帧差等待；前者等界面反应，后者等连续三帧稳定，超时是正常结果，不自动重试写操作。
+* `find_image`：按模板名称查找固定界面或游戏元素，设备端内部做 ROI、多尺度和 NMS，模型只传名称与可选区域。
+* `read_color` / `read_progress`：读取单像素 RGB/hex 或 ROI 的进度条填充比例，适合血条、状态灯和进度条。
 * `drag`：按住左键沿确定性路径拖动，用于移动窗口、滑块、进度条与拖拽排序；只在确认抬起后才报成功
 * `find_on_screen`：优先用本地 UIA 按文本找控件（读取 Name/ControlType/AutomationId/包围盒/IsEnabled/IsOffscreen，支持「搜索按钮」「Search button」这类口语后缀），OpenCV 灰度模板找图标，UIA 没命中时还能用 Windows OCR 兜底（`source=auto|uia|ocr`）；返回截图坐标与 `screenshot_id`，可直接交给 `click` / `drag`；`wait_until_found` 让它等到目标出现（超时是正常结果，带 `timed_out`）
 * `save_template`：把最近一帧截图里的一块像素存成模板（`template_id`），之后 `find_on_screen` / `click_target` 直接引用，不用每次上传图片

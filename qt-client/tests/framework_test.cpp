@@ -1,4 +1,5 @@
 #include "vision/framework.h"
+#include "vision/screengrab.h"
 
 #include <QCoreApplication>
 #include <cstdio>
@@ -32,6 +33,10 @@ int test() {
                "qt DPI scale")) return 1;
     if (!check(yiuk::vision::uiaScaleForDpi(WindowFramework::Cef, 120) == 1.0,
                "cef DPI scale")) return 1;
+    QImage wide(2000, 1000, QImage::Format_RGB32);
+    const QImage scaled = yiuk::vision::scaleToLongestEdge(wide, 1280);
+    if (!check(scaled.width() == 1280 && scaled.height() == 640,
+               "fixed longest-edge scale")) return 1;
     const DWORD pid = GetCurrentProcessId();
     const wchar_t *classes[] = {L"Qt6QWindowIcon", L"CefBrowserWindow", L"Chrome_WidgetWin_1"};
     const WindowFramework expected[] = {WindowFramework::Qt, WindowFramework::Cef,

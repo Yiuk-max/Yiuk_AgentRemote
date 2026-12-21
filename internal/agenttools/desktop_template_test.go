@@ -16,12 +16,12 @@ func TestSaveTemplateForwardsRegionAndReturnsID(t *testing.T) {
 		}
 		_ = json.Unmarshal(arguments, &forwarded)
 		return json.RawMessage(`{"template_id":"aabbccddeeff","width":160,"height":80,"size_bytes":2048,` +
-			`"region":[40,40,200,120]}`), nil
+			`"region":[40,40,200,120],"template_name":"save-button"}`), nil
 	}
 	core := NewCore(backend)
 
 	response := core.Call(context.Background(), SaveTemplate, json.RawMessage(
-		`{"session_id":"s1","region":[40,40,200,120],"screenshot_id":"aabbccddee11"}`))
+		`{"session_id":"s1","region":[40,40,200,120],"screenshot_id":"aabbccddee11","name":"save-button"}`))
 	if !response.OK {
 		t.Fatalf("save_template failed: %#v", response)
 	}
@@ -34,9 +34,15 @@ func TestSaveTemplateForwardsRegionAndReturnsID(t *testing.T) {
 	if forwarded["screenshot_id"] != "aabbccddee11" {
 		t.Fatalf("screenshot_id was not forwarded: %#v", forwarded)
 	}
+	if forwarded["template_name"] != "save-button" {
+		t.Fatalf("template name was not forwarded: %#v", forwarded)
+	}
 	data, _ := response.Data.(map[string]any)
 	if data["template_id"] != "aabbccddeeff" || data["width"] != 160 || data["height"] != 80 {
 		t.Fatalf("unexpected result %#v", data)
+	}
+	if data["template_name"] != "save-button" {
+		t.Fatalf("template name was not mapped: %#v", data)
 	}
 	if hint, _ := data["hint"].(string); hint == "" {
 		t.Fatalf("result should tell the agent how to use the template: %#v", data)

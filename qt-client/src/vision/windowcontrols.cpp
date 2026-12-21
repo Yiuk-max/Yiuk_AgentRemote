@@ -195,6 +195,42 @@ bool stale(QString *code, QString *message) {
     return failWith(code, message, "STALE_ELEMENT", QStringLiteral("控件或快照已失效，请重新 inspect_window"));
 }
 
+struct MarkContext {
+    QJsonArray *elements = nullptr;
+    QSet<QByteArray> *seen = nullptr;
+    int *number = nullptr;
+    bool *uiaAvailable = nullptr;
+    const std::atomic_bool *cancelled = nullptr;
+};
+
+BOOL CALLBACK collectMarkWindow(HWND window, LPARAM param) {
+    auto *context = reinterpret_cast<MarkContext *>(param);
+    if (!context || cancelledNow(context->cancelled)) return FALSE;
+    if (!IsWindowVisible(window) || IsIconic(window)) return TRUE;
+    DWORD pid = 0;
+    if (!GetWindowThreadProcessId(window, &pid) || pid == 0) return TRUE;
+    const auto framework = detectWindowFramework(quintptr(window), pid);
+    const double scale = uiaScaleForWindow(quintptr(window), framework);
+    Controls controls;
+    if (!controls.load(window)) return TRUE;
+    *context->uiaAvailable = true;
+    for (int i = 0; i < qMin(controls.length, maxNodes); ++i) {
+        if (cancelledNow(context->cancelled)) return FALSE;
+        ComPtr<IUIAutomationElement> item;
+        if (FAILED(controls.array->GetElement(i, item.out())) || !item) continue;
+        const QByteArray id = runtimeId(item.get());
+        if (id.isEmpty() || context->seen->contains(id)) continue;
+        bool partial = false;
+        auto row = describe(item.get(), &partial, scale);
+        if (row.isEmpty() || row.value("actions").toArray().isEmpty()) continue;
+        context->seen->insert(id);
+        row.insert("element", ref(*context->number));
+        context->elements->append(row);
+        ++*context->number;
+    }
+    return TRUE;
+}
+
 }  // namespace
 
 void WindowControls::buildHierarchy(Snapshot *snapshot, const QByteArray &rootId) {
@@ -286,6 +322,26 @@ bool WindowControls::capture(const QString &session, const QJsonObject &args, co
                              QJsonObject *data, QImage *image, QString *code, QString *message) {
     if (!image) return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("缺少窗口图像输出"));
     return readWindow(session, args, cancelled, data, image, code, message);
+}
+
+bool WindowControls::markDesktop(QImage *image, const QRect &frame, const std::atomic_bool *cancelled,
+                                 QJsonObject *data, QString *code, QString *message) {
+    if (!image || image->isNull() || frame.isEmpty())
+        return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("缺少可标注的桌面图像"));
+    if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("标注已取消"));
+    QJsonArray elements;
+    QSet<QByteArray> seen;
+    int number = 0;
+    bool uiaAvailable = false;
+    MarkContext context{&elements, &seen, &number, &uiaAvailable, cancelled};
+    EnumWindows(collectMarkWindow, reinterpret_cast<LPARAM>(&context));
+    if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("标注已取消"));
+    const int marked = markWindowControls(*image, frame, elements);
+    *data = {
+        {"marks", true}, {"marked_count", marked}, {"uia_available", uiaAvailable},
+        {"mark_source", uiaAvailable ? QStringLiteral("uia") : QStringLiteral("none")},
+    };
+    return true;
 }
 
 bool WindowControls::readWindow(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,

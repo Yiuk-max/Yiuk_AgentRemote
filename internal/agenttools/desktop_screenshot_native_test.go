@@ -78,6 +78,7 @@ func TestTakeScreenshotPrefersNativeChannel(t *testing.T) {
 			// 后续的 click 也会走原生通道：这里只回一个最小信封。
 			return json.RawMessage(`{"x":100,"y":200,"screen_x":100,"screen_y":200,"foreground_title":"Notepad"}`), nil
 		}
+
 		if operation != nativeScreenshotOperation {
 			t.Fatalf("got operation %q, want %q", operation, nativeScreenshotOperation)
 		}
@@ -160,6 +161,92 @@ func TestTakeScreenshotPrefersNativeChannel(t *testing.T) {
 		`{"session_id":"s1","x":100,"y":200,"screenshot_id":"0123456789ab"}`))
 	if stale.OK || stale.Code != "STALE_SCREENSHOT" {
 		t.Fatalf("got %#v, want STALE_SCREENSHOT for the superseded id", stale)
+	}
+}
+
+func TestScreenshotModelCapture(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(sessionID, operation string, arguments json.RawMessage) (json.RawMessage, error) {
+		if operation != nativeScreenshotOperation {
+			t.Fatalf("got operation %q, want %q", operation, nativeScreenshotOperation)
+		}
+		var parsed struct {
+			Model    bool   `json:"model"`
+			MaxWidth int    `json:"max_width"`
+			Marks    bool   `json:"marks"`
+			Format   string `json:"format"`
+			Save     bool   `json:"save"`
+			Region   []int  `json:"region"`
+		}
+		if err := json.Unmarshal(arguments, &parsed); err != nil {
+			t.Fatalf("native arguments are not JSON: %v", err)
+		}
+		if !parsed.Model {
+			return json.RawMessage(`{"screenshot_id":"111111111111","path":"C:\\temp\\base.png","format":"png",` +
+				`"width":1568,"height":880,"screen_left":0,"screen_top":0,"screen_width":2560,"screen_height":1440}`), nil
+		}
+		if !parsed.Model || parsed.MaxWidth != modelScreenshotMaxWidth || !parsed.Marks ||
+			parsed.Format != "png" || !parsed.Save || len(parsed.Region) != 4 {
+			t.Fatalf("unexpected model capture arguments %#v", parsed)
+		}
+		return json.RawMessage(`{"screenshot_id":"0123456789ab","path":"C:\\temp\\model.png","format":"png",` +
+			`"width":1280,"height":720,"screen_left":0,"screen_top":0,"screen_width":2560,"screen_height":1440,` +
+			`"marks":true,"marked_count":3,"uia_available":true,"mark_source":"uia"}`), nil
+	}
+	core := NewCore(backend)
+	if response := core.Call(context.Background(), TakeScreenshot,
+		json.RawMessage(`{"session_id":"s1"}`)); !response.OK {
+		t.Fatalf("base screenshot failed: %#v", response)
+	}
+	response := core.Call(context.Background(), Screenshot,
+		json.RawMessage(`{"session_id":"s1","region":[0,0,1568,880],"marks":true}`))
+	if !response.OK {
+		t.Fatalf("model screenshot failed: %#v", response)
+	}
+	data, _ := response.Data.(map[string]any)
+	if data["model_capture"] != true || data["max_long_edge"] != modelScreenshotMaxWidth ||
+		data["marks"] != true || data["marked_count"] != 3 ||
+		data["uia_available"] != true || data["mark_source"] != "uia" {
+		t.Fatalf("model screenshot fields wrong: %#v", data)
+	}
+	if len(response.Images) != 1 || backend.commands != 0 || backend.downloads != 2 {
+		t.Fatalf("model screenshot transport wrong: images=%d commands=%d downloads=%d",
+			len(response.Images), backend.commands, backend.downloads)
+	}
+}
+
+func TestScreenshotRequiresNativeChannel(t *testing.T) {
+	backend := nativeBackendWithImage(t)
+	backend.nativeImpl = func(string, string, json.RawMessage) (json.RawMessage, error) {
+		return nil, &Error{Code: "UNSUPPORTED_CLIENT", Message: "old client"}
+	}
+
+	response := NewCore(backend).Call(context.Background(), Screenshot,
+		json.RawMessage(`{"session_id":"s1"}`))
+	if response.OK || response.Code != "UNSUPPORTED_CLIENT" {
+		t.Fatalf("got %#v, want UNSUPPORTED_CLIENT", response)
+	}
+	if backend.commands != 0 {
+		t.Fatal("screenshot must not fall back to scripts")
+	}
+}
+
+func TestScreenshotSchema(t *testing.T) {
+	for _, input := range []string{
+		`{"session_id":"s"}`,
+		`{"session_id":"s","region":[0,0,640,480],"marks":false}`,
+	} {
+		if err := validateInput(json.RawMessage(input), Screenshot); err != nil {
+			t.Fatalf("accepted screenshot input rejected: %v: %s", err, input)
+		}
+	}
+	for _, input := range []string{
+		`{"session_id":"s","region":[0,0,640]}`,
+		`{"session_id":"s","marks":"yes"}`,
+	} {
+		if err := validateInput(json.RawMessage(input), Screenshot); err == nil {
+			t.Fatalf("rejected screenshot input accepted: %s", input)
+		}
 	}
 }
 

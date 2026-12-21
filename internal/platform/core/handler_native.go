@@ -27,6 +27,7 @@ var nativeOperations = map[string]struct{}{
 	"vision.find":          {}, // 文字 / 图像定位
 	"vision.click_target":  {}, // 定位 + 点击（客户端内原子执行）
 	"vision.save_template": {}, // 从最近快照裁剪模板
+	"vision.find_image":    {}, // 按模板名称匹配（多尺度）
 	"window.list":          {}, // 枚举顶层窗口
 	"window.at":            {}, // 截图坐标查窗口
 	"window.steps":         {}, // 有界同窗口 UIA 步骤
@@ -39,6 +40,10 @@ var nativeOperations = map[string]struct{}{
 	"browser.targets":      {}, // 列出浏览器 CDP 目标
 	"browser.snapshot":     {}, // 浏览器 Accessibility 语义快照
 	"browser.act":          {}, // 浏览器元素动作或导航
+	"vision.wait_change":   {}, // 通用像素变化等待
+	"vision.wait_stable":   {}, // 通用像素稳定等待
+	"vision.read_color":    {}, // 单像素颜色读取
+	"vision.read_progress": {}, // 进度条填充读取
 }
 
 // 原生操作的超时：默认 10 秒、上限 25 秒，都要小于单次工具调用 30 秒预算。

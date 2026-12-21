@@ -33,8 +33,10 @@ func noImages(handler func(*Core, context.Context, json.RawMessage) (any, error)
 
 var composedTools = map[string]composedHandler{
 	TakeScreenshot:  (*Core).takeScreenshot,
+	Screenshot:      (*Core).screenshot,
 	SaveTemplate:    noImages((*Core).saveTemplate),
-	FindOnScreen:    noImages((*Core).findOnScreen),
+	FindOnScreen:    findOnScreenWithPixelFallback,
+	FindImage:       noImages((*Core).findImage),
 	ClickTarget:     noImages((*Core).clickTarget),
 	Click:           noImages((*Core).click),
 	TypeText:        noImages((*Core).typeText),
@@ -53,8 +55,63 @@ var composedTools = map[string]composedHandler{
 	BrowserSnapshot: noImages((*Core).browserSnapshot),
 	BrowserAct:      noImages((*Core).browserAct),
 	WaitFor:         noImages((*Core).waitFor),
+	WaitForChange:   noImages((*Core).waitForChange),
+	WaitUntilStable: noImages((*Core).waitUntilStable),
+	ReadColor:       noImages((*Core).readColor),
+	ReadProgress:    noImages((*Core).readProgress),
 	ListDir:         noImages((*Core).listDir),
 	StatPath:        noImages((*Core).statPath),
+}
+
+// findOnScreenWithPixelFallback appends a current screenshot when the device's
+// structured and visual lookup paths cannot resolve the requested target. The marker
+// is private to the Go implementation and never appears in the model response.
+func findOnScreenWithPixelFallback(core *Core, ctx context.Context, raw json.RawMessage) (any, []Image, error) {
+	data, err := core.findOnScreen(ctx, raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	result, ok := data.(map[string]any)
+	if !ok || (result["__pixel_fallback"] != true && result["__browser_match"] != true) {
+		return data, nil, nil
+	}
+	browserMatch := result["__browser_match"] == true
+	delete(result, "__pixel_fallback")
+	delete(result, "__pixel_only")
+	delete(result, "__browser_match")
+	var input struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, nil, err
+	}
+	screenshot, images, shotErr := core.screenshot(ctx, mustJSON(map[string]any{
+		"session_id": input.SessionID,
+		"marks":      false,
+	}))
+	if shotErr != nil {
+		if browserMatch {
+			result["target_found"] = true
+			result["hint"] = "The target was found. Call screenshot to inspect the current screen and use its screenshot_id with click or drag coordinates."
+		} else {
+			result["hint"] = "No matching control was found. Call screenshot to inspect the current screen and use its screenshot_id with click or drag."
+		}
+		return result, nil, nil
+	}
+	if shot, ok := screenshot.(map[string]any); ok {
+		for key, value := range shot {
+			result[key] = value
+		}
+	}
+	if browserMatch {
+		result["target_found"] = true
+		result["hint"] = "The target was found. Use the attached screenshot to identify its location, then pass the screenshot_id with click or drag coordinates."
+	} else {
+		result["matches"] = []map[string]any{}
+		result["count"] = 0
+		result["hint"] = "Use the attached screenshot to identify the target, then pass its screenshot_id with click or drag coordinates."
+	}
+	return result, images, nil
 }
 
 // decodeArguments 解析工具原始 JSON 参数。

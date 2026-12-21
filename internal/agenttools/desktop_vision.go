@@ -8,11 +8,10 @@ import (
 	"time"
 )
 
-// find_on_screen：设备端 UIA 文本定位（P3）。
+// find_on_screen：按应用默认模式路由文本 / 图像定位（P4）。
 //
-// 与抓屏/点击一样走原生通道：文本定位本质上是设备本地的 UIA 查询，
-// 旧客户端没有这个能力，因此**没有脚本回退**——回退只会得到"找不到"，
-// 那是在说谎。能力缺失时明确返回 UNSUPPORTED_CLIENT。
+// 定位在设备本地执行；未命中时由组合层附上截图，让调用方能继续用画面坐标定位。
+// 旧客户端没有原生文本定位能力时仍明确返回 UNSUPPORTED_CLIENT，不用脚本结果冒充控件语义。
 
 const (
 	nativeFindOperation = "vision.find"
@@ -30,12 +29,14 @@ var findPollInterval = defaultFindPollInterval
 // hasMatches 只看"这一轮有没有命中"，不复用完整解码：等待循环只需要这个布尔值。
 func hasFindMatches(raw json.RawMessage) bool {
 	var probe struct {
-		Matches []json.RawMessage `json:"matches"`
+		Matches         []json.RawMessage `json:"matches"`
+		BrowserSnapshot json.RawMessage   `json:"browser_snapshot"`
+		PixelOnly       bool              `json:"pixel_only"`
 	}
 	if err := json.Unmarshal(raw, &probe); err != nil {
 		return false
 	}
-	return len(probe.Matches) > 0
+	return len(probe.Matches) > 0 || len(probe.BrowserSnapshot) > 0 || probe.PixelOnly
 }
 
 func (c *Core) findOnScreen(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -101,13 +102,34 @@ func (c *Core) findOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		timer.Stop()
 	}
 
+	var browserRoute struct {
+		Snapshot map[string]any `json:"browser_snapshot"`
+	}
+	if json.Unmarshal(rawResult, &browserRoute) == nil && len(browserRoute.Snapshot) > 0 {
+		elements, elementsOK := browserRoute.Snapshot["elements"].([]any)
+		if !elementsOK || !validBrowserSnapshotResult(map[string]any{}, browserRoute.Snapshot) {
+			return nil, &Error{Code: "NATIVE_RESULT_INVALID", Message: "device returned a malformed browser route result"}
+		}
+		return map[string]any{
+			"__browser_match":  true,
+			"session_id":       input.SessionID,
+			"count":            len(elements),
+			"timed_out":        timedOut,
+			"attempts":         attempts,
+			"waited_ms":        int(time.Since(started).Milliseconds()),
+			"wait_until_found": input.WaitUntilFound,
+		}, nil
+	}
+
 	var result struct {
 		locateGeometry
-		Matches      []locateMatch `json:"matches"`
-		Truncated    bool          `json:"truncated"`
-		VisitedNodes int           `json:"visited_nodes"`
-		ElapsedMS    int           `json:"elapsed_ms"`
-		Source       string        `json:"source"`
+		Matches       []locateMatch `json:"matches"`
+		Truncated     bool          `json:"truncated"`
+		VisitedNodes  int           `json:"visited_nodes"`
+		ElapsedMS     int           `json:"elapsed_ms"`
+		Source        string        `json:"source"`
+		PixelFallback bool          `json:"pixel_fallback"`
+		PixelOnly     bool          `json:"pixel_only"`
 		// OCR 兜底的现场：用了哪个语言包、auto 模式下为什么没用上。
 		RequestedSource string `json:"requested_source"`
 		OcrLanguage     string `json:"ocr_language"`
@@ -117,6 +139,19 @@ func (c *Core) findOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		return nil, &Error{Code: "NATIVE_RESULT_INVALID",
 			Message: "device returned a malformed vision.find result",
 			Hint:    "客户端与 MCP 的版本可能不匹配；升级到同一发布批次后重试"}
+	}
+	if result.PixelFallback {
+		// desktop.go consumes this private marker and attaches the screenshot as an
+		// image. The route itself stays internal to the tool implementation.
+		return map[string]any{
+			"__pixel_fallback": true,
+			"__pixel_only":     result.PixelOnly,
+			"session_id":       input.SessionID,
+			"timed_out":        timedOut,
+			"attempts":         attempts,
+			"waited_ms":        int(time.Since(started).Milliseconds()),
+			"wait_until_found": input.WaitUntilFound,
+		}, nil
 	}
 	if !result.valid() {
 		return nil, &Error{Code: "NATIVE_RESULT_INVALID",

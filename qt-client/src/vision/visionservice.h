@@ -26,6 +26,9 @@ struct CaptureOptions {
     QString format = QStringLiteral("png");
     // 是否落盘。false 时只回几何（视觉查找不需要图片时用）。
     bool saveToDisk = true;
+    // 模型截图管线：固定最长边，不暴露原始缩放算法；marks 由 UIA 编号框。
+    bool modelCapture = false;
+    bool marks = false;
     // 是否把这一帧像素留在内存里（模板匹配要直接拿当前画面，不落盘、不下载）。
     bool keepImage = false;
     int jpegQuality = 90;
@@ -43,6 +46,7 @@ struct CaptureOutcome {
     qint64 sizeBytes = 0;
     ScreenGeometry geometry;
     QString layoutVersion;
+    QJsonObject marks;
     // 仅当 CaptureOptions::keepImage 为真时填充。
     QImage image;
 };
@@ -94,6 +98,7 @@ TargetPickOutcome pickTarget(const QVector<TargetCandidate> &candidates, const Q
 // auto_tighten 为真时 region 是收缩后的实际裁剪区，originalRegion 是收缩前的区域。
 struct TemplateOutcome {
     QString templateId;
+    QString templateName;
     int width = 0;
     int height = 0;
     qint64 sizeBytes = 0;
@@ -188,9 +193,19 @@ public:
                       TemplateOutcome *outcome, QString *code, QString *message);
     bool saveTemplate(const QString &sessionId, const QString &screenshotId, const QRect &region, bool autoTighten,
                       TemplateOutcome *outcome, QString *code, QString *message);
+    bool saveTemplate(const QString &sessionId, const QString &screenshotId, const QRect &region,
+                      bool autoTighten, const QString &name, TemplateOutcome *outcome,
+                      QString *code, QString *message);
 
     // 读回模板像素；id 必须是 12 位小写 hex（拒绝路径穿越）。
     bool loadTemplate(const QString &templateId, QImage *image, QString *code, QString *message) const;
+    bool loadTemplateByName(const QString &name, QImage *image, QString *templateId,
+                            QString *code, QString *message) const;
+
+    // 模型薄工具：按模板名称解析，内部固定 0.88 阈值和多尺度匹配。
+    bool findImage(const QString &sessionId, const QString &name, const QRect &region,
+                   const std::atomic_bool *cancelled, QJsonObject *data,
+                   QString *code, QString *message);
 
     // 模板目录：<程序目录>data	emplates（绿色版）。
     static QString templatesDirectory();
@@ -223,6 +238,23 @@ public:
     // SCREENSHOT_SAVE_FAILED）与 message，并返回 false。
     bool capture(const QString &sessionId, const CaptureOptions &options, const std::atomic_bool *cancelled,
                  CaptureOutcome *outcome, QString *code, QString *message);
+
+    // 通用像素等待：region 是最近截图坐标；内部每轮重抓同一物理区域，
+    // 只返回变化/稳定状态，不暴露 OpenCV 或阈值。
+    bool waitForChange(const QString &sessionId, const QRect &region, int timeoutSeconds,
+                       const std::atomic_bool *cancelled, QJsonObject *data,
+                       QString *code, QString *message);
+    bool waitUntilStable(const QString &sessionId, const QRect &region, int timeoutSeconds,
+                         const std::atomic_bool *cancelled, QJsonObject *data,
+                         QString *code, QString *message);
+
+    // 模型数值视觉：按最近截图坐标读一个像素，或读取 ROI 的进度条填充。
+    bool readColor(const QString &sessionId, int x, int y, const QString &screenshotId,
+                   const std::atomic_bool *cancelled, QJsonObject *data,
+                   QString *code, QString *message);
+    bool readProgress(const QString &sessionId, const QRect &region, const QString &orientation,
+                      const std::atomic_bool *cancelled, QJsonObject *data,
+                      QString *code, QString *message);
 
     // 校验调用方给的 screenshot_id 是否仍是坐标基准。
     // id 为空表示"沿用最新一张"：有截图就通过，没有截图返回 SCREENSHOT_REQUIRED。

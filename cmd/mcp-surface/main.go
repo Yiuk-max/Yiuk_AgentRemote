@@ -126,6 +126,7 @@ func inspect(exe string) (map[string][]string, error) {
 		return nil, err
 	}
 	cmd := exec.Command(resolved)
+	cmd.Env = append(os.Environ(), "YIUK_TOOL_PROFILE=full")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, fmt.Errorf("open stdin: %w", err)

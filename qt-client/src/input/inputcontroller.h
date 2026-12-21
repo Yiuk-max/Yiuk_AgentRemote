@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QPoint>
+#include <QImage>
 #include <QString>
 #include <QVector>
 
@@ -105,6 +106,7 @@ struct ChangeMetrics {
     double changedRatio = 0;  // 变化 >= 24 灰阶的像素占比
 };
 ChangeMetrics compareSamples(const QVector<uchar> &before, const QVector<uchar> &after);
+ChangeMetrics compareImages(const QImage &before, const QImage &after);
 
 // 变化判据（与 Go 侧 desktop_state.go 保持一致）。
 constexpr double kChangedPixelRatioThreshold = 0.002;

@@ -1,6 +1,7 @@
 #include "framework.h"
 
 #include <QFileInfo>
+#include <QSettings>
 #include <QStringList>
 
 #include <windows.h>
@@ -106,6 +107,25 @@ double uiaScaleForWindow(quintptr handle, WindowFramework framework) {
     const HWND window = reinterpret_cast<HWND>(handle);
     const uint dpi = GetDpiForWindow(window);
     return uiaScaleForDpi(framework, dpi ? dpi : GetDpiForSystem());
+}
+
+QString foregroundProcessName() {
+    const HWND window = GetForegroundWindow();
+    if (window == nullptr) return {};
+    DWORD pid = 0;
+    if (!GetWindowThreadProcessId(window, &pid) || pid == 0) return {};
+    return processName(pid);
+}
+
+QString applicationInteractionMode(const QString &name) {
+    const QString executable = QFileInfo(name.trimmed()).fileName().toLower();
+    if (executable.isEmpty()) return QStringLiteral("auto");
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("routing/applicationModes"));
+    const QString mode = settings.value(executable, QStringLiteral("auto")).toString().trimmed().toLower();
+    if (mode == QLatin1String("structured") || mode == QLatin1String("visual") ||
+        mode == QLatin1String("pixel")) return mode;
+    return QStringLiteral("auto");
 }
 
 }  // namespace yiuk::vision

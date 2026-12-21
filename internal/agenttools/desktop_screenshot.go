@@ -18,6 +18,7 @@ const nativeScreenshotOperation = "screen.capture"
 // nativeScreenshotTimeoutSeconds 覆盖一次抓屏（含设备排队与 PNG 编码），
 // 上限受平台侧原生操作 25 秒的硬限制约束。
 const nativeScreenshotTimeoutSeconds = 20
+const modelScreenshotMaxWidth = 1280
 
 // nativeScreenshotReleaseOperation 让设备删除一张已经取走的临时截图。
 // 这是纯清理动作：失败只影响磁盘占用，绝不影响工具结果。
@@ -41,6 +42,10 @@ type nativeCapture struct {
 	Path         string
 	Format       string
 	Geometry     screenGeometry
+	Marks        bool
+	MarkedCount  int
+	UIAAvailable bool
+	MarkSource   string
 }
 
 // UnmarshalJSON 兼容两种坐标键名：客户端原生信封用 screen_left / screen_top，
@@ -51,6 +56,10 @@ func (n *nativeCapture) UnmarshalJSON(data []byte) error {
 		ScreenshotID string `json:"screenshot_id"`
 		Path         string `json:"path"`
 		Format       string `json:"format"`
+		Marks        bool   `json:"marks"`
+		MarkedCount  int    `json:"marked_count"`
+		UIAAvailable bool   `json:"uia_available"`
+		MarkSource   string `json:"mark_source"`
 		ScreenLeft   *int   `json:"screen_left"`
 		Left         *int   `json:"left"`
 		ScreenTop    *int   `json:"screen_top"`
@@ -66,6 +75,10 @@ func (n *nativeCapture) UnmarshalJSON(data []byte) error {
 	n.ScreenshotID = wire.ScreenshotID
 	n.Path = wire.Path
 	n.Format = wire.Format
+	n.Marks = wire.Marks
+	n.MarkedCount = wire.MarkedCount
+	n.UIAAvailable = wire.UIAAvailable
+	n.MarkSource = wire.MarkSource
 	n.Geometry = screenGeometry{
 		ScreenWidth:  wire.ScreenWidth,
 		ScreenHeight: wire.ScreenHeight,
@@ -117,7 +130,8 @@ func (c *Core) takeScreenshot(ctx context.Context, raw json.RawMessage) (any, []
 
 	// 新客户端优先走原生通道：抓屏、裁剪、缩放、写盘都在客户端内部完成，
 	// 会话级互斥与 500ms 最小间隔也由客户端负责，不再启动 PowerShell。
-	if shot, ok, err := c.tryNativeScreenshot(ctx, input.SessionID, input.MaxWidth, input.Format, input.Region, input.Scale); err != nil {
+	if shot, ok, err := c.tryNativeScreenshot(ctx, input.SessionID, input.MaxWidth, input.Format,
+		input.Region, input.Scale, false, false); err != nil {
 		return nil, nil, err
 	} else if ok {
 		return c.finishScreenshot(ctx, input.SessionID, shot.Path, shot.Geometry, shot.ScreenshotID,
@@ -160,18 +174,29 @@ func (c *Core) takeScreenshot(ctx context.Context, raw json.RawMessage) (any, []
 // 返回 (shot, true, nil) 表示成功；(_, false, nil) 表示应回退脚本路径（后端或设备没有原生通道）；
 // 其它情况是真实失败，必须原样上报——尤其不能在 result_unknown 之后偷偷重跑脚本。
 // region 为空时按 maxWidth 整屏缩放；region 非空时按截图坐标裁剪再按 scale 缩放，两者互斥。
-func (c *Core) tryNativeScreenshot(ctx context.Context, sessionID string, maxWidth int, format string, region []int, scale float64) (nativeCapture, bool, error) {
+func (c *Core) tryNativeScreenshot(ctx context.Context, sessionID string, maxWidth int, format string,
+	region []int, scale float64, modelCapture, marks bool) (nativeCapture, bool, error) {
 	arguments := map[string]any{
 		"format": format,
 		// 图片必须落盘：MCP 侧通过既有的 download_file 通路取文件，原生信封里不带像素。
 		"save": true,
 	}
+	if modelCapture {
+		arguments["model"] = true
+	}
+	if marks {
+		arguments["marks"] = true
+	}
 	if len(region) > 0 {
 		arguments["region"] = region
 		arguments["scale"] = scale
+		if modelCapture {
+			arguments["max_width"] = maxWidth
+		}
 	} else {
 		arguments["max_width"] = maxWidth
 	}
+
 	raw, err := c.invokeNative(ctx, sessionID, nativeScreenshotOperation, arguments, nativeScreenshotTimeoutSeconds)
 	if err != nil {
 		if isUnsupportedNative(err) {
@@ -197,6 +222,54 @@ func (c *Core) tryNativeScreenshot(ctx context.Context, sessionID string, maxWid
 		return nativeCapture{}, false, &Error{Code: "SCREENSHOT_FAILED", Message: "device returned an unexpected native screenshot result"}
 	}
 	return shot, true, nil
+}
+
+// screenshot 是模型可见的统一截图入口：固定 1280 长边、可选 ROI 和 UIA Set-of-Marks。
+// 旧 take_screenshot 保持原有 max_width / scale 契约；此工具只走原生通道。
+func (c *Core) screenshot(ctx context.Context, raw json.RawMessage) (any, []Image, error) {
+	var input struct {
+		SessionID string `json:"session_id"`
+		Region    []int  `json:"region"`
+		Marks     *bool  `json:"marks"`
+	}
+	if err := decodeArguments(raw, &input); err != nil {
+		return nil, nil, err
+	}
+	latest, ok := c.desktop.latest(input.SessionID)
+	if err := validateCaptureRegion(0, input.Region, latest.Geometry, ok); err != nil {
+		return nil, nil, err
+	}
+	marks := true
+	if input.Marks != nil {
+		marks = *input.Marks
+	}
+	shot, ok, err := c.tryNativeScreenshot(ctx, input.SessionID, modelScreenshotMaxWidth,
+		"png", input.Region, 1.0, true, marks)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !ok {
+		return nil, nil, unsupportedClient(nativeScreenshotOperation,
+			"该设备客户端不支持模型截图管线；请升级 Qt 客户端")
+	}
+	data, images, err := c.finishScreenshot(ctx, input.SessionID, shot.Path, shot.Geometry,
+		shot.ScreenshotID, shot.Format, "native")
+	if err != nil {
+		return nil, nil, err
+	}
+	result, _ := data.(map[string]any)
+	if result != nil {
+		result["model_capture"] = true
+		result["max_long_edge"] = modelScreenshotMaxWidth
+		result["marks"] = shot.Marks
+		result["marked_count"] = shot.MarkedCount
+		result["uia_available"] = shot.UIAAvailable
+		result["mark_source"] = shot.MarkSource
+		if !marks {
+			result["mark_source"] = "none"
+		}
+	}
+	return result, images, nil
 }
 
 // downloadScreenshot 只取回图像，不改变桌面坐标基准；窗口图和桌面图共用传输路径。

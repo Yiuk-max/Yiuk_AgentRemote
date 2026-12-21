@@ -21,6 +21,7 @@ func TestMCPListsToolsAndReturnsStructuredToolResponse(t *testing.T) {
 		if req.Name != agenttools.GetDeviceStatus {
 			t.Fatalf("unexpected tool %q", req.Name)
 		}
+
 		return map[string]any{"device_id": "device-1", "online": true}, nil
 	}))
 	server := NewServer(core)
@@ -29,6 +30,7 @@ func TestMCPListsToolsAndReturnsStructuredToolResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer serverSession.Close()
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "test"}, nil)
@@ -54,8 +56,8 @@ func TestMCPListsToolsAndReturnsStructuredToolResponse(t *testing.T) {
 			t.Fatal("download_file should declare a destructive hint")
 		}
 	}
-	if len(toolNames) != 37 {
-		t.Fatalf("got %d tools, want 37: %v", len(toolNames), toolNames)
+	if len(toolNames) != 43 {
+		t.Fatalf("got %d tools, want 43: %v", len(toolNames), toolNames)
 	}
 
 	result, err := clientSession.CallTool(context.Background(), &mcp.CallToolParams{
@@ -78,6 +80,55 @@ func TestMCPListsToolsAndReturnsStructuredToolResponse(t *testing.T) {
 	}
 	if !response.OK || response.Code != "OK" {
 		t.Fatalf("got %#v, want successful tool response", response)
+	}
+}
+
+func TestMCPComputerUseProfileListsHighLevelTools(t *testing.T) {
+	server, err := NewServerWithProfile(agenttools.NewCore(nil), agenttools.ToolProfileComputerUse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientTransport, serverTransport := mcp.NewInMemoryTransports()
+	serverSession, err := server.Connect(context.Background(), serverTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serverSession.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "test"}, nil)
+	clientSession, err := client.Connect(context.Background(), clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clientSession.Close()
+
+	var names []string
+	for tool, err := range clientSession.Tools(context.Background(), nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, tool.Name)
+	}
+	if len(names) != 26 {
+		t.Fatalf("computer-use profile got %d tools, want 26: %v", len(names), names)
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		seen[name] = true
+	}
+	if !seen[agenttools.Screenshot] || !seen[agenttools.WaitUntilStable] ||
+		!seen[agenttools.FindImage] || !seen[agenttools.ReadColor] ||
+		!seen[agenttools.ReadProgress] ||
+		!seen[agenttools.BrowserAct] {
+		t.Fatalf("computer-use profile missing high-level tools: %v", names)
+	}
+	for _, hidden := range []string{agenttools.TakeScreenshot, agenttools.MoveMouse,
+		agenttools.SaveTemplate, agenttools.BrowserTargets, agenttools.WaitFor} {
+		if seen[hidden] {
+			t.Fatalf("computer-use profile unexpectedly exposes %s", hidden)
+		}
+	}
+	if _, err := NewServerWithProfile(agenttools.NewCore(nil), "unknown"); err == nil {
+		t.Fatal("unknown profile must fail")
 	}
 }
 

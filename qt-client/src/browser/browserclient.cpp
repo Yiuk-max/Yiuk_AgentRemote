@@ -111,7 +111,8 @@ bool localWebSocket(const QString &raw) {
 
 class CdpClient {
 public:
-    explicit CdpClient(const QString &wsUrl) : url_(wsUrl) {}
+    explicit CdpClient(const QString &wsUrl, int timeoutMs = kTimeoutMs)
+        : url_(wsUrl), timeoutMs_(qMax(1, timeoutMs)) {}
 
     bool connect(QString *code, QString *message) {
         QEventLoop loop;
@@ -128,7 +129,7 @@ public:
         QTimer timer;
         timer.setSingleShot(true);
         QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
-        timer.start(kTimeoutMs);
+        timer.start(timeoutMs_);
         socket_.open(QUrl(url_));
         loop.exec();
         if (!connected) {
@@ -165,7 +166,7 @@ public:
             error = QStringLiteral("CDP 方法 %1 超时").arg(method);
             loop.quit();
         });
-        timer.start(kTimeoutMs);
+        timer.start(timeoutMs_);
         socket_.sendTextMessage(QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
         loop.exec();
         QObject::disconnect(connection);
@@ -183,6 +184,7 @@ public:
 
 private:
     QString url_;
+    int timeoutMs_ = kTimeoutMs;
     QWebSocket socket_;
     int nextId_ = 0;
 };
@@ -341,22 +343,53 @@ bool BrowserClient::endpointFor(const QString &session, const QJsonObject &args,
 }
 
 bool BrowserClient::selectTarget(const QString &endpoint, const QString &targetId,
-                                 QJsonObject *target, QString *code, QString *message) const {
+                                 QJsonObject *target, QString *code, QString *message,
+                                 bool requireFocused) const {
     QJsonValue raw;
     if (!fetchJson(endpointUrl(endpoint, "/json/list"), &raw, code, message))
         return false;
     if (!raw.isArray())
         return fail(code, message, "BROWSER_CONNECT_FAILED", "浏览器目标列表格式无效");
     const auto targets = raw.toArray();
+    QVector<QJsonObject> pages;
     for (const auto &item : targets) {
         const auto object = item.toObject();
         if (!targetId.isEmpty() && object.value("id").toString() != targetId) continue;
         if (object.value("type").toString() == "page") {
             if (!localWebSocket(object.value("webSocketDebuggerUrl").toString()))
                 return fail(code, message, "BROWSER_CONNECT_FAILED", "浏览器 page 目标不是本机 CDP WebSocket");
-            *target = object;
-            return true;
+            if (!targetId.isEmpty()) {
+                *target = object;
+                return true;
+            }
+            pages.append(object);
         }
+    }
+    if (requireFocused) {
+        QElapsedTimer scanTimer;
+        scanTimer.start();
+        for (const auto &page : pages) {
+            if (scanTimer.elapsed() >= 5000) break;
+            CdpClient cdp(page.value("webSocketDebuggerUrl").toString(), 250);
+            QString ignoredCode, ignoredMessage;
+            if (!cdp.connect(&ignoredCode, &ignoredMessage)) continue;
+            QJsonObject result;
+            if (!cdp.call("Runtime.evaluate",
+                          {{"expression", "document.visibilityState === 'visible' && document.hasFocus()"},
+                           {"returnByValue", true}},
+                          &result, &ignoredCode, &ignoredMessage))
+                continue;
+            if (result.value("result").toObject().value("value").toBool(false)) {
+                *target = page;
+                return true;
+            }
+        }
+        return fail(code, message, "BROWSER_TARGET_UNAVAILABLE",
+                    "未找到当前有焦点的浏览器标签页；为避免操作错误页面，未执行自动路由");
+    }
+    if (!pages.isEmpty()) {
+        *target = pages.first();
+        return true;
     }
     return fail(code, message, "NOT_FOUND",
                 targetId.isEmpty() ? "浏览器没有可操作的 page 目标" : "指定的浏览器 page 目标不存在");
@@ -466,8 +499,10 @@ bool BrowserClient::targets(const QString &session, const QJsonObject &args,
 bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
                              const std::atomic_bool *cancelled, QJsonObject *data,
                              QString *code, QString *message) {
-    const QStringList allowed{"endpoint", "target_id", "query", "name", "role", "match", "limit", "offset"};
+    const QStringList allowed{"endpoint", "target_id", "query", "name", "role", "match", "limit", "offset",
+                              "require_focused_target"};
     if (!validKeys(args, allowed) || !validSelector(args, code, message) ||
+        (args.contains("require_focused_target") && !args.value("require_focused_target").isBool()) ||
         (args.contains("limit") && (args.value("limit").toInt() < 1 || args.value("limit").toInt() > kPageLimit)) ||
         (args.contains("offset") && (args.value("offset").toInt() < 0 || args.value("offset").toInt() > 5000)))
         return fail(code, message, "INVALID_ARGUMENT", "browser_snapshot 参数无效");
@@ -475,7 +510,8 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
     QString endpoint;
     if (!endpointFor(session, args, &endpoint, code, message)) return false;
     QJsonObject target;
-    if (!selectTarget(endpoint, args.value("target_id").toString(), &target, code, message)) return false;
+    if (!selectTarget(endpoint, args.value("target_id").toString(), &target, code, message,
+                      args.value("require_focused_target").toBool(false))) return false;
     const QString wsUrl = target.value("webSocketDebuggerUrl").toString();
     if (wsUrl.isEmpty()) return fail(code, message, "BROWSER_CONNECT_FAILED", "目标没有 CDP WebSocket 地址");
     CdpClient cdp(wsUrl);
@@ -708,6 +744,19 @@ bool BrowserClient::act(const QString &session, const QJsonObject &args,
 void BrowserClient::forgetSession(const QString &session) {
     QMutexLocker lock(&mutex_);
     sessions_.remove(session);
+}
+
+void BrowserClient::discardSnapshot(const QString &session, const QString &snapshotId) {
+    if (snapshotId.isEmpty()) return;
+    QMutexLocker lock(&mutex_);
+    auto current = sessions_.find(session);
+    if (current != sessions_.end()) current->snapshots.remove(snapshotId);
+}
+
+bool BrowserClient::hasSession(const QString &session) const {
+    QMutexLocker lock(&mutex_);
+    const auto current = sessions_.constFind(session);
+    return current != sessions_.cend() && !current->endpoint.isEmpty();
 }
 
 void BrowserClient::forgetAll() {

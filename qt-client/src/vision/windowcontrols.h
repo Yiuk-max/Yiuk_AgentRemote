@@ -23,6 +23,8 @@ public:
                  QJsonObject *data, QString *code, QString *message);
     bool capture(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
                  QJsonObject *data, QImage *image, QString *code, QString *message);
+    bool markDesktop(QImage *image, const QRect &frame, const std::atomic_bool *cancelled,
+                     QJsonObject *data, QString *code, QString *message);
     bool manage(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
                 QJsonObject *data, QString *code, QString *message);
     bool scroll(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,

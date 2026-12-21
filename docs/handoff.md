@@ -17,7 +17,7 @@
 
 ## 2. 能做什么
 
-### 2.1 MCP 工具（37 个）
+### 2.1 MCP 工具（完整 43 个，默认 computer-use 26 个）
 
 | 分类 | 工具 |
 | --- | --- |
@@ -105,7 +105,7 @@
 
 | 模块 | 内容 |
 | --- | --- |
-| `internal/agenttools/catalog.go` | 37 个工具的 schema/注解，**schema 是校验唯一来源** |
+| `internal/agenttools/catalog.go` | 完整 43 个工具的 schema/注解，**schema 是校验唯一来源**；computer-use 默认面 26 个 |
 | `internal/agenttools/desktop_*.go` | 各桌面工具：原生优先 + 脚本回退（`find_on_screen`/`click_target`/`drag`/`save_template` 必须原生） |
 | `internal/agenttools/native.go` | 可选 `NativeInvoker` 接口：本地 bridge 与平台客户端各自实现 |
 | `internal/platform/core/handler_native.go` | 白名单、能力校验、`submitTask` 共用、`result_unknown` 语义 |

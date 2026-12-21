@@ -100,7 +100,7 @@ add_library(yiuk-input STATIC
     src/input/inputcontroller.h
 )
 target_include_directories(yiuk-input PUBLIC src)
-target_link_libraries(yiuk-input PUBLIC Qt6::Core)
+target_link_libraries(yiuk-input PUBLIC Qt6::Core Qt6::Gui)
 if(WIN32)
     # sampleRegion 用 DwmFlush 等合成，避免点击后采样到上一帧。
     target_link_libraries(yiuk-input PUBLIC user32 dwmapi)
@@ -237,7 +237,7 @@ if(YIUK_BUILD_TESTS)
     qt_add_executable(yiuk-question-interop tests/userquestion_interop.cpp ${YIUK_UI_SOURCES})
     set_target_properties(yiuk-question-interop PROPERTIES WIN32_EXECUTABLE FALSE)
     target_include_directories(yiuk-question-interop PRIVATE src)
-    target_link_libraries(yiuk-question-interop PRIVATE Qt6::Widgets Qt6::Network yiuk-vision yiuk-input crypt32)
+    target_link_libraries(yiuk-question-interop PRIVATE Qt6::Widgets Qt6::Network yiuk-vision yiuk-browser yiuk-input crypt32)
     target_compile_definitions(yiuk-question-interop PRIVATE YIUK_CLIENT_VERSION="${PROJECT_VERSION}")
     add_dependencies(yiuk-question-interop yiuk-activity-panel)
 

@@ -532,9 +532,26 @@ ChangeMetrics compareSamples(const QVector<uchar> &before, const QVector<uchar> 
         difference += delta;
         if (delta >= kStrongPixelDelta) ++strongPixels;
     }
+
     metrics.diffRatio = std::round(static_cast<double>(difference) / (before.size() * 255.0) * 10000.0) / 10000.0;
     metrics.changedRatio = std::round(static_cast<double>(strongPixels) / before.size() * 10000.0) / 10000.0;
     return metrics;
+}
+
+ChangeMetrics compareImages(const QImage &before, const QImage &after) {
+    if (before.isNull() || after.isNull() || before.size() != after.size())
+        return {};
+    const QImage beforeGray = before.convertToFormat(QImage::Format_Grayscale8);
+    const QImage afterGray = after.convertToFormat(QImage::Format_Grayscale8);
+    QVector<uchar> beforeValues(beforeGray.width() * beforeGray.height());
+    QVector<uchar> afterValues(afterGray.width() * afterGray.height());
+    for (int y = 0; y < beforeGray.height(); ++y) {
+        const uchar *beforeRow = beforeGray.constScanLine(y);
+        const uchar *afterRow = afterGray.constScanLine(y);
+        std::memcpy(beforeValues.data() + y * beforeGray.width(), beforeRow, beforeGray.width());
+        std::memcpy(afterValues.data() + y * afterGray.width(), afterRow, afterGray.width());
+    }
+    return compareSamples(beforeValues, afterValues);
 }
 
 }  // namespace yiuk::input

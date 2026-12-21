@@ -25,6 +25,8 @@ QString RoiCache::imageKey(const QImage &needle, const TemplateOptions &options,
     hash.addData("roi-image-v1");
     hash.addData(layoutVersion.toUtf8());
     hash.addData(QByteArray::number(qRound64(options.threshold * 1000)));
+    hash.addData(options.multiScale ? "multi-scale-v1" : "single-scale-v1");
+    hash.addData(options.edge ? "edge-v1" : "gray-v1");
     hash.addData(QByteArray::number(options.region.x()) + ',' + QByteArray::number(options.region.y()) + ',' +
                  QByteArray::number(options.region.width()) + ',' + QByteArray::number(options.region.height()));
     // 模板像素真的参与摘要：换了一张长得不一样的模板不能命中旧位置。

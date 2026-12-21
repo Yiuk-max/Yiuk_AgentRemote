@@ -23,6 +23,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QColor>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -617,6 +618,44 @@ void testVisionServiceCapture() {
               code == QLatin1String("STALE_SCREENSHOT"),
           QStringLiteral("service rejects a foreign screenshot id"));
 
+    QJsonObject pixelData;
+    check(service.readColor(QStringLiteral("session-capture"), 0, 0, QString(),
+                            nullptr, &pixelData, &code, &message),
+          QStringLiteral("read_color reads a pixel from the latest screenshot"));
+    check(pixelData.contains(QStringLiteral("r")) && pixelData.contains(QStringLiteral("hex")) &&
+              pixelData.value(QStringLiteral("coordinate_space")).toString() == "screenshot",
+          QStringLiteral("read_color returns RGB/hex and coordinate space"));
+
+    const QRect progressRegion(0, 0, qMin(64, outcome.geometry.width),
+                               qMin(64, outcome.geometry.height));
+    QJsonObject progressData;
+    check(service.readProgress(QStringLiteral("session-capture"), progressRegion, "auto",
+                               nullptr, &progressData, &code, &message),
+          QStringLiteral("read_progress reads a region"));
+    check(progressData.value(QStringLiteral("progress")).toInt() >= 0 &&
+              progressData.value(QStringLiteral("progress")).toInt() <= 100 &&
+              progressData.contains(QStringLiteral("orientation")) &&
+              progressData.contains(QStringLiteral("confidence")),
+          QStringLiteral("read_progress returns progress and confidence"));
+
+    const QRect waitRegion = progressRegion;
+    QJsonObject waitData;
+    if (service.waitForChange(QStringLiteral("session-capture"), waitRegion, 1, nullptr,
+                              &waitData, &code, &message)) {
+        check(waitData.contains(QStringLiteral("changed")) &&
+                  waitData.contains(QStringLiteral("timed_out")) &&
+                  waitData.contains(QStringLiteral("screenshot_id")),
+              QStringLiteral("wait_for_change returns a normal change/timed-out result"));
+    }
+    waitData = {};
+    if (service.waitUntilStable(QStringLiteral("session-capture"), waitRegion, 1, nullptr,
+                                &waitData, &code, &message)) {
+        check(waitData.contains(QStringLiteral("stable")) &&
+                  waitData.contains(QStringLiteral("timed_out")) &&
+                  waitData.contains(QStringLiteral("stable_frames")),
+              QStringLiteral("wait_until_stable returns a normal stable/timed-out result"));
+    }
+
     // 落盘分支：文件真实写入，下载完可以用 screen.release 单独回收。
     yiuk::vision::CaptureOptions saved = options;
     saved.saveToDisk = true;
@@ -1005,9 +1044,10 @@ void testTemplates() {
 
     // 1) 正常裁剪：尺寸与来源 region 一致，id 是 12 位 hex。
     const QRect region(40, 40, 160, 80);
+    const QString templateName = QStringLiteral("save-button-%1").arg(QDateTime::currentMSecsSinceEpoch());
     TemplateOutcome saved1;
-    check(service.saveTemplate(QStringLiteral("session-template"), shot.screenshotId, region, &saved1, &code,
-                               &message),
+    check(service.saveTemplate(QStringLiteral("session-template"), shot.screenshotId, region, false,
+                               templateName, &saved1, &code, &message),
           QStringLiteral("saveTemplate slices the retained frame: %1").arg(message));
     check(saved1.templateId.size() == 12 && saved1.width == 160 && saved1.height == 80,
           QStringLiteral("template id and size are reported"));
@@ -1022,6 +1062,18 @@ void testTemplates() {
     // 存下来的像素必须真的来自那一帧（不是纯色占位）。
     check(!loaded.isNull() && loaded.pixelColor(0, 0).isValid(),
           QStringLiteral("template contains real pixels"));
+    check(saved1.templateName == templateName,
+          QStringLiteral("template name is reported"));
+    QImage named;
+    QString namedId;
+    check(service.loadTemplateByName(templateName.toUpper(), &named, &namedId, &code, &message) &&
+              namedId == saved1.templateId && named.size() == loaded.size(),
+          QStringLiteral("template name lookup is case-insensitive"));
+    TemplateOutcome duplicate;
+    check(!service.saveTemplate(QStringLiteral("session-template"), shot.screenshotId, region, false,
+                                templateName, &duplicate, &code, &message) &&
+              code == QStringLiteral("TEMPLATE_NAME_EXISTS"),
+          QStringLiteral("duplicate template names are rejected"));
 
     // 2) 旧 screenshot_id / 越界 region / 超大模板都要明确拒绝。
     TemplateOutcome rejected;
@@ -1248,6 +1300,71 @@ void testRoiCache() {
           QStringLiteral("the full-image search finds the fixed target"));
     if (hits.isEmpty()) return;
 
+    QImage scaledTemplate = templ.scaled(60, 40, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const QRect scaledTarget(300, 150, scaledTemplate.width(), scaledTemplate.height());
+    for (int y = 0; y < scaledTemplate.height(); ++y)
+        for (int x = 0; x < scaledTemplate.width(); ++x)
+            frame.setPixel(scaledTarget.x() + x, scaledTarget.y() + y, scaledTemplate.pixel(x, y));
+    TemplateOptions multiScaleSearch;
+    multiScaleSearch.limit = 1;
+    multiScaleSearch.multiScale = true;
+    hits.clear();
+    check(matchTemplateImageMultiScale(frame, templ, multiScaleSearch, &hits, nullptr, &code, &message),
+          QStringLiteral("multi-scale template matching runs"));
+    check(hits.size() == 1 && hits.first().rect == scaledTarget &&
+              hits.first().scale == 1.25,
+          QStringLiteral("multi-scale matching finds the 1.25x target"));
+
+    QImage maskedNeedle(20, 20, QImage::Format_ARGB32);
+    maskedNeedle.fill(Qt::transparent);
+    for (int y = 8; y < 12; ++y)
+        for (int x = 8; x < 12; ++x) {
+            const int value = 80 + (x * 31 + y * 17) % 120;
+            maskedNeedle.setPixelColor(x, y, QColor(value, value, value, 255));
+        }
+    const QRect maskTarget(120, 300, 20, 20);
+    for (int y = 0; y < maskedNeedle.height(); ++y)
+        for (int x = 0; x < maskedNeedle.width(); ++x) {
+            const QColor color = maskedNeedle.pixelColor(x, y);
+            frame.setPixel(maskTarget.x() + x, maskTarget.y() + y,
+                           color.alpha() > 0 ? color.red() : 150);
+        }
+    TemplateOptions maskSearch;
+    maskSearch.limit = 1;
+    hits.clear();
+    TemplateStats maskStats;
+    check(matchTemplateImage(frame, maskedNeedle, maskSearch, &hits, &maskStats, &code, &message),
+          QStringLiteral("alpha-mask template matching runs"));
+    check(hits.size() == 1 && hits.first().rect == maskTarget,
+          QStringLiteral("alpha-mask matching ignores transparent background"));
+
+    QImage edgeNeedle(20, 20, QImage::Format_Grayscale8);
+    edgeNeedle.fill(0);
+    for (int i = 0; i < 20; ++i) {
+        edgeNeedle.setPixel(i, 0, 255);
+        edgeNeedle.setPixel(i, 19, 255);
+        edgeNeedle.setPixel(0, i, 255);
+        edgeNeedle.setPixel(19, i, 255);
+    }
+    QImage edgeFrame(640, 480, QImage::Format_Grayscale8);
+    edgeFrame.fill(0);
+    const QRect edgeTarget(420, 260, 20, 20);
+    for (int y = 0; y < 20; ++y)
+        for (int x = 0; x < 20; ++x)
+            edgeFrame.setPixel(edgeTarget.x() + x, edgeTarget.y() + y, edgeNeedle.pixel(x, y));
+    TemplateOptions edgeSearch;
+    edgeSearch.limit = 1;
+    edgeSearch.edge = true;
+    hits.clear();
+    TemplateStats edgeStats;
+    check(matchTemplateImage(edgeFrame, edgeNeedle, edgeSearch, &hits, &edgeStats, &code, &message),
+          QStringLiteral("edge template matching runs"));
+    check(hits.size() == 1 && hits.first().rect == edgeTarget,
+          QStringLiteral("edge matching finds the target"));
+
+    hits.clear();
+    check(matchTemplateImage(frame, templ, search, &hits, nullptr, &code, &message),
+          QStringLiteral("the fixed target is restored before ROI cache"));
     const QString key = RoiCache::imageKey(templ, search, QStringLiteral("fixed-layout"));
     cache.store(key, hits.first().rect, 3000);
     search.region = RoiCache::expand(cache.lookup(key, 3001), RoiCache::kMarginPx, frame.rect());

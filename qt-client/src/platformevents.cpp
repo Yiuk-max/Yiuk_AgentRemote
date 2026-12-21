@@ -696,6 +696,8 @@ void MainWindow::setupNativeOperations() {
             if (!format.isEmpty()) options.format = format;
             // save 显式给 false 时只回几何（视觉查找不需要图片时用）。
             options.saveToDisk = arguments.value(QStringLiteral("save")).toBool(true);
+            options.modelCapture = arguments.value(QStringLiteral("model")).toBool(false);
+            options.marks = arguments.value(QStringLiteral("marks")).toBool(false);
             const QJsonValue quality = arguments.value(QStringLiteral("jpeg_quality"));
             if (quality.isDouble()) options.jpegQuality = quality.toInt();
             // region（截图坐标，右下开区间）+ scale：局部裁剪与放大。region 非空时忽略 max_width。
@@ -731,8 +733,72 @@ void MainWindow::setupNativeOperations() {
                             ? QStringLiteral("jpeg")
                             : QStringLiteral("png"));
             data.insert(QStringLiteral("size_bytes"), static_cast<double>(outcome.sizeBytes));
+            if (options.marks) {
+                data.insert(QStringLiteral("marks"), true);
+                data.insert(QStringLiteral("marked_count"), outcome.marks.value(QStringLiteral("marked_count")));
+                data.insert(QStringLiteral("uia_available"), outcome.marks.value(QStringLiteral("uia_available")));
+                data.insert(QStringLiteral("mark_source"), outcome.marks.value(QStringLiteral("mark_source")));
+            }
             // 只有落盘后才有 path；没有 path 时调用方不能下载图片，只能用几何。
             if (!outcome.filePath.isEmpty()) data.insert(QStringLiteral("path"), outcome.filePath);
+            return NativeOperationDispatcher::envelopeOk(data);
+        });
+
+    const auto registerWait = [this](const QString &operation, bool stable) {
+        nativeOps->registerOperation(operation,
+            [this, stable](const QString &sessionId, const QJsonObject &arguments,
+                           const std::atomic_bool *cancelled) {
+                const QJsonArray regionArray = arguments.value(QStringLiteral("region")).toArray();
+                if (regionArray.size() != 4)
+                    return NativeOperationDispatcher::envelopeError(
+                        QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须是四个整数"));
+                const QRect region(regionArray.at(0).toInt(), regionArray.at(1).toInt(),
+                                   regionArray.at(2).toInt() - regionArray.at(0).toInt(),
+                                   regionArray.at(3).toInt() - regionArray.at(1).toInt());
+                const int timeout = qBound(1, arguments.value(QStringLiteral("timeout_seconds")).toInt(10), 25);
+                QJsonObject data;
+                QString code, message;
+                const bool ok = stable
+                    ? vision->waitUntilStable(sessionId, region, timeout, cancelled, &data, &code, &message)
+                    : vision->waitForChange(sessionId, region, timeout, cancelled, &data, &code, &message);
+                if (!ok) return visionFailure(code, message);
+                return NativeOperationDispatcher::envelopeOk(data);
+            });
+    };
+    registerWait(QStringLiteral("vision.wait_change"), false);
+    registerWait(QStringLiteral("vision.wait_stable"), true);
+
+    nativeOps->registerOperation(
+        QStringLiteral("vision.read_color"),
+        [this](const QString &sessionId, const QJsonObject &arguments,
+               const std::atomic_bool *cancelled) {
+            QJsonObject data;
+            QString code, message;
+            if (!vision->readColor(sessionId, arguments.value(QStringLiteral("x")).toInt(),
+                                   arguments.value(QStringLiteral("y")).toInt(),
+                                   arguments.value(QStringLiteral("screenshot_id")).toString(),
+                                   cancelled, &data, &code, &message))
+                return visionFailure(code, message);
+            return NativeOperationDispatcher::envelopeOk(data);
+        });
+
+    nativeOps->registerOperation(
+        QStringLiteral("vision.read_progress"),
+        [this](const QString &sessionId, const QJsonObject &arguments,
+               const std::atomic_bool *cancelled) {
+            const QJsonArray regionArray = arguments.value(QStringLiteral("region")).toArray();
+            if (regionArray.size() != 4)
+                return NativeOperationDispatcher::envelopeError(
+                    QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须是四个整数"));
+            const QRect region(regionArray.at(0).toInt(), regionArray.at(1).toInt(),
+                               regionArray.at(2).toInt() - regionArray.at(0).toInt(),
+                               regionArray.at(3).toInt() - regionArray.at(1).toInt());
+            QJsonObject data;
+            QString code, message;
+            if (!vision->readProgress(sessionId, region,
+                                      arguments.value(QStringLiteral("orientation")).toString(),
+                                      cancelled, &data, &code, &message))
+                return visionFailure(code, message);
             return NativeOperationDispatcher::envelopeOk(data);
         });
 
@@ -869,6 +935,12 @@ void MainWindow::setupNativeOperations() {
         QStringLiteral("vision.find"),
         [this](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
             return runVisionFind(sessionId, arguments, cancelled);
+        });
+
+    nativeOps->registerOperation(
+        QStringLiteral("vision.find_image"),
+        [this](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
+            return runVisionFindImage(sessionId, arguments, cancelled);
         });
 
     // vision.click_target：客户端内 find -> pick -> click 一笔事务（全程持设备门）。

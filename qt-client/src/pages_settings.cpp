@@ -3,6 +3,10 @@
 #include "yiukdialog.h"
 
 #include <QSignalBlocker>
+#include <QHeaderView>
+#include <QTableWidgetItem>
+#include <QFileInfo>
+#include <QSet>
 
 
 QWidget *MainWindow::createSettingsPage() {
@@ -101,6 +105,70 @@ QWidget *MainWindow::createSettingsPage() {
     settingsContentLayout->addWidget(agentSection);
     connect(copyMcpPrompt, &QPushButton::clicked, this, [this] { copyMcpSetupPrompt(); });
 
+    auto routingParts = makeSettingsCard();
+    QFrame *routingSection = routingParts.first;
+    QVBoxLayout *routingLayout = routingParts.second;
+    addSectionHeader(routingLayout, "桌面操作默认模式",
+                     "默认按结构化控件、视觉识别、截图坐标的顺序尝试。可按应用程序 exe 名指定起始模式，例如 msedge.exe。规则只保存在这台设备上。");
+    appRoutingTable = new QTableWidget(0, 2);
+    appRoutingTable->setObjectName("settingsField");
+    appRoutingTable->setHorizontalHeaderLabels({QStringLiteral("应用程序 exe"), QStringLiteral("默认模式")});
+    appRoutingTable->verticalHeader()->hide();
+    appRoutingTable->horizontalHeader()->setStretchLastSection(true);
+    appRoutingTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    appRoutingTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    appRoutingTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    appRoutingTable->setMinimumHeight(104);
+    appRoutingTable->setMaximumHeight(184);
+    appRoutingTable->setShowGrid(false);
+    appRoutingTable->setAlternatingRowColors(true);
+    routingLayout->addWidget(appRoutingTable);
+
+    auto addRoutingRow = [this](const QString &processName, const QString &mode) {
+        if (!appRoutingTable) return;
+        const int row = appRoutingTable->rowCount();
+        appRoutingTable->insertRow(row);
+        auto *name = new QTableWidgetItem(processName);
+        name->setToolTip("填写应用程序文件名，例如 notepad.exe");
+        appRoutingTable->setItem(row, 0, name);
+        auto *choice = new QComboBox(appRoutingTable);
+        choice->addItem(QStringLiteral("自动"), QStringLiteral("auto"));
+        choice->addItem(QStringLiteral("结构化控件"), QStringLiteral("structured"));
+        choice->addItem(QStringLiteral("视觉识别"), QStringLiteral("visual"));
+        choice->addItem(QStringLiteral("截图坐标"), QStringLiteral("pixel"));
+        const int index = choice->findData(mode);
+        choice->setCurrentIndex(index < 0 ? 0 : index);
+        appRoutingTable->setCellWidget(row, 1, choice);
+        connect(choice, qOverload<int>(&QComboBox::currentIndexChanged), this,
+                [this] { saveAppRoutingConfig(); });
+    };
+
+    QSettings routingSettings;
+    routingSettings.beginGroup(QStringLiteral("routing/applicationModes"));
+    const QStringList configuredApps = routingSettings.allKeys();
+    for (const QString &processName : configuredApps)
+        addRoutingRow(processName, routingSettings.value(processName).toString());
+    routingSettings.endGroup();
+
+    auto *routingActions = new QHBoxLayout;
+    auto *addRouting = makeButton(QStringLiteral("添加应用"));
+    auto *removeRouting = makeButton(QStringLiteral("删除所选"));
+    routingActions->addWidget(addRouting);
+    routingActions->addWidget(removeRouting);
+    routingActions->addStretch();
+    routingLayout->addLayout(routingActions);
+    settingsContentLayout->addWidget(routingSection);
+
+    connect(addRouting, &QPushButton::clicked, this, [addRoutingRow] {
+        addRoutingRow(QString(), QStringLiteral("auto"));
+    });
+    connect(removeRouting, &QPushButton::clicked, this, [this] {
+        if (!appRoutingTable || appRoutingTable->currentRow() < 0) return;
+        appRoutingTable->removeRow(appRoutingTable->currentRow());
+        saveAppRoutingConfig();
+    });
+    connect(appRoutingTable, &QTableWidget::itemChanged, this, [this] { saveAppRoutingConfig(); });
+
     auto *dataSection = new QFrame;
     dataSection->setObjectName("settingsCard");
     auto *dataLayout = new QHBoxLayout(dataSection);
@@ -185,4 +253,26 @@ QWidget *MainWindow::createSettingsPage() {
         refreshActiveSessions();
     });
     return settingsPage;
+}
+
+void MainWindow::saveAppRoutingConfig() {
+    if (!appRoutingTable) return;
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("routing/applicationModes"));
+    settings.remove(QString());
+    QSet<QString> saved;
+    for (int row = 0; row < appRoutingTable->rowCount(); ++row) {
+        const auto *item = appRoutingTable->item(row, 0);
+        auto *choice = qobject_cast<QComboBox *>(appRoutingTable->cellWidget(row, 1));
+        if (!item || !choice) continue;
+        const QString executable = QFileInfo(item->text().trimmed()).fileName().toLower();
+        const QString mode = choice->currentData().toString();
+        if (executable.isEmpty() || saved.contains(executable)) continue;
+        if (mode != QLatin1String("auto") && mode != QLatin1String("structured") && mode != QLatin1String("visual") &&
+            mode != QLatin1String("pixel")) continue;
+        settings.setValue(executable, mode);
+        saved.insert(executable);
+    }
+    settings.endGroup();
+    settings.sync();
 }

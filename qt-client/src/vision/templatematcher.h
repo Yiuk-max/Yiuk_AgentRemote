@@ -11,6 +11,7 @@ namespace yiuk::vision {
 struct TemplateHit {
     QRect rect;
     double score = 0;
+    double scale = 1.0;
 };
 
 // 一次匹配的现场（即使零命中也有）：给失败 hint 用，避免一律建议“降低阈值”。
@@ -28,6 +29,8 @@ struct TemplateOptions {
     int limit = 5;
     // 在 haystack 里限定搜索区域（截图坐标；空 = 全图）。
     QRect region;
+    bool multiScale = false;
+    bool edge = false;
 };
 
 // OpenCV 是否编译进本客户端。没有时 matchTemplateImage 返回 UNSUPPORTED_OPERATION，
@@ -39,5 +42,8 @@ bool templateMatchingAvailable();
 // UNSUPPORTED_OPERATION（未编译 OpenCV）。
 bool matchTemplateImage(const QImage &haystack, const QImage &needle, const TemplateOptions &options,
                         QVector<TemplateHit> *hits, TemplateStats *stats, QString *code, QString *message);
+bool matchTemplateImageMultiScale(const QImage &haystack, const QImage &needle,
+                                  const TemplateOptions &options, QVector<TemplateHit> *hits,
+                                  TemplateStats *stats, QString *code, QString *message);
 
 }  // namespace yiuk::vision

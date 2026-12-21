@@ -15,14 +15,16 @@ func (f backendFunc) Invoke(ctx context.Context, req Request) (any, error) { ret
 func TestToolCatalog(t *testing.T) {
 	core := NewCore(nil)
 	tools := core.Tools()
-	if len(tools) != 37 {
-		t.Fatalf("got %d tools, want 37", len(tools))
+	if len(tools) != 43 {
+		t.Fatalf("got %d tools, want 43", len(tools))
 	}
+
 	seen := map[string]bool{}
 	for _, tool := range tools {
 		if tool.Name == "" || seen[tool.Name] {
 			t.Fatalf("empty or duplicate tool name %q", tool.Name)
 		}
+
 		seen[tool.Name] = true
 		var schema map[string]any
 		if err := json.Unmarshal(tool.InputSchema, &schema); err != nil {
@@ -49,6 +51,41 @@ func TestToolCatalog(t *testing.T) {
 		if spec.Name == ExecuteCommand && spec.Annotations.Destructive == nil {
 			t.Fatal("execute_command should declare a destructive hint")
 		}
+	}
+}
+
+func TestToolProfiles(t *testing.T) {
+	core := NewCore(nil)
+	full, err := core.ToolsForProfile(ToolProfileFull)
+	if err != nil || len(full) != 43 {
+		t.Fatalf("full profile: tools=%d err=%v", len(full), err)
+	}
+	for _, profile := range []string{ToolProfileComputerUse, ToolProfileMinimal} {
+		tools, err := core.ToolsForProfile(profile)
+		if err != nil {
+			t.Fatalf("%s profile: %v", profile, err)
+		}
+		if len(tools) != 26 {
+			t.Fatalf("%s profile: got %d tools, want 26", profile, len(tools))
+		}
+		seen := map[string]bool{}
+		for _, spec := range tools {
+			seen[spec.Name] = true
+		}
+		for _, name := range []string{Screenshot, InspectWindow, WaitForChange, FindImage,
+			ReadColor, ReadProgress, BrowserAct, AskUser} {
+			if !seen[name] {
+				t.Fatalf("%s profile missing %s", profile, name)
+			}
+		}
+		for _, name := range []string{TakeScreenshot, MoveMouse, SaveTemplate, BrowserTargets, WaitFor} {
+			if seen[name] {
+				t.Fatalf("%s profile unexpectedly exposes %s", profile, name)
+			}
+		}
+	}
+	if _, err := core.ToolsForProfile("unknown"); err == nil {
+		t.Fatal("unknown profile must fail")
 	}
 }
 

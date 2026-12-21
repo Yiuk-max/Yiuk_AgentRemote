@@ -42,6 +42,7 @@ QString currentLayoutVersion();
 // 按最大宽度等比缩放；maxWidth <= 0 或图像本来就更窄时返回原图。
 // 缩放使用平滑过滤：坐标要按输出图像尺寸换算，不能让像素格边界漂移。
 QImage scaleToWidth(const QImage &image, int maxWidth);
+QImage scaleToLongestEdge(const QImage &image, int maxEdge);
 
 // 只抓取物理屏幕矩形（region 局部抓屏）：直接 BitBlt 目标矩形，
 // 避免整屏拷贝后再裁剪的固定开销。rect 必须落在虚拟桌面内。

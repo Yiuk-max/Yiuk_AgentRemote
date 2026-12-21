@@ -1,6 +1,20 @@
 # MCP 工具参考
 
-37 个工具。本文是**工具语义与使用约束的唯一依据**（原 `mcp-tools-improvement-plan.md` 已更名为本文；视觉/鼠标的两份实施计划已归档到 [`archive/`](archive/)）。
+43 个工具。本文是**工具语义与使用约束的唯一依据**（原 `mcp-tools-improvement-plan.md` 已更名为本文；视觉/鼠标的两份实施计划已归档到 [`archive/`](archive/)）。
+
+## 工具面配置
+
+- 默认 `YIUK_TOOL_PROFILE=computer-use`：向模型暴露 26 个高内聚工具，隐藏低层兼容、命令、文件和高级诊断工具。
+- `YIUK_TOOL_PROFILE=minimal`：与 `computer-use` 相同。
+- `YIUK_TOOL_PROFILE=full`：暴露完整 43 个工具，供诊断、兼容和高级调用使用。
+- Core 的 `Call` 仍可调用完整目录；配置只控制 MCP 服务器广告出来的工具，不改变后端能力或授权。
+
+## 桌面操作路由
+
+- `find_on_screen` 在默认模型工具面里不公开定位来源参数。设备端按当前前台应用应用设置页中的默认模式；默认自动从结构化控件开始，随后尝试视觉识别，仍未命中时附上截图供像素坐标操作。已受控的 Chrome / Edge / Chromium 页面可在当前有焦点的标签页优先做 DOM 查找；默认响应只返回通用查找状态和截图，不返回 DOM 快照或定位来源。
+- 设备所有者可在客户端「设置 → 桌面操作默认模式」按 exe 名设置 `自动`、`结构化控件`、`视觉识别` 或 `截图坐标`。规则只保存在设备本机，并对远程与本机 MCP 会话生效。
+- `自动` / `结构化控件` 在受控浏览器中只路由到有焦点的标签页；找不到焦点标签页时回到桌面 UIA→OCR，避免误选其他标签页。`视觉识别` 从 OCR 开始；`截图坐标` 直接返回画面。没有可用浏览器 CDP 会话时回到桌面定位。图像模板查找仍按显式模板请求处理。坐标操作继续使用截图返回的 `screenshot_id`。
+- `browser_snapshot` / `browser_act` 走 CDP 结构化语义快照，元素引用使用 `coordinate_space:"browser"`，不与桌面截图坐标混用。
 
 客户端缺陷与实现层问题记在仓库根 [`todo.md`](../todo.md)，本文只留工具能力缺口。
 
@@ -12,11 +26,11 @@
 | 设备/会话 | `list_devices`、`get_device_status`、`request_connection`、`get_session_status`、`close_session` |
 | 命令 | `run_command`、`execute_command`、`get_command_result`、`cancel_command` |
 | 文件 | `download_file`、`upload_file`、`list_dir`、`stat_path` |
-| 桌面 | `take_screenshot`、`click`、`move_mouse`、`drag`、`press_keys`、`type_text` |
+| 桌面 | `take_screenshot`、`screenshot`（模型专用预处理与编号）、`click`、`move_mouse`、`drag`、`press_keys`、`type_text` |
 | 窗口 | `list_windows`（枚举顶层窗口）、`window_at`（截图坐标查窗口）、`inspect_window`（控件快照）、`act_on_element`（按编号操作）、`scroll`、`window_action`、`run_steps` |
 | 浏览器 | `browser_open`（受控启动或连接 CDP）、`browser_targets`（列出目标）、`browser_snapshot`（Accessibility 语义快照）、`browser_act`（按编号点击/写值/按键或导航） |
-| 视觉 | `find_on_screen`（UIA 文本 / OCR / OpenCV 模板或 `template_id`）、`click_target`（定位+点击一笔事务）、`save_template`（从最近一帧裁模板） |
-| 等待 | `wait`、`wait_for` |
+| 视觉 | `find_on_screen`（自动定位并在未命中时附截图）、`find_image`（模板名称、多尺度）、`read_color`（单像素）、`read_progress`（进度条）、`click_target`（定位+点击一笔事务）、`save_template`（从最近一帧裁模板） |
+| 等待 | `wait`、`wait_for`、`wait_for_change`、`wait_until_stable` |
 | 交互 | `ask_user`、`get_user_reply` |
 
 ## 按编号操作窗口控件
@@ -26,6 +40,24 @@
 3. P2 兼容状态：每个窗口快照和 `list_windows` / `window_at` 都带 `framework`（qt/electron/cef/chromium/unknown）、`uia_coordinate_space`（logical/physical/unknown）、`compatibility`（uia/uia-or-cdp/pixel）和 `pixel_fallback`。Qt UIA 的逻辑坐标按窗口 DPI 转成物理像素；Electron/CEF/Chromium 先用 UIA，若语义树不足可用 `browser_open` 连接该进程的本地 CDP 端点；unknown 或自绘窗口明确按像素/OCR/OpenCV 兜底，不把像素命中伪装成控件语义。
 4. 只使用行内列出的动作。例如 `act_on_element(session_id, snapshot_id, element="#2", action="invoke")`，或 `action="set_value", value="新标题"`（必填，允许空串清空，最多 4000 字符）。按运行时 ID、控件属性和窗口归属复查，不模拟按键或鼠标。`delivered:true` 表示 UIA 调用成功；仅设置值且读回一致时 `verified:true`，按钮仍要另查结果。遇到 `RESULT_UNKNOWN` 先观察，不能自动重试。
 5. 每个会话只保留最新控件快照，有效期 60 秒；与 `screenshot_id` 无关。一次投递消耗整张快照的写入资格。重新读取时可传 `since=上一次的 snapshot_id`，窗口、查询及 limit 必须相同。仍返回当前列表及新 ID；`diff.added/changed` 用新编号，`removed` 用旧编号，`partial` 表示至少一侧不完整（本次截断时不推断删除）。仅比较展示属性，不比较输入值。`STALE_ELEMENT` 时重新读取，不沿用旧编号；涉及验证码或人工验证时请设备所有者处理。
+
+## 模型截图预处理
+
+- `screenshot(session_id, region?, marks=true)` 是模型专用的统一截图入口。内部固定最长边 1280 px；`region` 是最近一张截图坐标里的 `[left,top,right,bottom]`，右下开区间。模型无需给 `max_width`、`scale` 或阈值。
+- 返回新的 `screenshot_id`、输出宽高、物理屏幕矩形、`scale`、`coordinate_space:"screenshot"` 和精确坐标换算说明。模型看到的坐标可直接交给 `click` / `drag`，设备端会换回物理像素。
+- `marks=true`（默认）在截图上绘制 UIA 可操作控件编号；模型回答“点几号”，无需猜坐标。UIA 不可用时仍返回图片，`uia_available=false`、`marked_count=0`、`mark_source="none"`，不伪装成控件语义。
+- `marks=false` 返回无编号图。该工具只走原生通道，旧客户端返回 `UNSUPPORTED_CLIENT`，不回退 PowerShell；`take_screenshot` 的旧契约和脚本回退保持不变。
+
+## 通用帧差等待
+
+- `wait_for_change(session_id, region, timeout_seconds?)`：先抓一张 ROI 基线，再每轮重抓同一物理区域，内部转灰度并比较帧差。返回 `changed=true` / `timed_out=true`、`elapsed_ms`、`frames`、`diff_ratio`、`changed_ratio` 和最新 `screenshot_id`。超时是正常结果，不是错误。
+- `wait_until_stable(session_id, region, timeout_seconds?)`：连续三帧差异低于内部稳定阈值时返回 `stable=true`；超时返回 `stable=false` + `timed_out=true`。返回 `stable_frames`、`frames`、差异指标和最新 `screenshot_id`。
+- `region` 使用最近一张截图坐标，右下开区间；设备端自动映射到物理屏幕。两项工具只走原生通道，不暴露 OpenCV 阈值或算法细节，不自动重试写操作；不确定的操作仍先观察现状。
+
+## 数值型视觉读取
+
+- `read_color(session_id, x, y, screenshot_id?)`：读取最近截图坐标中的一个像素，返回 `r/g/b/a`、`hex`、`screenshot_id` 和 `coordinate_space:"screenshot"`。坐标基准可用 `screenshot_id` 固定；旧基准返回 `STALE_SCREENSHOT`。
+- `read_progress(session_id, region, orientation=auto|horizontal|vertical)`：读取 ROI 的进度条填充，内部按背景色差计算前景覆盖，返回 `progress`（0–100）、`confidence`（0–1）、检测到的方向、`filled_pixels` / `total_pixels` 和最新 `screenshot_id`。没有明显填充或置信度不足时返回低置信度，不把猜测当成精确数值。
 
 ## 浏览器 CDP 自动化
 
@@ -148,9 +180,10 @@
   `data\templates` 目录。可选 `auto_tighten`（默认 false）：为 true 时把裁剪区收缩到非背景包围盒
   （alpha 有变化时用 alpha 包围盒，否则以裁剪区边缘最常见颜色为背景，去掉非背景像素占比 <1% 的行/列，
   至少保留 1×1），返回实际 `region` 并带 `original_region` / `tightened`；配额与尺寸上限按收缩后的图判断。
+- **`find_image` 与模板名称库**。`save_template(name="save-button")` 会把名称映射到模板 id；`find_image(template_name="save-button", region?)` 只接受名称和可选 ROI，不暴露 threshold/source/match。设备端固定使用 0.88 阈值、ROI 缓存、0.75/1.0/1.25/1.5 多尺度和 IoU NMS，返回零个或一个匹配；命中时返回 bbox、center、score 与实际 scale，未命中时返回空 matches。名称大小写不敏感且不可重复；模板 id 仍为高级工具的内部引用。
+- **模板掩膜与边缘匹配**。PNG 模板的 alpha 通道会作为匹配掩膜，透明背景不参与评分；`find_image` 内部先尝试边缘匹配，没命中再回退灰度匹配。两种模式都由设备端自动选择，模型不暴露 mask/edge 参数。
 - **图像查找会用 ROI 缓存**。`limit=1` 时，重复查同一个模板会先在上次命中位置附近（±64 px）找，
-  命中就带 `roi_cached:true` 与 `searched_area` 返回；没命中就回全屏并刷新缓存。
-  缓存键含模板像素摘要、阈值、region 与桌面布局版本，TTL 10 秒。`click_target` **不用**缓存——
+  没命中就回全屏并刷新缓存。缓存键含模板像素摘要、阈值、region 与桌面布局版本，TTL 10 秒；缓存状态与搜索面积只保留在设备内部。`click_target` **不用**缓存——
   歧义判断必须基于全域。
 - **错误自带现场**。失败回复带 `hint`（下一步建议）和 `data.devices`（最多 20 台在线设备）。
 - **`list_windows` / `window_at` 只走原生通道**。窗口枚举与坐标查窗口是设备本地能力（物理屏幕坐标、进程名、前台/最小化状态），脚本做不到，旧客户端返回 `UNSUPPORTED_CLIENT`。两者只读、幂等，不会移动或激活窗口。`list_windows` 默认排除不可见窗口（`include_hidden: true` 时包含），`limit` 1–500（默认 200），结果带 `count` / `truncated` / `coordinate_space:"screen"`。`window_at` 的 `x`/`y` 与 `click` 同一坐标基准（最近一张 `take_screenshot` 的像素，可选 `screenshot_id` 固定基准），设备换算成物理坐标后用 `WindowFromPoint` 返回该点下的顶层窗口，附 `screen_x` / `screen_y`；没有截图返回 `SCREENSHOT_REQUIRED`，坐标越界返回 `INVALID_ARGUMENT`。每个窗口的 `rect` 是物理屏幕坐标 `[left,top,right,bottom]`，`handle` 是十进制字符串，`pid` / `process_name` 用于进程归属（打不开进程时 `process_name` 为空串）；另带 `framework`、`uia_coordinate_space`、`compatibility` 与 `pixel_fallback`。
@@ -164,7 +197,7 @@
 | P1 | UIA `find_element` / `invoke_element` / `set_element_value` | 已做前两项且不改 AI 工具面：`find_on_screen` 读 Name/ControlType/AutomationId/BoundingRectangle/IsEnabled/IsOffscreen 并支持「搜索按钮」口语后缀；`click_target` 对支持 InvokePattern 的 UIA 元素优先 `Invoke()`，不支持再点中心。`act_on_element(action="set_value")` 使用 ValuePattern，`type_text` 仍走输入通道。spike：[`spike/uia/`](../spike/uia/README.md) |
 | P1 | 按键落地验收：`press_keys` / `type_text` 本机测试时前台被子系统通知窗口抢走，需在安静的桌面重跑 | 未验证 |
 | P2 | `take_screenshot` 的 `window` / `region`（含裁剪放大，便于定位小目标） | 区域截图已支持；窗口改用 `inspect_window(screenshot=true)`，与桌面坐标基准隔离 |
-| P2 | 图像模板匹配加掩膜 + 多尺度，消除背景与 DPI 对 NCC 分数的稀释 | 待做（`todo.md` 32/33） |
+| P2 | 图像模板匹配加掩膜 + 多尺度，消除背景与 DPI 对 NCC 分数的稀释 | 多尺度、alpha 掩膜和边缘回退已做 |
 | P2 | `list_windows` / `window_at`：应用与控件类目标优先用窗口枚举，而非像素 | 已实现（`window.list` / `window.at`，待真机复验） |
 | P2 | `drag` 只接受原生通道，脚本路径返回 `UNSUPPORTED_CLIENT`（P4 遗留验收） | 待真机复验 |
 | P3 | 多显示器与混合 DPI：独立 `monitor_id` 参数与互斥规则，不悄悄改变 `region` 语义 | 待做 |

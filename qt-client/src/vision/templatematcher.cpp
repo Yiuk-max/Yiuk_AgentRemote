@@ -63,6 +63,22 @@ bool matchTemplateImage(const QImage &haystack, const QImage &needle, const Temp
                        region.left(),
                    hay.bytesPerLine());
     cv::Mat tplMat(tpl.height(), tpl.width(), CV_8UC1, const_cast<uchar *>(tpl.constBits()), tpl.bytesPerLine());
+    cv::Mat hayMatch = hayMat;
+    cv::Mat tplMatch = tplMat;
+    if (options.edge) {
+        cv::Mat hayEdge, tplEdge;
+        cv::Canny(hayMat, hayEdge, 80, 160);
+        cv::Canny(tplMat, tplEdge, 80, 160);
+        hayMatch = hayEdge;
+        tplMatch = tplEdge;
+    }
+    cv::Mat maskMat;
+    QImage alpha;
+    if (needle.hasAlphaChannel()) {
+        alpha = needle.convertToFormat(QImage::Format_Alpha8);
+        maskMat = cv::Mat(alpha.height(), alpha.width(), CV_8UC1,
+                          const_cast<uchar *>(alpha.constBits()), alpha.bytesPerLine());
+    }
 
     // 现场统计：纯色区域与"最高分"都要能说清楚，hint 才不会一律建议降阈值。
     if (stats) {
@@ -74,7 +90,11 @@ bool matchTemplateImage(const QImage &haystack, const QImage &needle, const Temp
     }
 
     cv::Mat result;
-    cv::matchTemplate(hayMat, tplMat, result, cv::TM_CCOEFF_NORMED);
+    if (!maskMat.empty()) {
+        cv::matchTemplate(hayMatch, tplMatch, result, cv::TM_CCORR_NORMED, maskMat);
+    } else {
+        cv::matchTemplate(hayMatch, tplMatch, result, cv::TM_CCOEFF_NORMED);
+    }
     if (stats) {
         double minimum = 0;
         double maximum = 0;
@@ -89,10 +109,34 @@ bool matchTemplateImage(const QImage &haystack, const QImage &needle, const Temp
         int y;
     };
     QVector<Candidate> candidates;
+    const double effectiveThreshold = options.edge ? qMin(options.threshold, 0.40) : options.threshold;
     for (int y = 0; y < result.rows; ++y) {
         for (int x = 0; x < result.cols; ++x) {
             const float score = result.at<float>(y, x);
-            if (score >= options.threshold) candidates.append(Candidate{score, x, y});
+            if (score >= effectiveThreshold) candidates.append(Candidate{score, x, y});
+        }
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const Candidate &a, const Candidate &b) { return a.score > b.score; });
+
+    if (options.edge) {
+        for (auto &candidate : candidates) {
+            const QRect coarse(region.left() + candidate.x, region.top() + candidate.y,
+                               tpl.width(), tpl.height());
+            const QRect search = coarse.adjusted(-32, -32, 32, 32)
+                                     .intersected(QRect(0, 0, hay.width(), hay.height()));
+            TemplateOptions refine = options;
+            refine.edge = false;
+            refine.multiScale = false;
+            refine.region = search;
+            refine.limit = 1;
+            QVector<TemplateHit> refined;
+            if (matchTemplateImage(haystack, needle, refine, &refined, nullptr, code, message) &&
+                !refined.isEmpty()) {
+                candidate.x = refined.first().rect.left() - region.left();
+                candidate.y = refined.first().rect.top() - region.top();
+                candidate.score = refined.first().score;
+            }
         }
     }
     std::sort(candidates.begin(), candidates.end(),
@@ -118,6 +162,59 @@ bool matchTemplateImage(const QImage &haystack, const QImage &needle, const Temp
     }
     return true;
 #endif
+}
+
+bool matchTemplateImageMultiScale(const QImage &haystack, const QImage &needle,
+                                  const TemplateOptions &options, QVector<TemplateHit> *hits,
+                                  TemplateStats *stats, QString *code, QString *message) {
+    if (hits == nullptr) return failWith(code, message, "INVALID_ARGUMENT", "hits 为空");
+    hits->clear();
+    if (stats) *stats = TemplateStats{};
+    if (haystack.isNull() || needle.isNull())
+        return failWith(code, message, "INVALID_ARGUMENT", "屏幕或模板图像为空");
+    QVector<TemplateHit> candidates;
+    TemplateStats scaleStats;
+    for (double scale : {0.75, 1.0, 1.25, 1.5}) {
+        const int width = qMax(1, qRound(needle.width() * scale));
+        const int height = qMax(1, qRound(needle.height() * scale));
+        const QImage scaled = needle.size() == QSize(width, height)
+                                  ? needle
+                                  : needle.scaled(width, height, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        TemplateOptions single = options;
+        single.multiScale = false;
+        single.limit = qMax(1, options.limit * 2);
+        QVector<TemplateHit> scaleHits;
+        if (!matchTemplateImage(haystack, scaled, single, &scaleHits, &scaleStats, code, message))
+            return false;
+        for (auto hit : scaleHits) {
+            hit.scale = scale;
+            candidates.append(hit);
+        }
+        if (stats && scaleStats.bestScore > stats->bestScore)
+            stats->bestScore = scaleStats.bestScore;
+        if (stats && scaleStats.uniformArea) stats->uniformArea = true;
+    }
+    std::sort(candidates.begin(), candidates.end(),
+              [](const TemplateHit &a, const TemplateHit &b) { return a.score > b.score; });
+    const int limit = std::max(1, options.limit);
+    for (const TemplateHit &candidate : candidates) {
+        bool overlaps = false;
+        for (const TemplateHit &hit : *hits) {
+            const QRect inter = candidate.rect.intersected(hit.rect);
+            if (inter.isEmpty()) continue;
+            const double overlap = double(inter.width() * inter.height()) /
+                                   std::min(candidate.rect.width() * candidate.rect.height(),
+                                            hit.rect.width() * hit.rect.height());
+            if (overlap > 0.3) {
+                overlaps = true;
+                break;
+            }
+        }
+        if (overlaps) continue;
+        hits->append(candidate);
+        if (hits->size() >= limit) break;
+    }
+    return true;
 }
 
 }  // namespace yiuk::vision

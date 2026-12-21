@@ -42,6 +42,7 @@ var ExpectedToolSurface = []ToolSurface{
 
 	// 桌面
 	{Name: "take_screenshot", RequiredFields: []string{"session_id"}},
+	{Name: "screenshot", RequiredFields: []string{"session_id", "region", "marks"}},
 	{Name: "click", RequiredFields: []string{"session_id", "x", "y"}},
 	{Name: "move_mouse", RequiredFields: []string{"session_id", "x", "y"}},
 	{Name: "drag", RequiredFields: []string{"session_id", "from", "to", "expect_window_title", "expect_foreground_change"}},
@@ -63,14 +64,19 @@ var ExpectedToolSurface = []ToolSurface{
 	{Name: "find_on_screen", RequiredFields: []string{
 		"session_id", "template_id", "source", "wait_until_found", "threshold", "region",
 	}},
+	{Name: "find_image", RequiredFields: []string{"session_id", "template_name", "region"}},
 	{Name: "click_target", RequiredFields: []string{
 		"session_id", "template_id", "pick", "detect_change", "settle_ms", "source",
 	}},
-	{Name: "save_template", RequiredFields: []string{"session_id", "region", "screenshot_id"}},
+	{Name: "save_template", RequiredFields: []string{"session_id", "region", "screenshot_id", "name"}},
 
 	// 等待
 	{Name: "wait", RequiredFields: []string{"ms"}},
 	{Name: "wait_for", RequiredFields: []string{"session_id", "condition", "value"}},
+	{Name: "wait_for_change", RequiredFields: []string{"session_id", "region", "timeout_seconds"}},
+	{Name: "wait_until_stable", RequiredFields: []string{"session_id", "region", "timeout_seconds"}},
+	{Name: "read_color", RequiredFields: []string{"session_id", "x", "y", "screenshot_id"}},
+	{Name: "read_progress", RequiredFields: []string{"session_id", "region", "orientation"}},
 
 	// 交互
 	{Name: "ask_user", RequiredFields: []string{"session_id", "question"}},

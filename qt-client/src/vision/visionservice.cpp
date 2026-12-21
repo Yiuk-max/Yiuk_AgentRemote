@@ -8,6 +8,9 @@
 #include "input/inputcontroller.h"
 
 #include <QBuffer>
+#include <QColor>
+#include <QDeadlineTimer>
+#include <QElapsedTimer>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -22,6 +25,104 @@
 #include <QStandardPaths>
 
 namespace yiuk::vision {
+
+namespace {
+
+constexpr double kStableMeanThreshold = 0.001;
+constexpr double kStablePixelThreshold = 0.001;
+constexpr int kStableFrameCount = 3;
+constexpr int kWaitPollMs = 250;
+
+struct ProgressMetrics {
+    double progress = 0.0;
+    double confidence = 0.0;
+    QString orientation;
+    int filledPixels = 0;
+    int totalPixels = 0;
+};
+
+bool cancelledNow(const std::atomic_bool *flag) { return flag && flag->load(); }
+
+bool captureForWait(VisionService &service, const QString &sessionId, const QRect &region,
+                    bool reuseFrame, const std::atomic_bool *cancelled, CaptureOutcome *outcome,
+                    QString *code, QString *message) {
+    CaptureOptions options;
+    options.saveToDisk = false;
+    options.keepImage = true;
+    if (reuseFrame) {
+        options.geometry = CaptureOptions::Geometry::ReuseFrame;
+    } else {
+        options.hasRegion = true;
+        options.region = region;
+        options.scale = 1.0;
+    }
+    return service.capture(sessionId, options, cancelled, outcome, code, message);
+}
+
+QJsonArray waitRegion(const QRect &region) {
+    return QJsonArray{region.left(), region.top(), region.right() + 1, region.bottom() + 1};
+}
+
+ProgressMetrics measureProgress(const QImage &image, const QString &requested) {
+    ProgressMetrics result;
+    result.totalPixels = image.width() * image.height();
+    if (image.isNull() || result.totalPixels <= 0) return result;
+    const QColor background = image.pixelColor(0, 0);
+    auto foreground = [&](int x, int y) {
+        const QColor color = image.pixelColor(x, y);
+        return qAbs(color.red() - background.red()) + qAbs(color.green() - background.green()) +
+                   qAbs(color.blue() - background.blue()) > 45;
+    };
+    double horizontalProgress = 0.0, horizontalConfidence = 0.0;
+    int horizontalLast = -1;
+    for (int x = 0; x < image.width(); ++x) {
+        int count = 0;
+        for (int y = 0; y < image.height(); ++y)
+            if (foreground(x, y)) ++count;
+        const double fraction = double(count) / image.height();
+        horizontalConfidence = qMax(horizontalConfidence, fraction);
+        if (fraction >= 0.15) horizontalLast = x;
+    }
+    if (horizontalLast >= 0)
+        horizontalProgress = double(horizontalLast + 1) / image.width();
+
+    double verticalProgress = 0.0, verticalConfidence = 0.0;
+    int verticalLast = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        int count = 0;
+        for (int x = 0; x < image.width(); ++x)
+            if (foreground(x, y)) ++count;
+        const double fraction = double(count) / image.width();
+        verticalConfidence = qMax(verticalConfidence, fraction);
+        if (fraction >= 0.15) verticalLast = y;
+    }
+    if (verticalLast >= 0)
+        verticalProgress = double(verticalLast + 1) / image.height();
+
+    if (requested == "horizontal") {
+        result.orientation = "horizontal";
+        result.progress = horizontalProgress;
+        result.confidence = horizontalConfidence;
+    } else if (requested == "vertical") {
+        result.orientation = "vertical";
+        result.progress = verticalProgress;
+        result.confidence = verticalConfidence;
+    } else if (horizontalConfidence >= verticalConfidence) {
+        result.orientation = "horizontal";
+        result.progress = horizontalProgress;
+        result.confidence = horizontalConfidence;
+    } else {
+        result.orientation = "vertical";
+        result.progress = verticalProgress;
+        result.confidence = verticalConfidence;
+    }
+    result.progress = qBound(0.0, result.progress, 1.0);
+    result.confidence = qBound(0.0, result.confidence, 1.0);
+    result.filledPixels = qRound(result.progress * result.totalPixels);
+    return result;
+}
+
+}  // namespace
 
 namespace {
 
@@ -75,7 +176,7 @@ QJsonObject capturedPayload(const ScreenGeometry &geometry, const QString &scree
 // automationId / enabled 只有 UIA 候选才有值（OCR / OpenCV 不伪造控件属性）。
 QJsonObject matchJson(const QRect &rect, double score, const QString &source, const QString &text,
                       const QString &controlType, const QString &automationId = QString(),
-                      int enabled = -1) {
+                      int enabled = -1, double scale = 1.0) {
     QJsonObject entry{
         {QStringLiteral("bbox"),
          QJsonArray{rect.left(), rect.top(), rect.left() + rect.width(), rect.top() + rect.height()}},
@@ -87,6 +188,7 @@ QJsonObject matchJson(const QRect &rect, double score, const QString &source, co
     };
     if (!automationId.isEmpty()) entry.insert(QStringLiteral("automation_id"), automationId);
     if (enabled >= 0) entry.insert(QStringLiteral("enabled"), enabled != 0);
+    if (source == QStringLiteral("opencv")) entry.insert(QStringLiteral("scale"), scale);
     return entry;
 }
 
@@ -324,7 +426,9 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
             return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 换算后的物理区域为空"));
         if (!captureDesktopRect(physicalRect, &shot, &error))
             return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), error);
-        image = scaleByFactor(shot.image, qBound(0.1, options.scale, 4.0));
+        image = options.modelCapture
+                    ? scaleToLongestEdge(shot.image, qBound(1, options.maxWidth, kMaxOutputWidth))
+                    : scaleByFactor(shot.image, qBound(0.1, options.scale, 4.0));
         if (image.isNull()) return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));
         // 几何仍是 region 的物理矩形 + 输出尺寸：click / window_at 换算不变。
         shot.geometry.left = physicalRect.left();
@@ -338,10 +442,20 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
         int maxWidth = qBound(0, options.maxWidth, kMaxOutputWidth);
         if (options.geometry == CaptureOptions::Geometry::InheritWidth && store_.latest(sessionId, &prior))
             maxWidth = qMin(prior.geometry.width, kMaxOutputWidth);
-        image = scaleToWidth(shot.image, maxWidth);
+        image = options.modelCapture ? scaleToLongestEdge(shot.image, maxWidth)
+                                     : scaleToWidth(shot.image, maxWidth);
         if (image.isNull()) return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("缩放后图像为空"));
         shot.geometry.width = image.width();
         shot.geometry.height = image.height();
+    }
+
+    if (options.marks) {
+        QJsonObject marks;
+        const QRect physicalFrame(shot.geometry.left, shot.geometry.top,
+                                  shot.geometry.screenWidth, shot.geometry.screenHeight);
+        if (!controls_.markDesktop(&image, physicalFrame, cancelled, &marks, code, message))
+            return false;
+        if (outcome) outcome->marks = marks;
     }
 
     const QString id = SnapshotStore::newId();
@@ -381,6 +495,147 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
         outcome->geometry = ref.geometry;
         outcome->layoutVersion = ref.layoutVersion;
     }
+    return true;
+}
+
+bool VisionService::waitForChange(const QString &sessionId, const QRect &region, int timeoutSeconds,
+                                  const std::atomic_bool *cancelled, QJsonObject *data,
+                                  QString *code, QString *message) {
+    if (data == nullptr || sessionId.isEmpty() || region.isEmpty() ||
+        timeoutSeconds < 1 || timeoutSeconds > 25)
+        return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("等待区域或时限无效"));
+    CaptureOutcome before;
+    if (!captureForWait(*this, sessionId, region, false, cancelled, &before, code, message))
+        return false;
+    QElapsedTimer timer;
+    timer.start();
+    QDeadlineTimer deadline(timeoutSeconds * 1000);
+    int frames = 1;
+    double diffRatio = 0.0, changedRatio = 0.0;
+    while (!deadline.hasExpired()) {
+        if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("等待已取消"));
+        QThread::msleep(kWaitPollMs);
+        CaptureOutcome after;
+        if (!captureForWait(*this, sessionId, region, true, cancelled, &after, code, message))
+            return false;
+        ++frames;
+        const auto metrics = yiuk::input::compareImages(before.image, after.image);
+        diffRatio = metrics.diffRatio;
+        changedRatio = metrics.changedRatio;
+        const bool changed = metrics.changedRatio >= yiuk::input::kChangedPixelRatioThreshold ||
+                             metrics.diffRatio >= yiuk::input::kChangedMeanThreshold;
+        if (changed) {
+            *data = {
+                {"changed", true}, {"timed_out", false}, {"elapsed_ms", int(timer.elapsed())},
+                {"frames", frames}, {"diff_ratio", metrics.diffRatio},
+                {"changed_ratio", metrics.changedRatio}, {"screenshot_id", after.screenshotId},
+                {"region", waitRegion(region)}, {"timeout_seconds", timeoutSeconds},
+            };
+            return true;
+        }
+        before = after;
+    }
+    *data = {
+        {"changed", false}, {"timed_out", true}, {"elapsed_ms", int(timer.elapsed())},
+        {"frames", frames}, {"diff_ratio", diffRatio}, {"changed_ratio", changedRatio},
+        {"screenshot_id", before.screenshotId}, {"region", waitRegion(region)},
+        {"timeout_seconds", timeoutSeconds},
+    };
+    return true;
+}
+
+bool VisionService::waitUntilStable(const QString &sessionId, const QRect &region, int timeoutSeconds,
+                                    const std::atomic_bool *cancelled, QJsonObject *data,
+                                    QString *code, QString *message) {
+    if (data == nullptr || sessionId.isEmpty() || region.isEmpty() ||
+        timeoutSeconds < 1 || timeoutSeconds > 25)
+        return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("等待区域或时限无效"));
+    CaptureOutcome before;
+    if (!captureForWait(*this, sessionId, region, false, cancelled, &before, code, message))
+        return false;
+    QElapsedTimer timer;
+    timer.start();
+    QDeadlineTimer deadline(timeoutSeconds * 1000);
+    int frames = 1, stableFrames = 0;
+    double diffRatio = 0.0, changedRatio = 0.0;
+    while (!deadline.hasExpired()) {
+        if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("等待已取消"));
+        QThread::msleep(kWaitPollMs);
+        CaptureOutcome after;
+        if (!captureForWait(*this, sessionId, region, true, cancelled, &after, code, message))
+            return false;
+        ++frames;
+        const auto metrics = yiuk::input::compareImages(before.image, after.image);
+        diffRatio = metrics.diffRatio;
+        changedRatio = metrics.changedRatio;
+        if (metrics.diffRatio <= kStableMeanThreshold &&
+            metrics.changedRatio <= kStablePixelThreshold) {
+            ++stableFrames;
+        } else {
+            stableFrames = 0;
+        }
+        if (stableFrames >= kStableFrameCount) {
+            *data = {
+                {"stable", true}, {"timed_out", false}, {"elapsed_ms", int(timer.elapsed())},
+                {"frames", frames}, {"stable_frames", stableFrames}, {"diff_ratio", diffRatio},
+                {"changed_ratio", changedRatio}, {"screenshot_id", after.screenshotId},
+                {"region", waitRegion(region)}, {"timeout_seconds", timeoutSeconds},
+            };
+            return true;
+        }
+        before = after;
+    }
+    *data = {
+        {"stable", false}, {"timed_out", true}, {"elapsed_ms", int(timer.elapsed())},
+        {"frames", frames}, {"stable_frames", stableFrames}, {"diff_ratio", diffRatio},
+        {"changed_ratio", changedRatio}, {"screenshot_id", before.screenshotId},
+        {"region", waitRegion(region)}, {"timeout_seconds", timeoutSeconds},
+    };
+    return true;
+}
+
+bool VisionService::readColor(const QString &sessionId, int x, int y, const QString &screenshotId,
+                              const std::atomic_bool *cancelled, QJsonObject *data,
+                              QString *code, QString *message) {
+    if (data == nullptr || sessionId.isEmpty() || x < 0 || y < 0)
+        return failWith(code, message, "INVALID_ARGUMENT", "颜色坐标无效");
+    if (!validateScreenshotId(sessionId, screenshotId, code, message)) return false;
+    CaptureOutcome shot;
+    if (!captureForWait(*this, sessionId, QRect(), true, cancelled, &shot, code, message))
+        return false;
+    if (x >= shot.image.width() || y >= shot.image.height())
+        return failWith(code, message, "INVALID_ARGUMENT", "颜色坐标超出最近截图");
+    const QColor color = shot.image.pixelColor(x, y);
+    *data = {
+        {"x", x}, {"y", y}, {"r", color.red()}, {"g", color.green()}, {"b", color.blue()},
+        {"a", color.alpha()}, {"hex", color.name(QColor::HexArgb)},
+        {"screenshot_id", shot.screenshotId}, {"coordinate_space", "screenshot"},
+    };
+    return true;
+}
+
+bool VisionService::readProgress(const QString &sessionId, const QRect &region, const QString &orientation,
+                                 const std::atomic_bool *cancelled, QJsonObject *data,
+                                 QString *code, QString *message) {
+    if (data == nullptr || sessionId.isEmpty() || region.isEmpty())
+        return failWith(code, message, "INVALID_ARGUMENT", "进度区域无效");
+    const QString mode = orientation.isEmpty() ? "auto" : orientation.toLower();
+    if (mode != "auto" && mode != "horizontal" && mode != "vertical")
+        return failWith(code, message, "INVALID_ARGUMENT", "orientation 必须是 auto/horizontal/vertical");
+    CaptureOutcome shot;
+    if (!captureForWait(*this, sessionId, region, false, cancelled, &shot, code, message))
+        return false;
+    const ProgressMetrics metrics = measureProgress(shot.image, mode);
+    *data = {
+        {"progress", qRound(metrics.progress * 100.0)},
+        {"confidence", metrics.confidence},
+        {"orientation", metrics.orientation},
+        {"filled_pixels", metrics.filledPixels},
+        {"total_pixels", metrics.totalPixels},
+        {"screenshot_id", shot.screenshotId},
+        {"region", waitRegion(region)},
+        {"coordinate_space", "screenshot"},
+    };
     return true;
 }
 
@@ -862,7 +1117,12 @@ bool VisionService::matchImage(const QString &sessionId, const QImage &needle, c
             TemplateOptions narrowed = options;
             narrowed.region = roi;
             QVector<TemplateHit> roiHits;
-            if (matchTemplateImage(shot.image, needle, narrowed, &roiHits, &stats, code, message) &&
+            const bool matched = options.multiScale
+                                     ? matchTemplateImageMultiScale(shot.image, needle, narrowed,
+                                                                    &roiHits, &stats, code, message)
+                                     : matchTemplateImage(shot.image, needle, narrowed,
+                                                          &roiHits, &stats, code, message);
+            if (matched &&
                 !roiHits.isEmpty()) {
                 hits = roiHits;
                 roiCached = true;
@@ -873,7 +1133,12 @@ bool VisionService::matchImage(const QString &sessionId, const QImage &needle, c
     if (hits.isEmpty()) {
         TemplateOptions full = options;
         full.region = options.region.isNull() ? QRect() : options.region;
-        if (!matchTemplateImage(shot.image, needle, full, &hits, &stats, code, message)) return false;
+        const bool matched = options.multiScale
+                                 ? matchTemplateImageMultiScale(shot.image, needle, full,
+                                                                &hits, &stats, code, message)
+                                 : matchTemplateImage(shot.image, needle, full,
+                                                      &hits, &stats, code, message);
+        if (!matched) return false;
         searchedArea = searchArea;
         // 记住这次的位置，下一次可以先在它附近找。
         if (!hits.isEmpty()) roiCache_.store(roiKey, hits.first().rect, nowMs);
@@ -882,7 +1147,8 @@ bool VisionService::matchImage(const QString &sessionId, const QImage &needle, c
 
     QJsonArray matches;
     for (const TemplateHit &hit : hits) {
-        matches.append(matchJson(hit.rect, hit.score, QStringLiteral("opencv"), QString(), QString()));
+        matches.append(matchJson(hit.rect, hit.score, QStringLiteral("opencv"), QString(), QString(),
+                                 QString(), -1, hit.scale));
     }
 
     QJsonObject payload = capturedPayload(shot.geometry, shot.screenshotId, shot.layoutVersion);
@@ -907,6 +1173,32 @@ bool VisionService::matchImage(const QString &sessionId, const QImage &needle, c
     payload.insert(QStringLiteral("search_area"),
                    searchArea.isNull() ? 0 : searchArea.width() * searchArea.height());
     *data = payload;
+    return true;
+}
+
+bool VisionService::findImage(const QString &sessionId, const QString &name, const QRect &region,
+                              const std::atomic_bool *cancelled, QJsonObject *data,
+                              QString *code, QString *message) {
+    if (data == nullptr)
+        return failWith(code, message, "INVALID_ARGUMENT", "data 为空");
+    QImage needle;
+    QString templateId;
+    if (!loadTemplateByName(name, &needle, &templateId, code, message)) return false;
+    TemplateOptions options;
+    options.threshold = 0.88;
+    options.limit = 1;
+    options.region = region;
+    options.multiScale = true;
+    options.edge = true;
+    if (!matchImage(sessionId, needle, options, cancelled, data, code, message)) return false;
+    const auto matches = data->value(QStringLiteral("matches")).toArray();
+    if (matches.isEmpty()) {
+        options.edge = false;
+        if (!matchImage(sessionId, needle, options, cancelled, data, code, message)) return false;
+    }
+    data->insert(QStringLiteral("template_name"), name.trimmed());
+    data->insert(QStringLiteral("template_id"), templateId);
+    data->insert(QStringLiteral("source"), QStringLiteral("opencv"));
     return true;
 }
 
@@ -1201,11 +1493,35 @@ bool validTemplateId(const QString &id) {
     return true;
 }
 
+bool validTemplateName(const QString &name) {
+    const QString trimmed = name.trimmed();
+    return !trimmed.isEmpty() && trimmed.toUcs4().size() <= 64 &&
+           !trimmed.contains(QChar::Null) && !trimmed.contains(QChar('/')) &&
+           !trimmed.contains(QChar('\\'));
+}
+
+QString normalizedTemplateName(const QString &name) {
+    return name.trimmed().toCaseFolded();
+}
+
 QJsonObject readTemplateIndex() {
     QFile file(templateIndexPath());
     if (!file.open(QIODevice::ReadOnly)) return QJsonObject();
     const QJsonDocument document = QJsonDocument::fromJson(file.readAll());
     return document.isObject() ? document.object() : QJsonObject();
+}
+
+QString templateIdByName(const QString &name) {
+    const QString wanted = normalizedTemplateName(name);
+    if (wanted.isEmpty()) return {};
+    const QJsonObject index = readTemplateIndex();
+    const QJsonObject templates = index.value(QStringLiteral("templates")).toObject();
+    for (auto it = templates.begin(); it != templates.end(); ++it) {
+        const auto metadata = it.value().toObject();
+        if (normalizedTemplateName(metadata.value(QStringLiteral("name")).toString()) == wanted)
+            return it.key();
+    }
+    return {};
 }
 
 // 原子写：先写临时文件再改名，崩在中间也不会留下半个模板或半个 index。
@@ -1236,14 +1552,24 @@ QString VisionService::templatesDirectory() {
 
 bool VisionService::saveTemplate(const QString &sessionId, const QString &screenshotId, const QRect &region,
                                  TemplateOutcome *outcome, QString *code, QString *message) {
-    return saveTemplate(sessionId, screenshotId, region, false, outcome, code, message);
+    return saveTemplate(sessionId, screenshotId, region, false, QString(), outcome, code, message);
 }
 
 bool VisionService::saveTemplate(const QString &sessionId, const QString &screenshotId, const QRect &region,
                                  bool autoTighten, TemplateOutcome *outcome, QString *code, QString *message) {
+    return saveTemplate(sessionId, screenshotId, region, autoTighten, QString(), outcome, code, message);
+}
+
+bool VisionService::saveTemplate(const QString &sessionId, const QString &screenshotId, const QRect &region,
+                                 bool autoTighten, const QString &name, TemplateOutcome *outcome,
+                                 QString *code, QString *message) {
     if (outcome == nullptr) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("outcome 为空"));
     *outcome = TemplateOutcome{};
     if (sessionId.isEmpty()) return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("会话 ID 为空"));
+    const QString cleanName = name.trimmed();
+    if (!name.isEmpty() && !validTemplateName(cleanName))
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
+                    QStringLiteral("template_name 必须是 1..64 个字符且不能含路径分隔符"));
     if (region.width() <= 0 || region.height() <= 0)
         return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须有正面积"));
 
@@ -1292,6 +1618,15 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
     // 配额：数目与总量都要挡，且拒绝要明确（不静默删别人的模板）。
     QJsonObject index = readTemplateIndex();
     QJsonObject templates = index.value(QStringLiteral("templates")).toObject();
+    if (!cleanName.isEmpty()) {
+        const QString wanted = normalizedTemplateName(cleanName);
+        for (auto it = templates.begin(); it != templates.end(); ++it) {
+            const auto metadata = it.value().toObject();
+            if (normalizedTemplateName(metadata.value(QStringLiteral("name")).toString()) == wanted)
+                return failWith(code, message, QStringLiteral("TEMPLATE_NAME_EXISTS"),
+                            QStringLiteral("模板名称已存在：%1").arg(cleanName));
+        }
+    }
     qint64 totalBytes = 0;
     for (auto it = templates.begin(); it != templates.end(); ++it)
         totalBytes += static_cast<qint64>(it.value().toObject().value(QStringLiteral("bytes")).toDouble());
@@ -1326,6 +1661,7 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
                              {QStringLiteral("height"), cropArea.height()},
                              {QStringLiteral("bytes"), static_cast<double>(png.size())},
                              {QStringLiteral("scale"), scale},
+                             {QStringLiteral("name"), cleanName},
                              {QStringLiteral("created_ms"),
                               static_cast<double>(QDateTime::currentMSecsSinceEpoch())},
                          });
@@ -1339,6 +1675,7 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
     }
 
     outcome->templateId = id;
+    outcome->templateName = cleanName;
     outcome->width = cropArea.width();
     outcome->height = cropArea.height();
     outcome->sizeBytes = png.size();
@@ -1375,6 +1712,24 @@ bool VisionService::loadTemplate(const QString &templateId, QImage *image, QStri
                         .arg(loaded.width())
                         .arg(loaded.height()));
     *image = loaded;
+    return true;
+}
+
+bool VisionService::loadTemplateByName(const QString &name, QImage *image, QString *templateId,
+                                       QString *code, QString *message) const {
+    if (image == nullptr || templateId == nullptr)
+        return failWith(code, message, "INVALID_ARGUMENT", "模板名称解析输出为空");
+    *image = QImage();
+    *templateId = {};
+    const QString cleanName = name.trimmed();
+    if (!validTemplateName(cleanName))
+        return failWith(code, message, "INVALID_ARGUMENT", "template_name 必须是 1..64 个字符且不能含路径分隔符");
+    const QString id = templateIdByName(cleanName);
+    if (id.isEmpty())
+        return failWith(code, message, "TEMPLATE_NOT_FOUND",
+                    QStringLiteral("没有这个模板名称：%1").arg(cleanName));
+    if (!loadTemplate(id, image, code, message)) return false;
+    *templateId = id;
     return true;
 }
 
