@@ -8,7 +8,7 @@
 
 ## 1. 一句话状态
 
-**0.2.6 开发版**：原生窗口控件、编号 PNG、滚动、窗口管理和同窗口多步动作。修复中文 OCR 区域定位、裁剪放大坐标转换，以及平台断线误取消本机桥任务。远端使用需同步升级平台 core 白名单、MCP 与 Qt 客户端。本机可复现测试见 `docs/development.md`：6 项常规 CTest、独立真实鼠标 fixture、stdio MCP → 本机平台/HTTP 桥 → Qt → Win32 双链路。实际跨机链路、安装与卸载仍需验证；混合 DPI、GPU 窗口截取待扩大测试。
+**0.2.7 开发版**：在 0.2.6 原生窗口操作基础上，增加 MCP 重载后的会话恢复、活动续期 TTL、窗口筛选；Chromium 网页弹窗与输入控件通过 CDP 补充，文本输入可回读 DOM 值，最小化 Edge 页面可后台操作和滚动。远端使用需同步升级平台 core 白名单、MCP 与 Qt 客户端。Go 与 Qt 构建已通过；本机 CTest、实际跨机链路、安装与卸载仍需验证；混合 DPI、GPU 窗口截取待扩大测试。
 
 - 客户端：`yiuk-vision`（GDI 抓屏 / 快照 / 节流 / 设备门 / UIA / Windows OCR / OpenCV）+ `yiuk-input`（SendInput / 确定性轨迹 / 按键守卫 / 灰度变化检测）
 - 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` / `list_windows` / `window_at` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）；`press_keys` / `type_text` 原生 `input.keys` / `input.type` 优先，旧客户端回退脚本

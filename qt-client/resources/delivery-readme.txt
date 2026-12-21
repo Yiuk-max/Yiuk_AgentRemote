@@ -13,12 +13,13 @@ Yiuk Device Assist — Windows x64 绿色版
    {"mcpServers":{"yiuk":{"command":"C:/你的解压目录/yiuk-mcp.exe","args":[]}}}
    也可以直接复制客户端「设置 → Agent 集成」生成的配置。
 
-窗口操作（0.2.6）
+窗口、会话与浏览器操作（0.2.7）
 ----------------
 远程使用新工具需同步更新 Go 平台 core、操作者 yiuk-mcp 和设备端客户端。
 先用 list_windows 获取窗口句柄和进程号，inspect_window 默认只读控件，
 screenshot=true 可附带编号窗口图；按编号用 act_on_element 或 run_steps。
-scroll 可向指定窗口滚动；window_action 支持位置、尺寸及最小化/最大化/还原。
+Chromium 页面可通过 CDP 读取网页弹窗与输入控件；连接 CDP 后，最小化窗口也可执行网页操作和滚动。
+MCP 重载后可恢复本人会话；scroll 可向指定窗口滚动；window_action 支持位置、尺寸及最小化/最大化/还原。
 窗口图不是桌面点击坐标基准。结果不确定时先观察，不要自动再次提交。
 
 数据与安全
