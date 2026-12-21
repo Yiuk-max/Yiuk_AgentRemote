@@ -49,11 +49,15 @@ func approvedNativeSession(t *testing.T, operator, device *testClient, deviceID 
 	}
 	device.recv(protocol.TypeSessionRequest)
 	device.send(protocol.Message{Type: protocol.TypeApproveSession, SessionID: created.SessionID})
-	approved := operator.recv(protocol.TypeSessionStatus)
-	if approved.Status != protocol.StatusApproved {
-		t.Fatalf("session status = %s, want approved", approved.Status)
+	// 同一连接上可能还排着旧会话的续期通知，不能把它当成本次批准。
+	for _, client := range []*testClient{operator, device} {
+		status := client.recvWhere(protocol.TypeSessionStatus, func(m protocol.Message) bool {
+			return m.SessionID == created.SessionID
+		})
+		if status.Status != protocol.StatusApproved {
+			t.Fatalf("session %s status = %s, want approved", created.SessionID, status.Status)
+		}
 	}
-	device.recv(protocol.TypeSessionStatus)
 	return created.SessionID
 }
 
@@ -339,17 +343,12 @@ func TestNativeOperationCancelAndCrossSessionReuse(t *testing.T) {
 	}
 
 	// 同一 request_id 换一个会话必须被拒绝，不能跨会话复用幂等键。
+	secondID := approvedNativeSession(t, operator, device, "device-1")
+	if secondID == sessionID {
+		t.Fatal("expected a distinct second session")
+	}
 	operator.send(protocol.Message{
-		Type: protocol.TypeRequestSession, DeviceID: "device-1", Purpose: "second session",
-	})
-	second := operator.recv(protocol.TypeSessionCreated)
-	device.recv(protocol.TypeSessionRequest)
-	device.send(protocol.Message{Type: protocol.TypeApproveSession, SessionID: second.SessionID})
-	operator.recv(protocol.TypeSessionStatus)
-	device.recv(protocol.TypeSessionStatus)
-
-	operator.send(protocol.Message{
-		Type: protocol.TypeExecuteNative, SessionID: second.SessionID, RequestID: "native-cancel",
+		Type: protocol.TypeExecuteNative, SessionID: secondID, RequestID: "native-cancel",
 		Operation: "vision.find",
 	})
 	conflict := operator.recv(protocol.TypeError)
