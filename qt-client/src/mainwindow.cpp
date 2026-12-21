@@ -44,6 +44,8 @@ MainWindow::MainWindow() {
             QFrame#identityPanel { background: #f5f7fa; border: 1px solid #edf0f4; border-radius: 14px; }
             QFrame#field { background: #ffffff; border: 1px solid #cbd3de; border-radius: 14px; }
             QFrame#settingsCard { background: #ffffff; border: 1px solid #e1e7ef; border-radius: 8px; }
+            QFrame#routingRuleCard { background: #f8fafd; border: 1px solid #e5ebf2; border-radius: 7px; }
+            QFrame#routingEmptyState { background: #f8fafd; border: 1px dashed #d8e1ec; border-radius: 7px; }
             QLineEdit { border: none; background: transparent; color: #182230; font-size: 17px; selection-background-color: #b9d7ff; }
             QLineEdit#settingsField { border: 1px solid #cbd5e1; border-radius: 6px; background: #ffffff; color: #182230; font-size: 14px; padding: 8px 10px; }
             QLineEdit#settingsField:focus { border-color: #1479ed; }

@@ -55,7 +55,6 @@
 #include <QScrollArea>
 #include <QSaveFile>
 #include <QTimer>
-#include <QTableWidget>
 
 #include <atomic>
 
@@ -120,7 +119,10 @@ private:
     QLineEdit *platformAddress = nullptr;
     QCheckBox *platformTls = nullptr;
     QPushButton *platformConnectButton = nullptr;
-    QTableWidget *appRoutingTable = nullptr;
+    QVBoxLayout *appRoutingRulesLayout = nullptr;
+    QWidget *appRoutingEmptyState = nullptr;
+    QLabel *appRoutingCountLabel = nullptr;
+    QHash<QString, QString> appRoutingModes;
     QString pendingDeviceLookupCorrelationId;
     QString pendingDeviceLookupDeviceId;
     QHash<QString, quint64> nextPlatformOutputSequenceByRequest;
@@ -202,6 +204,8 @@ private:
     void loadPlatformConfig();
     void savePlatformConfig();
     void saveAppRoutingConfig();
+    void refreshAppRoutingRules();
+    void addAppRoutingRule(const QString &executable, const QString &mode);
     QString mcpExecutablePath() const;
     QString mcpSetupPromptText() const;
     bool writeMcpPlatformClientConfig(const PlatformClient::Config &platformConfig);

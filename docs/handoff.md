@@ -8,7 +8,7 @@
 
 ## 1. 一句话状态
 
-**0.2.7 开发版**：在 0.2.6 原生窗口操作基础上，增加 MCP 重载后的会话恢复、活动续期 TTL、窗口筛选；Chromium 网页弹窗与输入控件通过 CDP 补充，文本输入可回读 DOM 值，最小化 Edge 页面可后台操作和滚动。远端使用需同步升级平台 core 白名单、MCP 与 Qt 客户端。Go 与 Qt 构建已通过；本机 CTest、实际跨机链路、安装与卸载仍需验证；混合 DPI、GPU 窗口截取待扩大测试。
+**0.2.8 开发版**：在 0.2.7 基础上改进设置页的软件交互规则：只需手动输入 exe 名称，规则以卡片展示，可直接修改模式或删除；“控件优先”严格使用 UIA（受控浏览器查找仍可优先使用焦点页 DOM），不再回退 OCR。远端使用需同步升级平台 core 白名单、MCP 与 Qt 客户端。Go 与 Qt 构建已通过；本机 CTest、实际跨机链路、安装与卸载仍需验证；混合 DPI、GPU 窗口截取待扩大测试。
 
 - 客户端：`yiuk-vision`（GDI 抓屏 / 快照 / 节流 / 设备门 / UIA / Windows OCR / OpenCV）+ `yiuk-input`（SendInput / 确定性轨迹 / 按键守卫 / 灰度变化检测）
 - 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` / `list_windows` / `window_at` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）；`press_keys` / `type_text` 原生 `input.keys` / `input.type` 优先，旧客户端回退脚本

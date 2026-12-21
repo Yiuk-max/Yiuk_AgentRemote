@@ -76,7 +76,7 @@ QJsonObject MainWindow::runVisionFind(const QString &sessionId, const QJsonObjec
     if (textTarget && mode == QLatin1String("visual"))
         routedArguments.insert(QStringLiteral("source"), QStringLiteral("ocr"));
     else if (textTarget && mode == QLatin1String("structured"))
-        routedArguments.insert(QStringLiteral("source"), QStringLiteral("auto"));
+        routedArguments.insert(QStringLiteral("source"), QStringLiteral("uia"));
 
     yiuk::vision::LocateRequest request;
     QString code;
@@ -147,7 +147,7 @@ QJsonObject MainWindow::runVisionClickTarget(const QString &sessionId, const QJs
     if (textTarget && mode == QLatin1String("visual"))
         routedArguments.insert(QStringLiteral("source"), QStringLiteral("ocr"));
     else if (textTarget && mode == QLatin1String("structured"))
-        routedArguments.insert(QStringLiteral("source"), QStringLiteral("auto"));
+        routedArguments.insert(QStringLiteral("source"), QStringLiteral("uia"));
 
     yiuk::vision::ClickTargetOptions options;
     QString code;
