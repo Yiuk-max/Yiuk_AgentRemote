@@ -1,6 +1,6 @@
 # MCP 工具参考
 
-33 个工具。本文是**工具语义与使用约束的唯一依据**（原 `mcp-tools-improvement-plan.md` 已更名为本文；视觉/鼠标的两份实施计划已归档到 [`archive/`](archive/)）。
+37 个工具。本文是**工具语义与使用约束的唯一依据**（原 `mcp-tools-improvement-plan.md` 已更名为本文；视觉/鼠标的两份实施计划已归档到 [`archive/`](archive/)）。
 
 客户端缺陷与实现层问题记在仓库根 [`todo.md`](../todo.md)，本文只留工具能力缺口。
 
@@ -14,6 +14,7 @@
 | 文件 | `download_file`、`upload_file`、`list_dir`、`stat_path` |
 | 桌面 | `take_screenshot`、`click`、`move_mouse`、`drag`、`press_keys`、`type_text` |
 | 窗口 | `list_windows`（枚举顶层窗口）、`window_at`（截图坐标查窗口）、`inspect_window`（控件快照）、`act_on_element`（按编号操作）、`scroll`、`window_action`、`run_steps` |
+| 浏览器 | `browser_open`（受控启动或连接 CDP）、`browser_targets`（列出目标）、`browser_snapshot`（Accessibility 语义快照）、`browser_act`（按编号点击/写值/按键或导航） |
 | 视觉 | `find_on_screen`（UIA 文本 / OCR / OpenCV 模板或 `template_id`）、`click_target`（定位+点击一笔事务）、`save_template`（从最近一帧裁模板） |
 | 等待 | `wait`、`wait_for` |
 | 交互 | `ask_user`、`get_user_reply` |
@@ -21,9 +22,18 @@
 ## 按编号操作窗口控件
 
 1. 在已批准会话内用 `list_windows` 取得目标的十进制字符串 `handle` 与整数 `pid`。调 `inspect_window(session_id, handle, pid)`，默认不截图、不前置窗口。仅接受当前输入桌面上可见、未最小化的顶层窗口。本节工具仅走原生通道，旧端返回 `UNSUPPORTED_CLIENT`。
-2. `elements` 是扁平列表，含 `element`（如 `#2`）、`role`、`name`、`automation_id`、`enabled`、`actions`、`rect`。矩形来自 UIA 屏幕坐标，不是点击工具的截图坐标。跳过密码框、离屏项，不读取输入框的 Value 作为列表内容。`query` 匹配名称、角色或自动化 ID；`limit` 默认及最大 100，另有字节上限。`truncated:true` 表示列表不完整，可用更具体的查询缩小范围。
-3. 只使用行内列出的动作。例如 `act_on_element(session_id, snapshot_id, element="#2", action="invoke")`，或 `action="set_value", value="新标题"`（必填，允许空串清空，最多 4000 字符）。按运行时 ID、控件属性和窗口归属复查，不模拟按键或鼠标。`delivered:true` 表示 UIA 调用成功；仅设置值且读回一致时 `verified:true`，按钮仍要另查结果。遇到 `RESULT_UNKNOWN` 先观察，不能自动重试。
-4. 每个会话只保留最新控件快照，有效期 60 秒；与 `screenshot_id` 无关。一次投递消耗整张快照的写入资格。重新读取时可传 `since=上一次的 snapshot_id`，窗口、查询及 limit 必须相同。仍返回当前列表及新 ID；`diff.added/changed` 用新编号，`removed` 用旧编号，`partial` 表示至少一侧不完整（本次截断时不推断删除）。仅比较展示属性，不比较输入值。`STALE_ELEMENT` 时重新读取，不沿用旧编号；涉及验证码或人工验证时请设备所有者处理。
+2. `elements` 是兼容旧调用的扁平列表，含 `element`（如 `#2`）、`role`、`name`、`automation_id`、`enabled`、`actions`、`rect`、`parent`、`children`、`path`。矩形来自 UIA 屏幕坐标，不是点击工具的截图坐标。跳过密码框、离屏项，不读取输入框的 Value 作为列表内容。`tree` 是以 `#0` 为根的嵌套引用树；`hierarchy_complete:false` 表示父节点或当前页被截断。`query` 可按名称、角色或自动化 ID 做归一化包含匹配；`name` / `role` / `automation_id` 是 AND 组合的结构化选择器，`match=exact` 可改为精确匹配。`limit` 默认及最大 100；`offset` 从 0 开始，`total_count` / `next_offset` / `has_more` 支持遍历完整控件集。单页仍受字节上限约束，`truncated:true` 表示当前页不完整。
+3. P2 兼容状态：每个窗口快照和 `list_windows` / `window_at` 都带 `framework`（qt/electron/cef/chromium/unknown）、`uia_coordinate_space`（logical/physical/unknown）、`compatibility`（uia/uia-or-cdp/pixel）和 `pixel_fallback`。Qt UIA 的逻辑坐标按窗口 DPI 转成物理像素；Electron/CEF/Chromium 先用 UIA，若语义树不足可用 `browser_open` 连接该进程的本地 CDP 端点；unknown 或自绘窗口明确按像素/OCR/OpenCV 兜底，不把像素命中伪装成控件语义。
+4. 只使用行内列出的动作。例如 `act_on_element(session_id, snapshot_id, element="#2", action="invoke")`，或 `action="set_value", value="新标题"`（必填，允许空串清空，最多 4000 字符）。按运行时 ID、控件属性和窗口归属复查，不模拟按键或鼠标。`delivered:true` 表示 UIA 调用成功；仅设置值且读回一致时 `verified:true`，按钮仍要另查结果。遇到 `RESULT_UNKNOWN` 先观察，不能自动重试。
+5. 每个会话只保留最新控件快照，有效期 60 秒；与 `screenshot_id` 无关。一次投递消耗整张快照的写入资格。重新读取时可传 `since=上一次的 snapshot_id`，窗口、查询及 limit 必须相同。仍返回当前列表及新 ID；`diff.added/changed` 用新编号，`removed` 用旧编号，`partial` 表示至少一侧不完整（本次截断时不推断删除）。仅比较展示属性，不比较输入值。`STALE_ELEMENT` 时重新读取，不沿用旧编号；涉及验证码或人工验证时请设备所有者处理。
+
+## 浏览器 CDP 自动化
+
+1. `browser_open(session_id, endpoint?)`：给 `endpoint` 时连接已有的本机回环 `http://127.0.0.1:PORT` / `https://localhost:PORT` CDP 端点；省略时启动设备上的 Chrome、Edge 或 Chromium，使用独立临时用户目录和 `--remote-debugging-address=127.0.0.1`。返回 `browser_id`、归一化 `endpoint` 与首个 page target。
+2. `browser_targets(session_id, type=page|all)`：列出当前会话绑定的 CDP targets；每项含 `target_id`、title、url、type 与 `web_socket_url`。
+3. `browser_snapshot(session_id, target_id?, query?, name?, role?, match?, limit?, offset?)`：读取目标的 Accessibility 树。`query` 横跨 name、role、description、value；`name` / `role` 为 AND 组合；`match=exact` 改为精确匹配。返回 `snapshot_id`、扁平 `elements`、`parent/children/path`、嵌套 `tree`、分页字段和 `hierarchy_complete`。`backend_node_id` 只用于当前快照，不是跨会话或跨页面的持久引用。
+4. `browser_act(session_id, snapshot_id, element, action)`：`click` 调用 DOM 元素；`set_value` 写值并派发 input/change；`press` 先聚焦再发送 keyDown/keyUp。导航用 `action="navigate", url, target_id?`，不需要快照。快照只消费一次；操作失败或结果未知时先重新 snapshot，不自动重试。
+5. 仅允许本机回环 CDP；浏览器状态和快照按会话隔离。浏览器进程不由平台管理，关闭会话只清除设备端状态，不强制杀浏览器。CDP 页面可用性、跨域 iframe 与受保护页面仍需真机验证；没有语义节点时应返回明确错误，不回退到桌面坐标。
 
 ### 窗口图、滚动与窗口管理
 
@@ -143,7 +153,7 @@
   缓存键含模板像素摘要、阈值、region 与桌面布局版本，TTL 10 秒。`click_target` **不用**缓存——
   歧义判断必须基于全域。
 - **错误自带现场**。失败回复带 `hint`（下一步建议）和 `data.devices`（最多 20 台在线设备）。
-- **`list_windows` / `window_at` 只走原生通道**。窗口枚举与坐标查窗口是设备本地能力（物理屏幕坐标、进程名、前台/最小化状态），脚本做不到，旧客户端返回 `UNSUPPORTED_CLIENT`。两者只读、幂等，不会移动或激活窗口。`list_windows` 默认排除不可见窗口（`include_hidden: true` 时包含），`limit` 1–500（默认 200），结果带 `count` / `truncated` / `coordinate_space:"screen"`。`window_at` 的 `x`/`y` 与 `click` 同一坐标基准（最近一张 `take_screenshot` 的像素，可选 `screenshot_id` 固定基准），设备换算成物理坐标后用 `WindowFromPoint` 返回该点下的顶层窗口，附 `screen_x` / `screen_y`；没有截图返回 `SCREENSHOT_REQUIRED`，坐标越界返回 `INVALID_ARGUMENT`。每个窗口的 `rect` 是物理屏幕坐标 `[left,top,right,bottom]`，`handle` 是十进制字符串，`pid` / `process_name` 用于进程归属（打不开进程时 `process_name` 为空串）。
+- **`list_windows` / `window_at` 只走原生通道**。窗口枚举与坐标查窗口是设备本地能力（物理屏幕坐标、进程名、前台/最小化状态），脚本做不到，旧客户端返回 `UNSUPPORTED_CLIENT`。两者只读、幂等，不会移动或激活窗口。`list_windows` 默认排除不可见窗口（`include_hidden: true` 时包含），`limit` 1–500（默认 200），结果带 `count` / `truncated` / `coordinate_space:"screen"`。`window_at` 的 `x`/`y` 与 `click` 同一坐标基准（最近一张 `take_screenshot` 的像素，可选 `screenshot_id` 固定基准），设备换算成物理坐标后用 `WindowFromPoint` 返回该点下的顶层窗口，附 `screen_x` / `screen_y`；没有截图返回 `SCREENSHOT_REQUIRED`，坐标越界返回 `INVALID_ARGUMENT`。每个窗口的 `rect` 是物理屏幕坐标 `[left,top,right,bottom]`，`handle` 是十进制字符串，`pid` / `process_name` 用于进程归属（打不开进程时 `process_name` 为空串）；另带 `framework`、`uia_coordinate_space`、`compatibility` 与 `pixel_fallback`。
 - **schema 是唯一校验来源**。`validateInput` 直接把 `InputSchema` 交给 JSON Schema 校验器，不再手写一遍约束。
 - **分发走注册表**。agenttools 分本地工具（`localTools`）、组合工具（`composedTools`）、后端工具（`BackendTools()`）三层；`TestEveryToolHasExactlyOneHandler` 与 `TestEveryBackendToolHasAHandler` 拦“加了工具忘实现”。
 

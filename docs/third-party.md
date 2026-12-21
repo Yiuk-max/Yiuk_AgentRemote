@@ -10,7 +10,7 @@ Windows 绿色包包含三个 exe、Qt 运行库、使用说明、构建信息�
 
 | 组件 | 版本 | 许可证 | 怎么进来的 |
 | --- | --- | --- | --- |
-| Qt（Core / Gui / Widgets / Network / Svg） | 6.11.1 | LGPL-3.0（或商业许可） | `windeployqt` 拷贝动态库；不修改 Qt 源码，允许用户替换 DLL |
+| Qt（Core / Gui / Widgets / Network / WebSockets / Svg） | 6.11.1 | LGPL-3.0（或商业许可） | `windeployqt` 拷贝动态库；不修改 Qt 源码，允许用户替换 DLL |
 | Qt 插件（platforms / styles / imageformats / tls / generic） | 6.11.1 | 同上 | 同上 |
 | MinGW-w64 运行库（`libgcc_s_seh-1` / `libstdc++-6` / `libwinpthread-1`） | GCC 13.1.0 | GPL-3.0 **+ GCC Runtime Library Exception** | 编译器自带，随 exe 分发属例外条款覆盖 |
 | OpenCV（core / imgproc / zlib） | 4.12.0 | Apache-2.0 | **静态**链接进 `yiuk-device-assist.exe`（灰度模板匹配），因此发布说明需要附 Apache-2.0 声明 |

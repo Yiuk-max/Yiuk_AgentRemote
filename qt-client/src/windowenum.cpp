@@ -1,4 +1,5 @@
 #include "windowenum.h"
+#include "vision/framework.h"
 
 #include <QJsonArray>
 #include <QRect>
@@ -66,6 +67,9 @@ struct WindowRecord {
     QString className;
     quint32 pid = 0;
     QString processName;
+    QString framework;
+    QString uiaCoordinateSpace;
+    QString compatibility;
     QRect rect;
     bool minimized = false;
     bool visible = false;
@@ -81,6 +85,10 @@ WindowRecord describeWindow(HWND hwnd) {
     GetWindowThreadProcessId(hwnd, &pid);
     record.pid = quint32(pid);
     record.processName = processNameFor(record.pid);
+    const auto framework = yiuk::vision::detectWindowFramework(quintptr(hwnd), record.pid);
+    record.framework = yiuk::vision::frameworkName(framework);
+    record.uiaCoordinateSpace = yiuk::vision::uiaCoordinateSpace(framework);
+    record.compatibility = yiuk::vision::compatibilityFor(framework);
     record.rect = windowRect(hwnd);
     record.minimized = IsIconic(hwnd) != FALSE;
     record.visible = IsWindowVisible(hwnd) != FALSE;
@@ -95,6 +103,10 @@ QJsonObject recordToJson(const WindowRecord &record) {
         {QStringLiteral("class"), record.className},
         {QStringLiteral("pid"), qint64(record.pid)},
         {QStringLiteral("process_name"), record.processName},
+        {QStringLiteral("framework"), record.framework},
+        {QStringLiteral("uia_coordinate_space"), record.uiaCoordinateSpace},
+        {QStringLiteral("compatibility"), record.compatibility},
+        {QStringLiteral("pixel_fallback"), true},
         {QStringLiteral("rect"), QJsonArray{record.rect.left(), record.rect.top(),
                                             record.rect.left() + record.rect.width(),
                                             record.rect.top() + record.rect.height()}},

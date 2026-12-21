@@ -32,15 +32,19 @@ const (
 
 // windowEntry 是 list_windows 的每个元素，也是 window_at 返回的窗口描述。
 type windowEntry struct {
-	Handle      string `json:"handle"`
-	Title       string `json:"title"`
-	Class       string `json:"class"`
-	PID         int64  `json:"pid"`
-	ProcessName string `json:"process_name"`
-	Rect        []int  `json:"rect"`
-	Minimized   bool   `json:"minimized"`
-	Visible     bool   `json:"visible"`
-	Foreground  bool   `json:"foreground"`
+	Handle             string `json:"handle"`
+	Title              string `json:"title"`
+	Class              string `json:"class"`
+	PID                int64  `json:"pid"`
+	ProcessName        string `json:"process_name"`
+	Framework          string `json:"framework"`
+	UIACoordinateSpace string `json:"uia_coordinate_space"`
+	Compatibility      string `json:"compatibility"`
+	PixelFallback      bool   `json:"pixel_fallback"`
+	Rect               []int  `json:"rect"`
+	Minimized          bool   `json:"minimized"`
+	Visible            bool   `json:"visible"`
+	Foreground         bool   `json:"foreground"`
 }
 
 func (c *Core) listWindows(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -133,21 +137,25 @@ func (c *Core) windowAt(ctx context.Context, raw json.RawMessage) (any, error) {
 			Message: "window.at did not return a usable window"}
 	}
 	response := map[string]any{
-		"session_id":       input.SessionID,
-		"x":                input.X,
-		"y":                input.Y,
-		"screen_x":         result.ScreenX,
-		"screen_y":         result.ScreenY,
-		"handle":           result.Handle,
-		"title":            result.Title,
-		"class":            result.Class,
-		"pid":              result.PID,
-		"process_name":     result.ProcessName,
-		"rect":             result.Rect,
-		"minimized":        result.Minimized,
-		"visible":          result.Visible,
-		"foreground":       result.Foreground,
-		"coordinate_space": "screen",
+		"session_id":           input.SessionID,
+		"x":                    input.X,
+		"y":                    input.Y,
+		"screen_x":             result.ScreenX,
+		"screen_y":             result.ScreenY,
+		"handle":               result.Handle,
+		"title":                result.Title,
+		"class":                result.Class,
+		"pid":                  result.PID,
+		"process_name":         result.ProcessName,
+		"framework":            result.Framework,
+		"uia_coordinate_space": result.UIACoordinateSpace,
+		"compatibility":        result.Compatibility,
+		"pixel_fallback":       result.PixelFallback,
+		"rect":                 result.Rect,
+		"minimized":            result.Minimized,
+		"visible":              result.Visible,
+		"foreground":           result.Foreground,
+		"coordinate_space":     "screen",
 	}
 	if id := strings.TrimSpace(input.ScreenshotID); id != "" {
 		response["screenshot_id"] = id
@@ -317,6 +325,14 @@ func validWindowObservation(data map[string]any, limit float64) bool {
 		data["count"] != float64(len(elements)) || float64(len(elements)) > limit {
 		return false
 	}
+	framework, frameworkOK := data["framework"].(string)
+	uiaSpace, uiaSpaceOK := data["uia_coordinate_space"].(string)
+	compatibility, compatibilityOK := data["compatibility"].(string)
+	_, pixelFallbackOK := data["pixel_fallback"].(bool)
+	if !frameworkOK || !uiaSpaceOK || !compatibilityOK || !pixelFallbackOK ||
+		framework == "" || uiaSpace == "" || compatibility == "" {
+		return false
+	}
 	for i, raw := range elements {
 		row, _ := raw.(map[string]any)
 		rect, _ := row["rect"].([]any)
@@ -335,6 +351,121 @@ func validWindowObservation(data map[string]any, limit float64) bool {
 			if action != "invoke" && action != "set_value" {
 				return false
 			}
+		}
+		if parent, present := row["parent"]; present {
+			ref, ok := parent.(string)
+			if !ok || !validHierarchyRef(ref, true) {
+				return false
+			}
+		}
+		if children, present := row["children"]; present {
+			items, ok := children.([]any)
+			if !ok {
+				return false
+			}
+			for _, child := range items {
+				ref, ok := child.(string)
+				if !ok || !validHierarchyRef(ref, false) {
+					return false
+				}
+			}
+		}
+		if path, present := row["path"]; present {
+			items, ok := path.([]any)
+			if !ok {
+				return false
+			}
+			for _, node := range items {
+				ref, ok := node.(string)
+				if !ok || !validHierarchyRef(ref, true) {
+					return false
+				}
+			}
+		}
+		if offset, present := data["offset"]; present {
+			value, ok := offset.(float64)
+			if !ok || value != float64(int(value)) || value < 0 || value > 5000 {
+				return false
+			}
+		}
+		if total, present := data["total_count"]; present {
+			value, ok := total.(float64)
+			if !ok || value != float64(int(value)) || value < float64(len(elements)) {
+				return false
+			}
+		}
+		if next, present := data["next_offset"]; present {
+			value, ok := next.(float64)
+			if !ok || value != float64(int(value)) || value < 0 {
+				return false
+			}
+		}
+		if hasMore, present := data["has_more"]; present {
+			if _, ok := hasMore.(bool); !ok {
+				return false
+			}
+		}
+		if offset, offsetPresent := data["offset"].(float64); offsetPresent {
+			if next, nextPresent := data["next_offset"].(float64); nextPresent && next != offset+float64(len(elements)) {
+				return false
+			}
+			if total, totalPresent := data["total_count"].(float64); totalPresent {
+				if next, nextPresent := data["next_offset"].(float64); nextPresent {
+					if hasMore, hasPresent := data["has_more"].(bool); hasPresent && hasMore != (next < total) {
+						return false
+					}
+				}
+			}
+		}
+	}
+	if hierarchy, present := data["hierarchy_complete"]; present {
+		if _, ok := hierarchy.(bool); !ok {
+			return false
+		}
+	}
+	if tree, present := data["tree"]; present {
+		if !validHierarchyTree(tree) {
+			return false
+		}
+	}
+	return true
+}
+
+func validHierarchyRef(ref string, allowRoot bool) bool {
+	if allowRoot && ref == "#0" {
+		return true
+	}
+	if len(ref) < 2 || ref[0] != '#' {
+		return false
+	}
+	n, err := strconv.Atoi(ref[1:])
+	return err == nil && n >= 1 && n <= 100
+}
+
+func validHierarchyTree(raw any) bool {
+	return validHierarchyTreeLevel(raw, true, 0)
+}
+
+func validHierarchyTreeLevel(raw any, allowRoot bool, depth int) bool {
+	if depth > 64 {
+		return false
+	}
+	nodes, ok := raw.([]any)
+	if !ok {
+		return false
+	}
+	for _, rawNode := range nodes {
+		node, ok := rawNode.(map[string]any)
+		if !ok {
+			return false
+		}
+		ref, ok := node["element"].(string)
+		if !ok || !validHierarchyRef(ref, allowRoot) {
+			return false
+		}
+		children, ok := node["children"].([]any)
+		if !ok || !validHierarchyTreeLevel(children, false, depth+1) {
+			return false
 		}
 	}
 	return true

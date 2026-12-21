@@ -1,6 +1,6 @@
 # Pi 电脑操作插件与 Yiuk：迁移评估
 
-> 评估基线：Yiuk `7506270`（Qt 0.2.4），本机 `dsh-plugin-computer-use` 2.7.1、`@trycua/cua-driver` 0.47.24（Windows x64）。下文记录最初提案。现已在源码中落地 `inspect_window`（含编号窗口图）、`act_on_element`、`scroll`、`window_action` 和 `run_steps`，未改变 `click_target` 入参；未引入 Cua。现有契约见 [MCP 工具参考](mcp-tools.md)。
+> 评估基线：Yiuk `7506270`（Qt 0.2.4），本机 `dsh-plugin-computer-use` 2.7.1、`@trycua/cua-driver` 0.47.24（Windows x64）。下文记录最初提案。现已在源码中落地 P0 `inspect_window`（编号窗口图、扁平控件、父子关系、嵌套树、结构化语义筛选和分页）、`act_on_element`、`scroll`、`window_action` 和 `run_steps`；P1 已落地设备端受控 Chrome/Edge/CDP 的 `browser_open`、`browser_targets`、`browser_snapshot` 和 `browser_act`；P2 已落地 Qt/Electron/CEF/Chromium/unknown 框架识别、Qt UIA DPI 坐标换算和像素兜底状态。未改变 `click_target` 入参；未引入 Cua。现有契约见 [MCP 工具参考](mcp-tools.md)。
 
 **建议保留 Yiuk 远程通道和 Qt 执行器，先移植插件的窗口控件列表、编号引用和动作反馈。** 本机 Pi 自动化直接用插件；若确实需要遮挡窗口操作或浏览器 DOM，再在被控设备上试验可选的 Cua 后端。不把整套依赖塞进默认安装包。
 
@@ -47,11 +47,11 @@
 
 ### 1. 先读窗口，不新增写能力
 
-- 复用 `list_windows` 的十进制字符串 `handle` 与 `pid`。新增只读 `inspect_window` → `window.inspect`，首版仅返回指定窗口的**扁平控件列表**，含 `snapshot_id`、编号、角色、名称、可用动作、启用状态和 `truncated`。不激活、不还原、不默认抓屏或回传输入框值，跳过密码控件。窗口已换进程或不可读时明确失败，不悄悄改查前台。
-- [textlocator.cpp](../qt-client/src/vision/textlocator.cpp#L327) 的 `forSelectedControls` 当前从 `GetForegroundWindow()` 取根，`FindAll(TreeScope_Descendants)` 是扁平结果，且先执行 `FindAll` 才在循环里检查预算。抽出指定根的遍历，旧入口行为不变。先测大型树的首次查询耗时，不能把 300 ms 循环预算当作整次 COM 调用的硬截止。层级路径后续用有界遍历补齐。
+- 复用 `list_windows` 的十进制字符串 `handle` 与 `pid`。只读 `inspect_window` → `window.inspect` 已返回指定窗口的扁平控件列表、`parent/children/path`、嵌套 `tree`、`snapshot_id`、编号、角色、名称、可用动作、启用状态、分页字段和 `truncated`。不激活、不还原、不默认抓屏或回传输入框值，跳过密码控件。窗口已换进程或不可读时明确失败，不悄悄改查前台。
+- [textlocator.cpp](../qt-client/src/vision/textlocator.cpp#L327) 的前台文本定位仍保留扁平 UIA 遍历；指定窗口的 `windowcontrols.cpp` 已复用控制视图缓存、父节点 walker 和有界分页，返回 `parent/children/path/tree`。大型树的首次 COM 查询仍需真机测量，不能把循环预算当作整次调用的硬截止。
 - 接线：[catalog.go](../internal/agenttools/catalog.go) 与 [desktop_window_tools.go](../internal/agenttools/desktop_window_tools.go) → [Go 原生白名单](../internal/platform/core/handler_native.go) → [Qt 注册与回包](../qt-client/src/platformevents.cpp#L679)。注册后由 [nativeops.cpp](../qt-client/src/nativeops.cpp) 汇总能力。旧端不支持时返回 `UNSUPPORTED_CLIENT`，不改旧工具语义。
 - 本机桥 [InvokeNative](../internal/localbridge/client.go#L114) → [runLocalNative](../qt-client/src/localtools.cpp#L359) 与远程通道共用 Qt 分发器。先经已授权的本机桥验证，再做远程回归；两条路径都要清理快照。
-- 建议首版最多返回 100 个可操作节点，支持 `query`，以完整信封编码后不超过 24 KiB 为目标。更严格的约束是 [Qt 原生信封上限 32 KiB](../qt-client/src/nativeops.h#L60)，而不是平台默认帧上限 256 KiB。超预算时按完整节点截断并标明 `truncated`；图片沿用下载通道。活动面板目前显示信封前 400 字符，新操作应只显示数量、状态等摘要。
+- 每页最多返回 100 个可操作节点，支持 `query`、结构化选择器与 `offset` 分页；以完整信封编码后不超过 24 KiB 为目标。更严格的约束是 [Qt 原生信封上限 32 KiB](../qt-client/src/nativeops.h#L60)，而不是平台默认帧上限 256 KiB。超预算时按完整节点截断并标明 `truncated`；图片沿用下载通道。活动面板目前显示信封前 400 字符，新操作应只显示数量、状态等摘要。
 
 ### 2. 再按引用操作和验证
 

@@ -64,6 +64,9 @@
 
 class PowerShellRunner;
 class NativeOperationDispatcher;
+namespace yiuk::browser {
+class BrowserClient;
+}
 namespace yiuk::vision {
 class VisionService;
 }
@@ -128,6 +131,8 @@ private:
     NativeOperationDispatcher *nativeOps = nullptr;
     // 抓屏 / 视觉重操作的唯一入口：会话级互斥、最小间隔、快照与临时文件。
     yiuk::vision::VisionService *vision = nullptr;
+    // 浏览器 CDP 受控后端：会话级端点与快照，所有页面操作走白名单原生操作。
+    yiuk::browser::BrowserClient *browser = nullptr;
     QSet<QString> nativeRequestIds;
     QHash<QString, bool> activeFileDownloads;
     struct FileUploadState {

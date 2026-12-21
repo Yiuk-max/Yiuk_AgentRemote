@@ -7,7 +7,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network WebSockets)
 
 # 视觉/抓屏公共库。设备端、互操作程序与测试程序共用同一份实现，
 # 避免 screenshot_id、坐标基准与临时截图生命周期出现两套互相矛盾的逻辑。
@@ -25,6 +25,8 @@ add_library(yiuk-vision STATIC
     src/vision/uiacom.h
     src/vision/windowcontrols.cpp
     src/vision/windowcontrols.h
+    src/vision/framework.cpp
+    src/vision/framework.h
     src/vision/windowimage.h
     src/vision/windowimage.cpp
     src/vision/templatematcher.cpp
@@ -47,12 +49,22 @@ target_link_libraries(yiuk-vision PUBLIC Qt6::Gui yiuk-input)
 if(WIN32)
     # 抓屏走 GDI，文本定位走 UIA（COM），OCR 走 WinRT（windowsapp / combase）：
     # MinGW 下这些系统库必须显式链接，否则 WindowsCreateString / RoInitialize 会未定义。
-    target_link_libraries(yiuk-vision PUBLIC gdi32 user32 ole32 oleaut32 uuid windowsapp)
+    target_link_libraries(yiuk-vision PUBLIC gdi32 user32 ole32 oleaut32 uuid windowsapp psapi)
     # NOMINMAX 防止 windows.h 的 min/max 宏破坏 std::max；UIA 需要 _WIN32_WINNT >= Win7。
     target_compile_definitions(yiuk-vision PRIVATE
         UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 endif()
 set_target_properties(yiuk-vision PROPERTIES FOLDER "libs")
+
+# 浏览器 CDP 客户端：只在设备端本地运行，使用受控的 Chrome/Edge
+# 远程调试端口；不把 Node 或第三方驱动塞进默认发布包。
+add_library(yiuk-browser STATIC
+    src/browser/browserclient.cpp
+    src/browser/browserclient.h
+)
+target_include_directories(yiuk-browser PUBLIC src)
+target_link_libraries(yiuk-browser PUBLIC Qt6::Core Qt6::Network Qt6::WebSockets yiuk-vision)
+set_target_properties(yiuk-browser PROPERTIES FOLDER "libs")
 
 # OpenCV：P0 已经在 spike/vision 里用同一套 MinGW 静态构建（core + imgproc）。
 # 找不到就关闭图像模板匹配（编译期 YIUK_HAS_OPENCV 区分，运行时返回 UNSUPPORTED_OPERATION），
@@ -184,7 +196,7 @@ if(MINGW)
 endif()
 add_dependencies(yiuk-device-assist yiuk-activity-panel)
 
-target_link_libraries(yiuk-device-assist PRIVATE Qt6::Widgets Qt6::Network yiuk-vision yiuk-input)
+target_link_libraries(yiuk-device-assist PRIVATE Qt6::Widgets Qt6::Network Qt6::WebSockets yiuk-vision yiuk-browser yiuk-input)
 
 # 将 CMake 项目版本提供给界面，确保支持报告始终注明当前运行的客户端版本
 target_compile_definitions(yiuk-device-assist PRIVATE YIUK_CLIENT_VERSION="${PROJECT_VERSION}")
@@ -261,10 +273,18 @@ if(YIUK_BUILD_TESTS)
     target_include_directories(yiuk-localbridge-test PRIVATE src)
     target_link_libraries(yiuk-localbridge-test PRIVATE Qt6::Network)
 
+    qt_add_executable(yiuk-browser-test tests/browser_test.cpp)
+    set_target_properties(yiuk-browser-test PROPERTIES WIN32_EXECUTABLE FALSE)
+    target_link_libraries(yiuk-browser-test PRIVATE yiuk-browser)
+
+    qt_add_executable(yiuk-framework-test tests/framework_test.cpp)
+    set_target_properties(yiuk-framework-test PROPERTIES WIN32_EXECUTABLE FALSE)
+    target_link_libraries(yiuk-framework-test PRIVATE yiuk-vision)
+
     # CTest：把不依赖"看着桌面"的测试接进来（CI 上 ctest 要能跑）。
     # click-target 会真的动鼠标：拿不到前台窗口时它返回 2，CTest 按 SKIP 计（红色只在真失败时）。
     enable_testing()
-    foreach(YIUK_CTEST_TARGET yiuk-vision-test yiuk-input-test yiuk-nativeops-test yiuk-localbridge-test yiuk-platform-link-test)
+    foreach(YIUK_CTEST_TARGET yiuk-vision-test yiuk-input-test yiuk-nativeops-test yiuk-localbridge-test yiuk-browser-test yiuk-framework-test yiuk-platform-link-test)
         add_test(NAME ${YIUK_CTEST_TARGET} COMMAND ${YIUK_CTEST_TARGET})
     endforeach()
     add_test(NAME yiuk-windowcontrols-test COMMAND yiuk-windowcontrols-test)

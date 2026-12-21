@@ -2,6 +2,7 @@
 #include "windowimage.h"
 
 #include "failure.h"
+#include "framework.h"
 #include "textlocator.h"
 
 #include <QJsonArray>
@@ -10,6 +11,7 @@
 #include <QUuid>
 #include <QThread>
 #include <QSet>
+#include <QHash>
 
 #include "uiacom.h"
 
@@ -46,10 +48,32 @@ quint64 windowOwner(HWND window, DWORD pid, bool allowMinimized = false) {
     return ok ? (quint64(start.dwHighDateTime) << 32) | start.dwLowDateTime : 0;
 }
 
+QByteArray runtimeId(IUIAutomationElement *item, bool cached = true) {
+    VARIANT v;
+    VariantInit(&v);
+    QByteArray id;
+    const HRESULT got = cached ? item->GetCachedPropertyValue(UIA_RuntimeIdPropertyId, &v) :
+                                 item->GetCurrentPropertyValue(UIA_RuntimeIdPropertyId, &v);
+    if (SUCCEEDED(got) &&
+        v.vt == (VT_ARRAY | VT_I4) && v.parray && SafeArrayGetDim(v.parray) == 1) {
+        const ULONG n = v.parray->rgsabound[0].cElements;
+        void *raw = nullptr;
+        if (n && n <= 128 && SafeArrayGetElemsize(v.parray) == sizeof(LONG) &&
+            SUCCEEDED(SafeArrayAccessData(v.parray, &raw))) {
+            id = QByteArray(static_cast<const char *>(raw), n * sizeof(LONG));
+            SafeArrayUnaccessData(v.parray);
+        }
+    }
+    VariantClear(&v);
+    return id;
+}
+
 struct Controls {
     ComScope com;
     ComPtr<IUIAutomation> automation;
     ComPtr<IUIAutomationElementArray> array;
+    ComPtr<IUIAutomationTreeWalker> walker;
+    QByteArray rootId;
     int length = 0;
 
     // One cross-process cache request, not a dozen synchronous RPCs per control. Do not
@@ -69,27 +93,18 @@ struct Controls {
                 UIA_IsValuePatternAvailablePropertyId, UIA_ValueIsReadOnlyPropertyId}) {
             if (FAILED(cache->AddProperty(id))) return false;
         }
-        return SUCCEEDED(root->FindAllBuildCache(TreeScope_Descendants, filter.get(), cache.get(), array.out())) &&
-               array && SUCCEEDED(array->get_Length(&length));
+        if (!SUCCEEDED(root->FindAllBuildCache(TreeScope_Descendants, filter.get(), cache.get(), array.out())) ||
+            !array || FAILED(array->get_Length(&length))) return false;
+        if (FAILED(automation->get_ControlViewWalker(walker.out())) || !walker) return false;
+        rootId = runtimeId(root.get(), false);
+        return true;
     }
 };
 
-QByteArray runtimeId(IUIAutomationElement *item) {
-    VARIANT v;
-    VariantInit(&v);
-    QByteArray id;
-    if (SUCCEEDED(item->GetCachedPropertyValue(UIA_RuntimeIdPropertyId, &v)) &&
-        v.vt == (VT_ARRAY | VT_I4) && v.parray && SafeArrayGetDim(v.parray) == 1) {
-        const ULONG n = v.parray->rgsabound[0].cElements;
-        void *raw = nullptr;
-        if (n && n <= 128 && SafeArrayGetElemsize(v.parray) == sizeof(LONG) &&
-            SUCCEEDED(SafeArrayAccessData(v.parray, &raw))) {
-            id = QByteArray(static_cast<const char *>(raw), n * sizeof(LONG));
-            SafeArrayUnaccessData(v.parray);
-        }
-    }
-    VariantClear(&v);
-    return id;
+QByteArray parentRuntimeId(IUIAutomationElement *item, IUIAutomationTreeWalker *walker) {
+    ComPtr<IUIAutomationElement> parent;
+    if (!walker || FAILED(walker->GetParentElement(item, parent.out())) || !parent) return {};
+    return runtimeId(parent.get(), false);
 }
 
 bool cachedFlag(IUIAutomationElement *item, PROPERTYID property, bool expected = true) {
@@ -101,7 +116,7 @@ bool cachedFlag(IUIAutomationElement *item, PROPERTYID property, bool expected =
     return match;
 }
 
-QJsonObject describe(IUIAutomationElement *item, bool *partial = nullptr) {
+QJsonObject describe(IUIAutomationElement *item, bool *partial = nullptr, double scale = 1.0) {
     BOOL password = TRUE, offscreen = TRUE, enabled = FALSE;
     CONTROLTYPEID type = 0;
     RECT rect{};
@@ -125,19 +140,56 @@ QJsonObject describe(IUIAutomationElement *item, bool *partial = nullptr) {
         cachedFlag(item, UIA_ValueIsReadOnlyPropertyId, false)) actions.append("set_value");
     if (actions.isEmpty() && label.isEmpty() && automationId.isEmpty()) return {};
     const QString role = controlTypeName(type);
+    const int left = qRound(rect.left * scale), top = qRound(rect.top * scale);
+    const int right = qRound(rect.right * scale), bottom = qRound(rect.bottom * scale);
     return {{"name", label}, {"role", role.isEmpty() ? QStringLiteral("Unknown") : role},
             {"automation_id", automationId}, {"enabled", bool(enabled)}, {"actions", actions},
-            {"rect", QJsonArray{int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)}}};
+            {"rect", QJsonArray{left, top, right, bottom}}};
 }
 
-bool matches(const QJsonObject &row, const QString &query) {
-    if (query.isEmpty()) return true;
-    for (const char *key : {"name", "role", "automation_id"})
-        if (normalizeText(row.value(key).toString()).contains(query)) return true;
-    return false;
+struct Selector {
+    QString query, name, role, automationId, match;
+};
+
+bool fieldMatches(const QString &value, const QString &needle, const QString &match) {
+    const QString normalized = normalizeText(value);
+    return match == "exact" ? normalized == needle : normalized.contains(needle);
+}
+
+bool matches(const QJsonObject &row, const Selector &selector) {
+    if (!selector.query.isEmpty()) {
+        bool found = false;
+        for (const char *key : {"name", "role", "automation_id"})
+            found = found || fieldMatches(row.value(key).toString(), selector.query, selector.match);
+        if (!found) return false;
+    }
+    if (!selector.name.isEmpty() && !fieldMatches(row.value("name").toString(), selector.name, selector.match))
+        return false;
+    if (!selector.role.isEmpty() && !fieldMatches(row.value("role").toString(), selector.role, selector.match))
+        return false;
+    if (!selector.automationId.isEmpty() &&
+        !fieldMatches(row.value("automation_id").toString(), selector.automationId, selector.match))
+        return false;
+    return true;
 }
 
 QString ref(int index) { return QStringLiteral("#%1").arg(index + 1); }
+
+QJsonArray hierarchyPath(const QVector<int> &parents, int index, bool *complete) {
+    QVector<int> chain;
+    QSet<int> seen;
+    int cursor = index;
+    while (cursor >= 0 && !seen.contains(cursor)) {
+        seen.insert(cursor);
+        chain.prepend(cursor);
+        cursor = parents.at(cursor);
+    }
+    if (cursor >= 0) *complete = false;
+    QJsonArray path;
+    path.append("#0");
+    for (int node : chain) path.append(ref(node));
+    return path;
+}
 
 bool stale(QString *code, QString *message) {
     return failWith(code, message, "STALE_ELEMENT", QStringLiteral("控件或快照已失效，请重新 inspect_window"));
@@ -145,13 +197,77 @@ bool stale(QString *code, QString *message) {
 
 }  // namespace
 
+void WindowControls::buildHierarchy(Snapshot *snapshot, const QByteArray &rootId) {
+    const int count = snapshot->ids.size();
+    QHash<QByteArray, int> indexes;
+    for (int i = 0; i < count; ++i) indexes.insert(snapshot->ids.at(i), i);
+    QVector<int> parents(count, -1);
+    QVector<int> depths(count, 0);
+    QVector<QJsonArray> childRefs(count);
+    QJsonArray rootChildren;
+    bool complete = !snapshot->truncated;
+    for (int i = 0; i < count; ++i) {
+        const QByteArray &parentId = snapshot->parentIds.at(i);
+        const int parent = indexes.value(parentId, -1);
+        if (parent >= 0) {
+            parents[i] = parent;
+            childRefs[parent].append(ref(i));
+        } else if (parentId != rootId) {
+            complete = false;
+        }
+    }
+    for (int i = 0; i < count; ++i) {
+        int cursor = i;
+        int depth = 0;
+        QSet<int> seen;
+        while (cursor >= 0 && depth < maxNodes && !seen.contains(cursor)) {
+            seen.insert(cursor);
+            cursor = parents.at(cursor);
+            ++depth;
+        }
+        if (cursor >= 0) complete = false;
+        depths[i] = depth;
+    }
+    QHash<int, QJsonObject> nodes;
+    for (int i = 0; i < count; ++i)
+        nodes.insert(i, QJsonObject{{"element", ref(i)}, {"children", QJsonArray()}});
+    for (int depth = maxNodes; depth >= 0; --depth) {
+        for (int i = 0; i < count; ++i) {
+            if (depths.at(i) != depth) continue;
+            auto node = nodes.value(i);
+            const int parent = parents.at(i);
+            if (parent >= 0) {
+                auto parentNode = nodes.value(parent);
+                auto children = parentNode.value("children").toArray();
+                children.append(node);
+                parentNode.insert("children", children);
+                nodes.insert(parent, parentNode);
+            } else {
+                rootChildren.append(node);
+            }
+        }
+    }
+    snapshot->tree = QJsonArray{QJsonObject{{"element", "#0"}, {"children", rootChildren}}};
+    snapshot->hierarchyComplete = complete;
+    snapshot->hierarchy = QJsonArray();
+    for (int i = 0; i < count; ++i) {
+        snapshot->hierarchy.append(QJsonObject{
+            {"parent", parents.at(i) >= 0 ? ref(parents.at(i)) : QStringLiteral("#0")},
+            {"children", childRefs.at(i)},
+            {"path", hierarchyPath(parents, i, &complete)},
+        });
+    }
+    snapshot->hierarchyComplete = complete;
+}
+
 QJsonObject WindowControls::Snapshot::diff(const Snapshot &previous) const {
     QJsonArray added, changed, removed;
     // Numbering is local to each snapshot; identity comparison uses UIA runtime IDs.
     for (int i = 0; i < ids.size(); ++i) {
         const int old = previous.ids.indexOf(ids.at(i));
         if (old < 0) added.append(ref(i));
-        else if (rows.at(i) != previous.rows.at(old)) changed.append(ref(i));
+        else if (rows.at(i) != previous.rows.at(old) ||
+                 hierarchy.at(i) != previous.hierarchy.at(old)) changed.append(ref(i));
     }
     if (!truncated) {
         for (int i = 0; i < previous.ids.size(); ++i)
@@ -179,23 +295,44 @@ bool WindowControls::readWindow(const QString &session, const QJsonObject &args,
     const quintptr handle = next.handle.toULongLong();
     const qint64 pid = args.value("pid").toInteger();
     const QString query = args.value("query").toString();
+    const QString name = args.value("name").toString();
+    const QString role = args.value("role").toString();
+    const QString automationId = args.value("automation_id").toString();
+    const QString match = args.value("match").toString("contains");
     next.query = normalizeText(query);
+    next.name = normalizeText(name);
+    next.role = normalizeText(role);
+    next.automationId = normalizeText(automationId);
+    next.match = match;
     next.limit = args.contains("limit") ? args.value("limit").toInt() : 100;
+    next.offset = args.contains("offset") ? args.value("offset").toInt() : 0;
     const QString since = args.value("since").toString();
-    QStringList allowed{"handle", "pid", "query", "limit", "since"};
+    QStringList allowed{"handle", "pid", "query", "name", "role", "automation_id", "match", "limit", "offset", "since"};
     if (image) allowed << "max_width" << "annotate";
     const int width = args.contains("max_width") ? args.value("max_width").toInt() : 1568;
     const bool annotate = args.value("annotate").toBool(true);
     if (!validKeys(args, allowed) || !handle || width < 320 || width > 4096 ||
         (args.contains("annotate") && !args.value("annotate").isBool()) ||
         QString::number(handle) != next.handle || pid < 1 || pid > 0xffffffffLL ||
-        next.limit < 1 || next.limit > 100 || (args.contains("query") && next.query.isEmpty()) ||
-        query.toUcs4().size() > 200 || (args.contains("since") && !snapshotPattern.match(since).hasMatch()))
+        next.limit < 1 || next.limit > 100 || next.offset < 0 || next.offset > 5000 ||
+        (args.contains("query") && next.query.isEmpty()) ||
+        (args.contains("name") && next.name.isEmpty()) || (args.contains("role") && next.role.isEmpty()) ||
+        (args.contains("automation_id") && next.automationId.isEmpty()) ||
+        query.toUcs4().size() > 200 || name.toUcs4().size() > 200 || role.toUcs4().size() > 64 ||
+        automationId.toUcs4().size() > 256 || (match != "contains" && match != "exact") ||
+        (args.contains("match") && !args.contains("query") && !args.contains("name") &&
+         !args.contains("role") && !args.contains("automation_id")) ||
+        (args.contains("since") && !snapshotPattern.match(since).hasMatch()))
         return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("窗口句柄、进程号或查询参数无效"));
     if (session.isEmpty()) return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("会话不能为空"));
     if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("读取已取消"));
     next.pid = quint32(pid);
     const auto window = reinterpret_cast<HWND>(handle);
+    const auto framework = detectWindowFramework(handle, next.pid);
+    next.framework = frameworkName(framework);
+    next.uiaCoordinateSpace = uiaCoordinateSpace(framework);
+    next.compatibility = compatibilityFor(framework);
+    next.uiaScale = uiaScaleForWindow(handle, framework);
     next.processStart = windowOwner(window, next.pid);
     if (!next.processStart)
         return failWith(code, message, "WINDOW_UNAVAILABLE", QStringLiteral("指定窗口不可见、已最小化或不属于该进程"));
@@ -214,6 +351,8 @@ bool WindowControls::readWindow(const QString &session, const QJsonObject &args,
     QJsonArray elements;
     int bytes = 0;
     next.truncated = !treeAvailable || controls.length > maxNodes;
+    bool pageFull = false;
+    Selector selector{next.query, next.name, next.role, next.automationId, next.match};
     for (int i = 0; treeAvailable && i < qMin(controls.length, maxNodes); ++i) {
         if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("读取已取消"));
         ComPtr<IUIAutomationElement> item;
@@ -221,8 +360,10 @@ bool WindowControls::readWindow(const QString &session, const QJsonObject &args,
             next.truncated = true;
             continue;
         }
-        auto row = describe(item.get(), &next.truncated);
-        if (row.isEmpty() || !matches(row, next.query)) continue;
+        auto row = describe(item.get(), &next.truncated, next.uiaScale);
+        if (row.isEmpty() || !matches(row, selector)) continue;
+        const int matchIndex = next.totalCount++;
+        if (matchIndex < next.offset || matchIndex >= next.offset + next.limit || pageFull) continue;
         const QByteArray id = runtimeId(item.get());
         if (id.isEmpty() || next.ids.contains(id)) {
             next.truncated = true;
@@ -231,20 +372,37 @@ bool WindowControls::readWindow(const QString &session, const QJsonObject &args,
         auto visible = row;
         visible.insert("element", ref(next.ids.size()));
         bytes += QJsonDocument(visible).toJson(QJsonDocument::Compact).size() + 1;
-        if (bytes > maxRowBytes || next.ids.size() >= next.limit) {
+        if (bytes > maxRowBytes) {
             next.truncated = true;
-            break;
+            pageFull = true;
+            continue;
         }
         next.ids.append(id);
+        next.parentIds.append(parentRuntimeId(item.get(), controls.walker.get()));
         next.rows.append(row);
         elements.append(visible);
     }
+    next.truncated = next.truncated || next.offset + elements.size() < next.totalCount;
+    buildHierarchy(&next, controls.rootId);
     if (windowOwner(window, next.pid) != next.processStart || next.frame != windowFrame(handle)) return stale(code, message);
     next.id = QUuid::createUuid().toString(QUuid::Id128);
     next.expiry = QDeadlineTimer(60000);
+    for (int i = 0; i < next.rows.size(); ++i) {
+        auto visible = elements.at(i).toObject();
+        const auto hierarchy = next.hierarchy.at(i).toObject();
+        visible.insert("parent", hierarchy.value("parent"));
+        visible.insert("children", hierarchy.value("children"));
+        visible.insert("path", hierarchy.value("path"));
+        elements[i] = visible;
+    }
     QJsonObject result{{"snapshot_id", next.id}, {"handle", next.handle}, {"pid", pid},
-                       {"coordinate_space", "screen"}, {"elements", elements},
-                       {"count", elements.size()}, {"truncated", next.truncated}};
+                       {"coordinate_space", "screen"}, {"elements", elements}, {"tree", next.tree},
+                       {"hierarchy_complete", next.hierarchyComplete},
+                       {"framework", next.framework}, {"uia_coordinate_space", next.uiaCoordinateSpace},
+                       {"compatibility", next.compatibility}, {"pixel_fallback", true},
+                       {"count", elements.size()}, {"offset", next.offset}, {"total_count", next.totalCount},
+                       {"has_more", next.offset + elements.size() < next.totalCount},
+                       {"next_offset", next.offset + elements.size()}, {"truncated", next.truncated}};
     if (image) {
         result.insert("image_coordinate_space", "window");
         result.insert("width", image->width());
@@ -262,7 +420,10 @@ bool WindowControls::readWindow(const QString &session, const QJsonObject &args,
     if (!since.isEmpty()) {
         const auto old = snapshots_.value(session);
         if (old.id != since || old.handle != next.handle || old.pid != next.pid || old.processStart != next.processStart ||
-            old.query != next.query || old.limit != next.limit) return stale(code, message);
+            old.query != next.query || old.name != next.name || old.role != next.role ||
+            old.automationId != next.automationId || old.match != next.match || old.limit != next.limit ||
+            old.offset != next.offset)
+            return stale(code, message);
         result.insert("diff", next.diff(old));
     }
     snapshots_.insert(session, next);
@@ -406,7 +567,7 @@ bool WindowControls::deliver(const Snapshot &snapshot, const QJsonObject &step, 
         ComPtr<IUIAutomationElement> item;
         if (FAILED(controls.array->GetElement(i, item.out())) || !item) return stale(code, message);
         if (runtimeId(item.get()) != snapshot.ids.at(number - 1)) continue;
-        if (target || describe(item.get()) != row) return stale(code, message);
+        if (target || describe(item.get(), nullptr, snapshot.uiaScale) != row) return stale(code, message);
         item->AddRef();
         target.reset(item.get());
     }

@@ -3,7 +3,7 @@
 ## 1. 环境
 
 - Go 1.27.3+（`go.mod` 的 `go` 指令；低于时由 `GOTOOLCHAIN=auto` 自动下载）
-- CMake 3.21+、Ninja、Qt 6.4+（`Widgets`、`Network`）
+- CMake 3.21+、Ninja、Qt 6.4+（`Widgets`、`Network`、`WebSockets`）
 - Windows 10/11 x64
 
 ```sh
@@ -431,7 +431,7 @@ gofmt -l .            # 必须零输出；行尾由 .gitattributes 统一为 LF
 go vet ./...
 go test ./...
 
-# 工具面契約：校验实际二进制的 33 个工具与关键入参字段（防"代码有、装的是旧二进制"）
+# 工具面契約：校验实际二进制的 37 个工具与关键入参字段（防"代码有、装的是旧二进制"）
 go build -o bin/yiuk-mcp.exe ./cmd/yiuk-mcp
 go run ./cmd/mcp-surface            # 默认校 bin/yiuk-mcp.exe；不一致退出码 1
 ```

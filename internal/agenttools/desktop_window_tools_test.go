@@ -12,13 +12,15 @@ import (
 func listWindowsEnvelope() json.RawMessage {
 	return json.RawMessage(`{"windows":[{"handle":"123456","title":"记事本","class":"Notepad",` +
 		`"pid":1234,"process_name":"notepad.exe","rect":[0,0,800,600],"minimized":false,` +
-		`"visible":true,"foreground":true}],"truncated":false,"coordinate_space":"screen"}`)
+		`"visible":true,"foreground":true,"framework":"unknown","uia_coordinate_space":"unknown",` +
+		`"compatibility":"pixel","pixel_fallback":true}],"truncated":false,"coordinate_space":"screen"}`)
 }
 
 func windowAtEnvelope() json.RawMessage {
 	return json.RawMessage(`{"handle":"123456","title":"记事本","class":"Notepad","pid":1234,` +
 		`"process_name":"notepad.exe","rect":[0,0,800,600],"minimized":false,"visible":true,` +
-		`"foreground":true,"x":100,"y":200,"screen_x":163,"screen_y":326,"coordinate_space":"screen"}`)
+		`"foreground":true,"framework":"unknown","uia_coordinate_space":"unknown",` +
+		`"compatibility":"pixel","pixel_fallback":true,"x":100,"y":200,"screen_x":163,"screen_y":326,"coordinate_space":"screen"}`)
 }
 
 func TestListWindowsForwardsAndMaps(t *testing.T) {

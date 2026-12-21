@@ -65,9 +65,9 @@ int test(HWND win) {
     QJsonObject result;
     QString code, msg;
     const QJsonObject request{{"handle", QString::number(quintptr(win))}, {"pid", qint64(GetCurrentProcessId())}};
-    auto inspect = [&](QJsonObject args) {
+    auto inspect = [&](QJsonObject args, QString session = "a") {
         result = {}; code.clear(); msg.clear();
-        return ui.inspect("a", args, &cancel, &result, &code, &msg);
+        return ui.inspect(session, args, &cancel, &result, &code, &msg);
     };
     auto act = [&](QJsonObject args, QString session = "a") {
         result = {}; code.clear(); msg.clear();
@@ -90,7 +90,32 @@ int test(HWND win) {
     CHECK(!inspect(args) && code == "STALE_ELEMENT");
     CHECK(inspect(request));
     auto first = result;
+    CHECK(result["framework"] == "unknown" && result["uia_coordinate_space"] == "unknown" &&
+          result["compatibility"] == "pixel" && result["pixel_fallback"].toBool());
     CHECK(byId(first, 101)["name"] == "Save" && byId(first, 102)["name"] == "Save");
+    CHECK(result["hierarchy_complete"].toBool());
+    CHECK(byId(first, 101)["parent"] == "#0");
+    const QJsonArray expectedPath{"#0", byId(first, 101)["element"]};
+    CHECK(byId(first, 101)["path"].toArray() == expectedPath);
+    CHECK(byId(first, 101)["children"].toArray().isEmpty());
+    const auto tree = result["tree"].toArray();
+    CHECK(tree.size() == 1 && tree.first().toObject()["element"] == "#0");
+    CHECK(tree.first().toObject()["children"].toArray().size() >= 4);
+    args = request;
+    args["limit"] = 2;
+    args["offset"] = 2;
+    CHECK(inspect(args, "page") && result["count"] == 2 && result["offset"] == 2 &&
+          result["total_count"].toInt() >= 5 && result["has_more"].toBool() &&
+          result["next_offset"] == 4);
+    args = request;
+    args["role"] = "button";
+    args["name"] = "Save";
+    args["match"] = "exact";
+    CHECK(inspect(args, "semantic") && result["count"] == 2);
+    args = request;
+    args["automation_id"] = "102";
+    args["match"] = "exact";
+    CHECK(inspect(args, "semantic") && result["count"] == 1 && byId(result, 102)["element"] == "#1");
     CHECK(byId(first, 104).isEmpty() && !QJsonDocument(first).toJson().contains("private-marker"));
     CHECK(!byId(first, 105)["actions"].toArray().contains("set_value"));
     CHECK(!byId(first, 106)["enabled"].toBool() && byId(first, 106)["actions"].toArray().isEmpty());

@@ -52,6 +52,10 @@ var ExpectedToolSurface = []ToolSurface{
 	{Name: "run_steps", RequiredFields: []string{"session_id", "snapshot_id", "steps", "observe"}},
 	{Name: "scroll", RequiredFields: []string{"session_id", "snapshot_id", "direction", "ticks", "x", "y"}},
 	{Name: "act_on_element", RequiredFields: []string{"session_id", "snapshot_id", "element", "action", "value"}},
+	{Name: "browser_open", RequiredFields: []string{"session_id", "endpoint", "executable", "user_data_dir", "headless", "url"}},
+	{Name: "browser_targets", RequiredFields: []string{"session_id", "endpoint", "type"}},
+	{Name: "browser_snapshot", RequiredFields: []string{"session_id", "endpoint", "target_id", "query", "name", "role", "match", "limit", "offset"}},
+	{Name: "browser_act", RequiredFields: []string{"session_id", "action", "snapshot_id", "element", "value", "key", "modifiers", "url", "target_id"}},
 	{Name: "press_keys", RequiredFields: []string{"session_id", "keys"}},
 	{Name: "type_text", RequiredFields: []string{"session_id", "text"}},
 

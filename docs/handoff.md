@@ -17,7 +17,7 @@
 
 ## 2. 能做什么
 
-### 2.1 MCP 工具（33 个）
+### 2.1 MCP 工具（37 个）
 
 | 分类 | 工具 |
 | --- | --- |
@@ -26,7 +26,7 @@
 | 文件 | `download_file`、`upload_file`、`list_dir`、`stat_path` |
 | 桌面 | `take_screenshot`、`click`、`move_mouse`、`drag`、`press_keys`、`type_text` |
 | 视觉 | `find_on_screen`、`click_target`、`save_template` |
-| 窗口 | `list_windows`（枚举顶层窗口）、`window_at`（截图坐标查窗口）、`inspect_window`（控件快照）、`act_on_element`（按编号操作）、`scroll`、`window_action`、`run_steps` |
+| 窗口 | `list_windows`（枚举顶层窗口、框架识别）、`window_at`（截图坐标查窗口）、`inspect_window`（控件树、父子关系、语义筛选、分页、Qt DPI 换算）、`act_on_element`（按编号操作）、`scroll`、`window_action`、`run_steps` |
 | 等待 | `wait`、`wait_for` |
 | 交互 | `ask_user`、`get_user_reply` |
 
@@ -105,7 +105,7 @@
 
 | 模块 | 内容 |
 | --- | --- |
-| `internal/agenttools/catalog.go` | 33 个工具的 schema/注解，**schema 是校验唯一来源** |
+| `internal/agenttools/catalog.go` | 37 个工具的 schema/注解，**schema 是校验唯一来源** |
 | `internal/agenttools/desktop_*.go` | 各桌面工具：原生优先 + 脚本回退（`find_on_screen`/`click_target`/`drag`/`save_template` 必须原生） |
 | `internal/agenttools/native.go` | 可选 `NativeInvoker` 接口：本地 bridge 与平台客户端各自实现 |
 | `internal/platform/core/handler_native.go` | 白名单、能力校验、`submitTask` 共用、`result_unknown` 语义 |

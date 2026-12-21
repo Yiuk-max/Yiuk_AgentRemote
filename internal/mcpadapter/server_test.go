@@ -54,8 +54,8 @@ func TestMCPListsToolsAndReturnsStructuredToolResponse(t *testing.T) {
 			t.Fatal("download_file should declare a destructive hint")
 		}
 	}
-	if len(toolNames) != 33 {
-		t.Fatalf("got %d tools, want 33: %v", len(toolNames), toolNames)
+	if len(toolNames) != 37 {
+		t.Fatalf("got %d tools, want 37: %v", len(toolNames), toolNames)
 	}
 
 	result, err := clientSession.CallTool(context.Background(), &mcp.CallToolParams{

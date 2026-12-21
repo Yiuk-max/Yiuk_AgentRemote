@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 
+#include "browser/browserclient.h"
 #include "input/inputcontroller.h"
 #include "nativeops.h"
 #include "vision/screengrab.h"
@@ -680,6 +681,7 @@ void MainWindow::setupNativeOperations() {
     // 所有抓屏/视觉重操作都走同一个 VisionService：会话级互斥、500ms 最小间隔、
     // 统一 screenshot_id 与临时文件生命周期，不允许另建一套坐标基准。
     if (!vision) vision = new yiuk::vision::VisionService(this);
+    if (!browser) browser = new yiuk::browser::BrowserClient;
 
     // screen.capture：支持 max_width 缩放与 PNG/JPEG 落盘，但**仍然不回图片本体**：
     // 图片走既有的文件下载通路，与旧客户端的 take_screenshot 行为一致。
@@ -961,6 +963,21 @@ void MainWindow::setupNativeOperations() {
     registerControls(QStringLiteral("window.steps"), &yiuk::vision::WindowControls::runSteps);
     registerControls(QStringLiteral("window.manage"), &yiuk::vision::WindowControls::manage);
     registerControls(QStringLiteral("window.scroll"), &yiuk::vision::WindowControls::scroll);
+    const auto registerBrowser = [this](const QString &operation, auto handler) {
+        nativeOps->registerOperation(operation,
+            [this, handler](const QString &session, const QJsonObject &arguments,
+                            const std::atomic_bool *cancelled) {
+                QString code, message;
+                QJsonObject data;
+                if (!(browser->*handler)(session, arguments, cancelled, &data, &code, &message))
+                    return NativeOperationDispatcher::envelopeError(code, message);
+                return NativeOperationDispatcher::envelopeOk(data);
+            });
+    };
+    registerBrowser(QStringLiteral("browser.open"), &yiuk::browser::BrowserClient::open);
+    registerBrowser(QStringLiteral("browser.targets"), &yiuk::browser::BrowserClient::targets);
+    registerBrowser(QStringLiteral("browser.snapshot"), &yiuk::browser::BrowserClient::snapshot);
+    registerBrowser(QStringLiteral("browser.act"), &yiuk::browser::BrowserClient::act);
     nativeOps->registerOperation(QStringLiteral("window.capture"),
         [this](const QString &session, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
             QJsonObject data;

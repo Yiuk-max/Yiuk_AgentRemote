@@ -35,6 +35,10 @@ var nativeOperations = map[string]struct{}{
 	"window.scroll":        {}, // 按控件快照定向滚动
 	"window.inspect":       {}, // 窗口元素树快照（inspect_window）
 	"window.act":           {}, // 对窗口元素执行动作（act_on_element）
+	"browser.open":         {}, // 打开或连接受控 Chrome/Edge/CDP
+	"browser.targets":      {}, // 列出浏览器 CDP 目标
+	"browser.snapshot":     {}, // 浏览器 Accessibility 语义快照
+	"browser.act":          {}, // 浏览器元素动作或导航
 }
 
 // 原生操作的超时：默认 10 秒、上限 25 秒，都要小于单次工具调用 30 秒预算。

@@ -16,10 +16,13 @@ const testSnapshotID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 func inspectEnvelope() json.RawMessage {
 	return json.RawMessage(`{"handle":"123456","pid":1234,"snapshot_id":"` + testSnapshotID +
 		`","elements":[{"element":"#1","role":"button","name":"确定","automation_id":"btn_ok",` +
-		`"enabled":true,"actions":["invoke"],"rect":[0,0,80,30]},` +
+		`"enabled":true,"actions":["invoke"],"rect":[0,0,80,30],"parent":"#0","children":[],"path":["#0","#1"]},` +
 		`{"element":"#2","role":"edit","name":"输入框","automation_id":"txt","enabled":true,` +
-		`"actions":["set_value"],"rect":[0,40,200,70]}],"count":2,"truncated":false,` +
-		`"coordinate_space":"screen"}`)
+		`"actions":["set_value"],"rect":[0,40,200,70],"parent":"#0","children":[],"path":["#0","#2"]}],` +
+		`"tree":[{"element":"#0","children":[{"element":"#1","children":[]},{"element":"#2","children":[]}]}],` +
+		`"hierarchy_complete":true,"count":2,"truncated":false,` +
+		`"coordinate_space":"screen","framework":"qt","uia_coordinate_space":"logical",` +
+		`"compatibility":"uia","pixel_fallback":true}`)
 }
 
 func actEnvelope(element, action string) json.RawMessage {
@@ -42,7 +45,7 @@ func TestInspectWindowForwardsAndMaps(t *testing.T) {
 	core := NewCore(backend)
 
 	response := core.Call(context.Background(), InspectWindow, json.RawMessage(
-		`{"session_id":"s1","handle":"123456","pid":1234,"query":"确定","limit":50,"since":"`+testSnapshotID+`"}`))
+		`{"session_id":"s1","handle":"123456","pid":1234,"query":"确定","limit":50,"offset":1,"since":"`+testSnapshotID+`"}`))
 	if !response.OK {
 		t.Fatalf("inspect_window failed: %#v", response)
 	}
@@ -51,7 +54,7 @@ func TestInspectWindowForwardsAndMaps(t *testing.T) {
 	}
 	if forwarded["handle"] != "123456" || forwarded["pid"] != float64(1234) ||
 		forwarded["query"] != "确定" || forwarded["limit"] != float64(50) ||
-		forwarded["since"] != testSnapshotID {
+		forwarded["offset"] != float64(1) || forwarded["since"] != testSnapshotID {
 		t.Fatalf("arguments were not forwarded correctly: %#v", forwarded)
 	}
 	if _, present := forwarded["session_id"]; present {
@@ -68,6 +71,13 @@ func TestInspectWindowForwardsAndMaps(t *testing.T) {
 	if data["count"] != float64(2) || data["truncated"] != false {
 		t.Fatalf("count/truncated wrong: %#v", data)
 	}
+	if data["hierarchy_complete"] != true {
+		t.Fatalf("hierarchy_complete wrong: %#v", data)
+	}
+	if data["framework"] != "qt" || data["uia_coordinate_space"] != "logical" ||
+		data["compatibility"] != "uia" || data["pixel_fallback"] != true {
+		t.Fatalf("framework compatibility fields wrong: %#v", data)
+	}
 	elements, ok := data["elements"].([]any)
 	if !ok || len(elements) != 2 {
 		t.Fatalf("elements not preserved: %#v", data["elements"])
@@ -79,6 +89,13 @@ func TestInspectWindowForwardsAndMaps(t *testing.T) {
 	actions, _ := first["actions"].([]any)
 	if len(actions) != 1 || actions[0] != "invoke" {
 		t.Fatalf("actions were not preserved: %#v", first["actions"])
+	}
+	if first["parent"] != "#0" {
+		t.Fatalf("parent was not preserved: %#v", first)
+	}
+	path, _ := first["path"].([]any)
+	if len(path) != 2 || path[0] != "#0" || path[1] != "#1" {
+		t.Fatalf("path was not preserved: %#v", first["path"])
 	}
 }
 
@@ -306,7 +323,8 @@ func TestInspectWindowPreservesExtraFields(t *testing.T) {
 	backend.nativeImpl = func(string, string, json.RawMessage) (json.RawMessage, error) {
 		return json.RawMessage(`{"handle":"123456","pid":1234,"snapshot_id":"` + testSnapshotID +
 			`","elements":[{"element":"#1","role":"Button","name":"OK","enabled":true,"actions":["invoke"],"rect":[0,0,80,30]}],"count":1,"truncated":false,` +
-			`"coordinate_space":"screen","diff":{"added":["#2"],"changed":[],"removed":[],"partial":false}}`), nil
+			`"coordinate_space":"screen","framework":"unknown","uia_coordinate_space":"unknown",` +
+			`"compatibility":"pixel","pixel_fallback":true,"diff":{"added":["#2"],"changed":[],"removed":[],"partial":false}}`), nil
 	}
 	core := NewCore(backend)
 	response := core.Call(context.Background(), InspectWindow,
@@ -335,6 +353,8 @@ func TestInspectAndActSchemaBounds(t *testing.T) {
 		{ActOnElement, `{"session_id":"s","snapshot_id":"` + testSnapshotID + `","element":"#2","action":"set_value","value":"` + strings.Repeat("字", 4000) + `"}`},
 		{InspectWindow, `{"session_id":"s","handle":"` + strings.Repeat("9", 20) + `","pid":4294967295}`},
 		{InspectWindow, `{"session_id":"s","handle":"1","pid":1,"query":"q","limit":1,"since":"` + testSnapshotID + `"}`},
+		{InspectWindow, `{"session_id":"s","handle":"1","pid":1,"limit":100,"offset":5000}`},
+		{InspectWindow, `{"session_id":"s","handle":"1","pid":1,"role":"button","name":"Save","automation_id":"btn_save","match":"exact"}`},
 	}
 	for _, tc := range accepted {
 		if err := validateInput(json.RawMessage(tc.input), tc.name); err != nil {
@@ -357,7 +377,10 @@ func TestInspectAndActSchemaBounds(t *testing.T) {
 		{InspectWindow, `{"session_id":"s","handle":"1","pid":1,"query":"  "}`},
 		{InspectWindow, `{"session_id":"s","handle":"1","pid":1,"limit":0}`},
 		{InspectWindow, `{"session_id":"s","handle":"1","pid":1,"limit":101}`},
+		{InspectWindow, `{"session_id":"s","handle":"1","pid":1,"offset":-1}`},
+		{InspectWindow, `{"session_id":"s","handle":"1","pid":1,"offset":5001}`},
 		{InspectWindow, `{"session_id":"s","handle":"1","pid":1,"since":"` + testSnapshotID + `0"}`},
+		{InspectWindow, `{"session_id":"s","handle":"1","pid":1,"role":"  "}`},
 	}
 	for _, tc := range rejected {
 		if err := validateInput(json.RawMessage(tc.input), tc.name); err == nil {

@@ -2,6 +2,7 @@
 
 #include <QDeadlineTimer>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QMutex>
 #include <QVector>
@@ -35,22 +36,31 @@ public:
 
 private:
     struct Snapshot {
-        QString id, handle, query;
+        QString id, handle, query, name, role, automationId, match;
+        QString framework, uiaCoordinateSpace, compatibility;
         quint32 pid = 0;
         quint64 processStart = 0;
         QRect frame;
         QSize imageSize;
         int limit = 0;
+        int offset = 0;
+        int totalCount = 0;
+        double uiaScale = 1.0;
         bool truncated = false;
+        bool hierarchyComplete = true;
         bool consumed = false;
         QDeadlineTimer expiry;
         // Runtime ids are internal only. Rows contain bounded, displayable metadata, never values.
         QVector<QByteArray> ids;
+        QVector<QByteArray> parentIds;
         QVector<QJsonObject> rows;
+        QJsonArray hierarchy;
+        QJsonArray tree;
         QJsonObject diff(const Snapshot &previous) const;
     };
     bool readWindow(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
                     QJsonObject *data, QImage *image, QString *code, QString *message);
+    void buildHierarchy(Snapshot *snapshot, const QByteArray &rootId);
     bool executePlan(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
                      QJsonObject *data, QString *code, QString *message, bool singleAction);
     static bool deliver(const Snapshot &snapshot, const QJsonObject &step, const std::function<bool()> &active,

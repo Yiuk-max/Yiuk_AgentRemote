@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 
+#include "browser/browserclient.h"
 #include "powershellrunner.h"
 #include "nativeops.h"
 #include "vision/visionservice.h"
@@ -25,6 +26,7 @@ void MainWindow::expireSessionIfNeeded(const QString &sessionId) {
 void MainWindow::cancelSessionCommands(const QString &sessionId, const QString &status) {
     if (nativeOps) nativeOps->cancelSession(sessionId);
     if (vision) vision->forgetSession(sessionId);
+    if (browser) browser->forgetSession(sessionId);
     if (userQuestion) userQuestion->cancelSession(sessionId, status == "result_unknown" ? status : QStringLiteral("cancelled"));
     QStringList requestIds;
     for (auto taskIt = tasks.cbegin(); taskIt != tasks.cend(); ++taskIt) {
