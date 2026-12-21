@@ -151,11 +151,13 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 
 // typeTextInput 是 type_text 的入参；原生分支与脚本分支都要把它传给结果构造函数。
 type typeTextInput struct {
-	SessionID         string `json:"session_id"`
-	Text              string `json:"text"`
-	Method            string `json:"method"`
-	PressEnter        bool   `json:"press_enter"`
-	ExpectWindowTitle string `json:"expect_window_title"`
+	SessionID            string `json:"session_id"`
+	Text                 string `json:"text"`
+	Method               string `json:"method"`
+	PressEnter           bool   `json:"press_enter"`
+	ExpectWindowTitle    string `json:"expect_window_title"`
+	ExpectedFocusName    string `json:"expected_focus_name"`
+	ExpectedAutomationID string `json:"expected_automation_id"`
 }
 
 func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -167,6 +169,8 @@ func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
 		input.Method = "type"
 	}
 	expectTitle := strings.TrimSpace(input.ExpectWindowTitle)
+	input.ExpectedFocusName = strings.TrimSpace(input.ExpectedFocusName)
+	input.ExpectedAutomationID = strings.TrimSpace(input.ExpectedAutomationID)
 
 	// 原生优先：设备用 KEYEVENTF_UNICODE 逐 UTF-16 单元发送（换行 Shift+Enter），
 	// paste 走剪贴板 Ctrl+V 并恢复原文。旧客户端回退脚本。
@@ -174,6 +178,12 @@ func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
 		"text":        input.Text,
 		"method":      input.Method,
 		"press_enter": input.PressEnter,
+	}
+	if input.ExpectedFocusName != "" {
+		arguments["expected_focus_name"] = input.ExpectedFocusName
+	}
+	if input.ExpectedAutomationID != "" {
+		arguments["expected_automation_id"] = input.ExpectedAutomationID
 	}
 	if expectTitle != "" {
 		arguments["expect_window_title"] = expectTitle
@@ -183,6 +193,9 @@ func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
 		return c.nativeTypeTextResult(input, expectTitle, nativeRaw)
 	} else if !isUnsupportedNative(nativeErr) {
 		return nil, nativeErr
+	} else if input.ExpectedFocusName != "" || input.ExpectedAutomationID != "" {
+		return nil, unsupportedClient(nativeTypeOperation,
+			"指定目标控件需要设备端 UIA 焦点校验；升级 Qt 客户端后重试，当前不回退到无目标的键盘输入")
 	}
 
 	script := strings.NewReplacer(
@@ -207,6 +220,10 @@ func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
 		"method":           input.Method,
 		"press_enter":      input.PressEnter,
 		"foreground_title": typed.Foreground,
+		"input_sent":       true,
+		"verified":         false,
+		"value_readable":   false,
+		"verification":     "unavailable_on_legacy_client",
 	}
 	verified := true
 	if err := applyForegroundAssertion(result, TypeText, expectTitle, false, &verified, typed.Foreground, "", nil); err != nil {

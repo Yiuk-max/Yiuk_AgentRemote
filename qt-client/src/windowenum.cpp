@@ -120,18 +120,30 @@ struct EnumContext {
     QVector<WindowRecord> windows;
     int limit = 200;
     bool includeHidden = false;
+    bool includeAuxiliary = false;
+    QString processNameFilter;
+    QString titleFilter;
     bool truncated = false;
 };
 
 BOOL CALLBACK enumWindowsProc(HWND hwnd, LPARAM lParam) {
     auto *context = reinterpret_cast<EnumContext *>(lParam);
     if (!context) return FALSE;
+    if (!context->includeHidden && !IsWindowVisible(hwnd)) return TRUE;
+    if (hwnd == GetDesktopWindow() || hwnd == GetShellWindow()) return TRUE;
+    const WindowRecord record = describeWindow(hwnd);
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (!context->includeAuxiliary && (record.rect.width() <= 0 || record.rect.height() <= 0 ||
+                                      (style & WS_EX_TOOLWINDOW))) return TRUE;
+    if (!context->processNameFilter.isEmpty() &&
+        !record.processName.contains(context->processNameFilter, Qt::CaseInsensitive)) return TRUE;
+    if (!context->titleFilter.isEmpty() &&
+        !record.title.contains(context->titleFilter, Qt::CaseInsensitive)) return TRUE;
     if (context->windows.size() >= context->limit) {
         context->truncated = true;
         return FALSE;
     }
-    if (!context->includeHidden && !IsWindowVisible(hwnd)) return TRUE;
-    context->windows.append(describeWindow(hwnd));
+    context->windows.append(record);
     return TRUE;
 }
 
@@ -139,14 +151,18 @@ BOOL CALLBACK enumWindowsProc(HWND hwnd, LPARAM lParam) {
 
 }  // namespace
 
-QJsonObject listTopLevelWindows(bool includeHidden, int limit) {
+QJsonObject listTopLevelWindows(bool includeHidden, bool includeAuxiliary, int limit,
+                                const QString &processNameFilter, const QString &titleFilter) {
     QJsonObject data;
     QJsonArray windows;
     bool truncated = false;
 #ifdef Q_OS_WIN
     EnumContext context;
     context.includeHidden = includeHidden;
+    context.includeAuxiliary = includeAuxiliary;
     context.limit = limit;
+    context.processNameFilter = processNameFilter.trimmed();
+    context.titleFilter = titleFilter.trimmed();
     EnumWindows(enumWindowsProc, reinterpret_cast<LPARAM>(&context));
     for (const WindowRecord &record : context.windows) windows.append(recordToJson(record));
     truncated = context.truncated;

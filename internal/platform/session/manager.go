@@ -36,13 +36,15 @@ const (
 )
 
 var (
-	ErrNotFound       = errors.New("session not found")
-	ErrSessionLimit   = errors.New("session limit reached")
-	ErrInvalidState   = errors.New("invalid session state transition")
-	ErrInvalidPurpose = errors.New("purpose is required")
-	ErrNoPermission   = errors.New("session does not grant the requested permission")
-	ErrExpired        = errors.New("session has expired")
-	ErrNotOwner       = errors.New("connection does not own the session")
+	ErrNotFound        = errors.New("session not found")
+	ErrSessionLimit    = errors.New("session limit reached")
+	ErrInvalidState    = errors.New("invalid session state transition")
+	ErrInvalidPurpose  = errors.New("purpose is required")
+	ErrNoPermission    = errors.New("session does not grant the requested permission")
+	ErrExpired         = errors.New("session has expired")
+	ErrNotOwner        = errors.New("connection does not own the session")
+	ErrOwnerConnected  = errors.New("session owner is still connected")
+	ErrRecoveryExpired = errors.New("session recovery window has expired")
 )
 
 // NotOwnerError 说明请求的连接不持有该会话，并携带平台层判断「孤儿会话」所需的
@@ -67,6 +69,8 @@ type Session struct {
 	ID                   string              // 会话唯一 ID；用于关联授权、命令任务和文件传输
 	DeviceID             string              // DeviceID 目标设备的设备码
 	OperatorConnectionID string              //创建会话的操作者连接 ID，用于校验会话归属和回传结果
+	OperatorIdentity     string              // 操作者持久身份摘要，用于 MCP 重载后恢复归属
+	OperatorDetachedAt   time.Time           // 操作者连接断开时间；宽限期内允许同一身份接管
 	DeviceConnectionID   string              //会话创建时目标设备的连接 ID，确保请求只路由到该设备连接
 	OperatorLabel        string              //展示给设备所有者的操作者标识
 	OperatorSource       string              //记录的操作者IP地址，供所有者查看
@@ -75,6 +79,7 @@ type Session struct {
 	Status               Status              //会话生命周期状态
 	CreatedAt            time.Time           //会话创建时间
 	ExpiresAt            time.Time           // 会话过期时间；审批等待阶段和批准后的会话使用各自的时限
+	MaxExpiresAt         time.Time           // 绝对最长生命周期，防止活动续期无限延长
 	ApprovedAt           time.Time           // 所有者批准会话的时间
 	ClosedAt             time.Time           // 会话进入关闭、拒绝、过期或中断等终态的时间
 	CloseReason          string              // 记录会话结束原因
@@ -120,6 +125,7 @@ func (s *Session) PermissionList() []string {
 type CreateRequest struct {
 	DeviceID             string
 	OperatorConnectionID string
+	OperatorIdentity     string
 	DeviceConnectionID   string
 	OperatorLabel        string
 	OperatorSource       string
@@ -205,6 +211,7 @@ func (m *Manager) Create(sessionID string, request CreateRequest) (*Session, err
 		ID:                   sessionID,
 		DeviceID:             request.DeviceID,
 		OperatorConnectionID: request.OperatorConnectionID,
+		OperatorIdentity:     request.OperatorIdentity,
 		DeviceConnectionID:   request.DeviceConnectionID,
 		OperatorLabel:        request.OperatorLabel,
 		OperatorSource:       request.OperatorSource,
@@ -213,11 +220,15 @@ func (m *Manager) Create(sessionID string, request CreateRequest) (*Session, err
 		Status:               StatusRequested,
 		CreatedAt:            now,
 		LastActivity:         now,
+		MaxExpiresAt:         now.Add(24 * time.Hour),
 	}
 	if request.PasswordVerified {
 		sessionRecord.Status = StatusApproved
 		sessionRecord.ApprovedAt = now
 		sessionRecord.ExpiresAt = now.Add(m.sessionTTL)
+		if sessionRecord.ExpiresAt.After(sessionRecord.MaxExpiresAt) {
+			sessionRecord.ExpiresAt = sessionRecord.MaxExpiresAt
+		}
 	} else {
 		sessionRecord.Status = StatusPendingApproval
 		sessionRecord.ExpiresAt = now.Add(m.approvalTTL)
@@ -261,6 +272,9 @@ func (m *Manager) Approve(sessionID, deviceConnectionID, operatorPassword string
 		sessionRecord.Status = StatusApproved
 		sessionRecord.ApprovedAt = now
 		sessionRecord.ExpiresAt = now.Add(m.sessionTTL)
+		if sessionRecord.ExpiresAt.After(sessionRecord.MaxExpiresAt) {
+			sessionRecord.ExpiresAt = sessionRecord.MaxExpiresAt
+		}
 		sessionRecord.OperatorPassword = operatorPassword
 		return sessionRecord.Clone(), nil
 	default:
@@ -304,9 +318,7 @@ func (m *Manager) Reject(sessionID, deviceConnectionID, reason string) (*Session
 // unexpired session with the requested permission.
 // 授权会验证操作员连接是否拥有一个已批准/有效且未过期的请求权限会话。
 //
-// TODO(薄弱点 #4，见 docs/key-architecture.md §4)：会话没有滑动续期，
-// 这里只写 LastActivity 不读它。timeout_seconds 最大 3600，但 janitor 按
-// session_timeout_sec（默认 600s）硬杀，长命令会在中途被切断。
+// 有效会话活动会在服务端配置 TTL 内续期；绝对生命周期仍受 MaxExpiresAt 限制。
 func (m *Manager) Authorize(sessionID, operatorConnectionID, permission string) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -335,7 +347,20 @@ func (m *Manager) Authorize(sessionID, operatorConnectionID, permission string) 
 	if !sessionRecord.HasPermission(permission) {
 		return nil, ErrNoPermission
 	}
+	m.touch(sessionRecord)
 	return sessionRecord.Clone(), nil
+}
+
+func (m *Manager) touch(sessionRecord *Session) {
+	now := m.now()
+	sessionRecord.LastActivity = now
+	deadline := now.Add(m.sessionTTL)
+	if deadline.After(sessionRecord.MaxExpiresAt) {
+		deadline = sessionRecord.MaxExpiresAt
+	}
+	if deadline.After(sessionRecord.ExpiresAt) {
+		sessionRecord.ExpiresAt = deadline
+	}
 }
 
 // Activate marks an approved session active. It is idempotent.
@@ -352,14 +377,14 @@ func (m *Manager) Activate(sessionID, operatorConnectionID string) (*Session, er
 	}
 	switch sessionRecord.Status {
 	case StatusActive:
-		sessionRecord.LastActivity = m.now()
+		m.touch(sessionRecord)
 		return sessionRecord.Clone(), nil
 	case StatusApproved:
 		if !m.now().Before(sessionRecord.ExpiresAt) {
 			return nil, ErrExpired
 		}
 		sessionRecord.Status = StatusActive
-		sessionRecord.LastActivity = m.now()
+		m.touch(sessionRecord)
 		return sessionRecord.Clone(), nil
 	default:
 		return nil, ErrInvalidState
@@ -396,6 +421,108 @@ func (m *Manager) Get(sessionID string) (*Session, bool) {
 		return nil, false
 	}
 	return sessionRecord.Clone(), true
+}
+
+// ListByOperator returns sessions belonging to a stable operator identity.
+// Identity-less legacy clients are intentionally excluded.
+func (m *Manager) ListByOperator(identity string) []*Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*Session
+	for _, record := range m.sessions {
+		if record.OperatorIdentity == identity && !isTerminal(record.Status) {
+			out = append(out, record.Clone())
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out
+}
+
+// Takeover rebinds a detached session to a new authenticated connection that
+// proves the same stable operator identity. An active owner cannot be displaced.
+func (m *Manager) Takeover(sessionID, identity, connectionID string, recoveryGrace time.Duration,
+	ownerAlive func(string) bool) (*Session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record, err := m.sessionByID(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if isTerminal(record.Status) || record.OperatorIdentity == "" || record.OperatorIdentity != identity {
+		return nil, ErrNotOwner
+	}
+	if !record.OperatorDetachedAt.IsZero() && !m.now().Before(record.OperatorDetachedAt.Add(recoveryGrace)) {
+		return nil, ErrRecoveryExpired
+	}
+	if record.OperatorConnectionID != connectionID && ownerAlive != nil && ownerAlive(record.OperatorConnectionID) {
+		return nil, ErrOwnerConnected
+	}
+	record.OperatorConnectionID = connectionID
+	record.OperatorDetachedAt = time.Time{}
+	return record.Clone(), nil
+}
+
+// RebindOperator restores every detached live session for an authenticated
+// operator identity. It does not take sessions away from a live connection.
+func (m *Manager) RebindOperator(identity, connectionID string, recoveryGrace time.Duration,
+	ownerAlive func(string) bool) int {
+	if identity == "" {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rebound := 0
+	now := m.now()
+	for _, record := range m.sessions {
+		if record.OperatorIdentity != identity || isTerminal(record.Status) || record.OperatorConnectionID == connectionID {
+			continue
+		}
+		if ownerAlive != nil && ownerAlive(record.OperatorConnectionID) {
+			continue
+		}
+		if !record.OperatorDetachedAt.IsZero() && !now.Before(record.OperatorDetachedAt.Add(recoveryGrace)) {
+			continue
+		}
+		record.OperatorConnectionID = connectionID
+		record.OperatorDetachedAt = time.Time{}
+		rebound++
+	}
+	return rebound
+}
+
+// DetachOperator starts a bounded recovery window for stable identities. Legacy
+// connection-owned sessions are returned so the caller can interrupt them now.
+func (m *Manager) DetachOperator(connectionID string) []*Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	var legacy []*Session
+	for _, record := range m.sessions {
+		if record.OperatorConnectionID != connectionID || isTerminal(record.Status) {
+			continue
+		}
+		if record.OperatorIdentity == "" {
+			record.Status = StatusInterrupted
+			record.ClosedAt = now
+			record.CloseReason = "operator_disconnected"
+			record.OperatorPassword = ""
+			legacy = append(legacy, record.Clone())
+			continue
+		}
+		record.OperatorDetachedAt = now
+	}
+	return legacy
+}
+
+// ExpireDetached interrupts sessions that were not recovered within grace.
+func (m *Manager) ExpireDetached(grace time.Duration) []*Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	return m.interruptMatchingSessions(func(record *Session) bool {
+		return record.OperatorIdentity != "" && !record.OperatorDetachedAt.IsZero() &&
+			now.Sub(record.OperatorDetachedAt) >= grace && !isTerminal(record.Status)
+	}, "operator_recovery_expired")
 }
 
 // List returns clones of all sessions.

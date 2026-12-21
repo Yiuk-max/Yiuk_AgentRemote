@@ -61,6 +61,8 @@ func (s *Service) sessionProtocolError(err error) error {
 			return newProtocolError("SESSION_ORPHANED", "session belongs to a previous connection; call request_connection to start a new session")
 		}
 		return newProtocolError("PERMISSION_DENIED", "connection does not own the session")
+	case errors.Is(err, session.ErrOwnerConnected):
+		return newProtocolError("SESSION_OWNER_CONNECTED", "the previous session owner is still connected")
 	case errors.Is(err, session.ErrNoPermission):
 		return newProtocolError("PERMISSION_DENIED", "session does not grant this permission")
 	case errors.Is(err, session.ErrExpired):

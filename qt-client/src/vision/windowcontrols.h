@@ -8,6 +8,7 @@
 #include <QVector>
 #include <QRect>
 #include <QImage>
+#include <QSet>
 #include <atomic>
 #include <functional>
 
@@ -50,7 +51,8 @@ private:
         double uiaScale = 1.0;
         bool truncated = false;
         bool hierarchyComplete = true;
-        bool consumed = false;
+        bool includeOffscreen = false;
+        QSet<QString> consumedRefs;
         QDeadlineTimer expiry;
         // Runtime ids are internal only. Rows contain bounded, displayable metadata, never values.
         QVector<QByteArray> ids;
@@ -67,7 +69,8 @@ private:
                      QJsonObject *data, QString *code, QString *message, bool singleAction);
     static bool deliver(const Snapshot &snapshot, const QJsonObject &step, const std::function<bool()> &active,
                         const std::atomic_bool *cancelled, QJsonObject *data, QString *code, QString *message);
-    bool consume(const QString &session, const QString &id, const std::atomic_bool *cancelled,
+    bool consume(const QString &session, const QString &id, const QStringList &elements,
+                 const std::atomic_bool *cancelled,
                  QString *code, QString *message);
     QMutex mutex_;
     QHash<QString, Snapshot> snapshots_;

@@ -33,6 +33,8 @@ import (
 	"agentremote/internal/platform/transfer"
 )
 
+const operatorRecoveryGrace = 2 * time.Minute
+
 // Service 管理设备、会话、命令与文件传输的业务状态。
 type Service struct {
 	config config.Config
@@ -157,7 +159,11 @@ func (s *Service) interruptDeviceSessionsOnDisconnect(caller *Caller) {
 
 // interruptOperatorSessionsOnDisconnect 中断该操作者的会话，取消任务并通知设备停止执行。
 func (s *Service) interruptOperatorSessionsOnDisconnect(caller *Caller) {
-	interruptedSessions := s.sessions.InterruptByOperator(caller.ConnectionID, "operator_disconnected")
+	interruptedSessions := s.sessions.DetachOperator(caller.ConnectionID)
+	s.finishDisconnectedOperatorSessions(interruptedSessions)
+}
+
+func (s *Service) finishDisconnectedOperatorSessions(interruptedSessions []*session.Session) {
 	for _, sessionRecord := range interruptedSessions {
 		s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)
 		finishedTasks := s.tasks.FinishSession(sessionRecord.ID, task.StatusCancelled)

@@ -295,7 +295,7 @@ platform:
 - 两个 gRPC 地址都是内网明文，只监听回环或容器内网，不要对外暴露。
 - 连接表只在 gateway；core 判断“设备连接还在不在”时通过 gRPC 问 gateway（`Alive`）。
 - gateway 重启会中断它名下的连接；正常退出时会给 core 发 `Detach`，core 按规则收敛会话。
-- gateway 被强杀（收不到 `Detach`）时，它名下的会话靠 core 的过期清理收敛，最长一个 `session_timeout_sec`。
+- gateway 被强杀（收不到 `Detach`）时，设备端会话靠 TTL 清理；同身份操作者连接重建后，core 会检查连接存活并自动恢复此前 owner 断开的会话。
 - 连接归属写在 Redis，gateway 每 `route_ttl_sec / 3` 续期一次。
 
 ### 6.2 多网关（同一台机器，DNAT 分流）
@@ -431,7 +431,7 @@ gofmt -l .            # 必须零输出；行尾由 .gitattributes 统一为 LF
 go vet ./...
 go test ./...
 
-# 工具面契約：校验实际二进制的完整 43 个工具与关键入参字段（防"代码有、装的是旧二进制"）
+# 工具面契約：校验实际二进制的完整 46 个工具与关键入参字段（防"代码有、装的是旧二进制"）
 go build -o bin/yiuk-mcp.exe ./cmd/yiuk-mcp
 go run ./cmd/mcp-surface            # 默认校 bin/yiuk-mcp.exe；不一致退出码 1
 ```

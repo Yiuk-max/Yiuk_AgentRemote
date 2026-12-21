@@ -54,7 +54,7 @@
 | `max_sessions` | 2048 | 会话总数 |
 | `max_sessions_per_device` | 8 | 单设备并发会话 |
 | `max_tasks_per_session` | 2 | 单会话并发任务（上传/下载也用它） |
-| `session_timeout_sec` | 600 | 批准后的会话有效期 |
+| `session_timeout_sec` | 600 | 批准后无活动超时；有效授权活动会滑动续期，绝对最长 24 小时 |
 | `approval_timeout_sec` | 120 | 等待批准时限 |
 | `temp_password_ttl_sec` | 600 | 临时密码有效期（设备端可调 60s ~ 24h） |
 | `heartbeat_timeout_sec` / `handshake_timeout_sec` | 45 / 10 | 认证后 / 认证前读 deadline |
@@ -91,6 +91,8 @@
 
 心跳：设备 15s 一个 `device_heartbeat`；操作者空闲 15s 一个 `ping`，连续 3 个周期没 `pong` 主动断开。心跳只证明链路活着，不触发任何业务重放。
 
+会话 owner 绑定在操作者连接和随机的本地恢复身份上。平台只保留身份摘要；同身份重连会恢复断开不超过 2 分钟的会话，超时后中断并收敛设备、任务与传输。恢复身份文件位于用户配置目录的 `operator-identity.json`。平台仍不持久化会话，平台进程重启会清空状态。
+
 ## 4. 已知薄弱点（未修）
 
 代码里对应位置有 `// TODO(薄弱点 #N)`。
@@ -98,7 +100,6 @@
 | # | 风险 | 位置 | 症状 |
 | --- | --- | --- | --- |
 | 3 | 结果分页没有字节预算 | `task.Manager.ResultFromCursor` 返回 cursor 之后**全部**分块；`max_output_bytes`(2 MiB) ≫ `max_frame_bytes`(256 KiB) | 输出超约 256 KiB 时 `get_command_result` 编码失败 → 写循环退出 → 操作者连接被关 → 会话中断 |
-| 4 | 会话无滑动续期 | `session.Manager.Authorize` 只写不读 `LastActivity` | `timeout_seconds` 最大 3600，但 600s 就被 janitor 杀掉，长命令必然中断 |
 | 5 | 上传无流控 | `platformclient.handleUploadFile` 一次性发完全部分块 | 32 MiB = 512 帧灌进深度 64 的队列，设备稍慢被判 `slow_client` 断开，重连后分块静默丢失 |
 | 7 | 设备连接可当 operator 发起会话 | `core.handleRequestSession` 只挡了“连自己” | 被攻破的设备客户端可以连别的设备 |
 | 8 | 输出截断后重复发最后一帧 | `core.handleCommandOutput` | 靠客户端 `sequence` 去重才没出错；第三方客户端会重复渲染 |
@@ -110,7 +111,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [标识符与凭据](identifiers.md) | 6 个 ID + 3 个凭据：谁生成、什么生命周期、泄露后果 |
-| [MCP 工具](mcp-tools.md) | 43 个工具清单、使用约束、能力缺口 |
+| [MCP 工具](mcp-tools.md) | 46 个工具清单、使用约束、能力缺口 |
 | [Agent 询问设备用户](user-questions.md) | `ask_user` / `get_user_reply` 的状态语义 |
 | [开发与构建](development.md) | 构建、测试、打包、部署 |
 | [本机开发环境](local-dev.md) | 本机路径、快捷命令、已知坑 |

@@ -56,8 +56,8 @@ func TestMCPListsToolsAndReturnsStructuredToolResponse(t *testing.T) {
 			t.Fatal("download_file should declare a destructive hint")
 		}
 	}
-	if len(toolNames) != 43 {
-		t.Fatalf("got %d tools, want 43: %v", len(toolNames), toolNames)
+	if len(toolNames) != 46 {
+		t.Fatalf("got %d tools, want 46: %v", len(toolNames), toolNames)
 	}
 
 	result, err := clientSession.CallTool(context.Background(), &mcp.CallToolParams{
@@ -108,8 +108,8 @@ func TestMCPComputerUseProfileListsHighLevelTools(t *testing.T) {
 		}
 		names = append(names, tool.Name)
 	}
-	if len(names) != 26 {
-		t.Fatalf("computer-use profile got %d tools, want 26: %v", len(names), names)
+	if len(names) != 29 {
+		t.Fatalf("computer-use profile got %d tools, want 29: %v", len(names), names)
 	}
 	seen := map[string]bool{}
 	for _, name := range names {

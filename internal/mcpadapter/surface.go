@@ -18,7 +18,7 @@ type ToolSurface struct {
 	RequiredFields []string // 必须出现在 inputSchema.properties 里的字段
 }
 
-// ExpectedToolSurface 是当前 33 个工具及其关键字段的期望值。
+// ExpectedToolSurface 是当前 46 个工具及其关键字段的期望值。
 // 新增/删除工具、或给关键工具加/改参数时，必须同步本表与 docs/mcp-tools.md。
 var ExpectedToolSurface = []ToolSurface{
 	// 设备与会话
@@ -26,6 +26,9 @@ var ExpectedToolSurface = []ToolSurface{
 	{Name: "get_device_status"},
 	{Name: "request_connection", RequiredFields: []string{"purpose"}},
 	{Name: "get_session_status", RequiredFields: []string{"session_id"}},
+	{Name: "list_sessions"},
+	{Name: "takeover_session", RequiredFields: []string{"session_id"}},
+	{Name: "close_my_sessions"},
 	{Name: "close_session", RequiredFields: []string{"session_id"}},
 
 	// 命令
@@ -46,19 +49,19 @@ var ExpectedToolSurface = []ToolSurface{
 	{Name: "click", RequiredFields: []string{"session_id", "x", "y"}},
 	{Name: "move_mouse", RequiredFields: []string{"session_id", "x", "y"}},
 	{Name: "drag", RequiredFields: []string{"session_id", "from", "to", "expect_window_title", "expect_foreground_change"}},
-	{Name: "list_windows", RequiredFields: []string{"session_id", "include_hidden", "limit"}},
+	{Name: "list_windows", RequiredFields: []string{"session_id", "include_hidden", "include_auxiliary", "process_name", "title", "limit"}},
 	{Name: "window_at", RequiredFields: []string{"session_id", "x", "y", "screenshot_id"}},
-	{Name: "inspect_window", RequiredFields: []string{"session_id", "handle", "pid", "query", "limit", "since", "screenshot", "annotate", "max_width"}},
+	{Name: "inspect_window", RequiredFields: []string{"session_id", "handle", "pid", "query", "limit", "since", "include_offscreen", "screenshot", "annotate", "max_width"}},
 	{Name: "window_action", RequiredFields: []string{"session_id", "handle", "pid", "action", "x", "y", "width", "height"}},
 	{Name: "run_steps", RequiredFields: []string{"session_id", "snapshot_id", "steps", "observe"}},
 	{Name: "scroll", RequiredFields: []string{"session_id", "snapshot_id", "direction", "ticks", "x", "y"}},
 	{Name: "act_on_element", RequiredFields: []string{"session_id", "snapshot_id", "element", "action", "value"}},
-	{Name: "browser_open", RequiredFields: []string{"session_id", "endpoint", "executable", "user_data_dir", "headless", "url"}},
+	{Name: "browser_open", RequiredFields: []string{"session_id", "endpoint", "executable", "user_data_dir", "reuse_user_profile", "headless", "url"}},
 	{Name: "browser_targets", RequiredFields: []string{"session_id", "endpoint", "type"}},
 	{Name: "browser_snapshot", RequiredFields: []string{"session_id", "endpoint", "target_id", "query", "name", "role", "match", "limit", "offset"}},
 	{Name: "browser_act", RequiredFields: []string{"session_id", "action", "snapshot_id", "element", "value", "key", "modifiers", "url", "target_id"}},
 	{Name: "press_keys", RequiredFields: []string{"session_id", "keys"}},
-	{Name: "type_text", RequiredFields: []string{"session_id", "text"}},
+	{Name: "type_text", RequiredFields: []string{"session_id", "text", "expected_focus_name", "expected_automation_id"}},
 
 	// 视觉：这一组是历史事故的重灾区，字段必须齐全
 	{Name: "find_on_screen", RequiredFields: []string{

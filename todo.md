@@ -2,10 +2,54 @@
 
 23 客户端版本更新，数据库存储setup安装包，客户端拉取并完成更新 -->先不做
 
-30 find_on_screen / click_target 支持 region + 「最近一帧直接裁模板」，省掉 save_template 往返
-32 模板匹配加掩膜：支持模板 PNG 的 alpha 或显式 mask（TM_CCORR_NORMED / TM_SQDIFF + mask），消除背景（壁纸/主题）对 NCC 分数的稀释
-33 模板匹配多尺度：0.75/1.0/1.25/1.5 金字塔搜索并返回命中 scale；或按 DPI 归一化尺寸后再匹配
-34 模板来源优先图标资源（从 exe/快捷方式提取 Icon），屏幕裁剪仅作兜底
+## 当前待办
+
+### 工具可靠性改进
+
+1. [x] **P0：会话在 MCP 重载后可恢复、可清理**
+   - 本地 `operator-identity.json` 保存随机恢复凭据，平台只保存其 SHA-256 摘要；`list_sessions`、`takeover_session`、`close_my_sessions` 按该身份授权。MCP 断开后保留会话 2 分钟，同身份重连自动恢复；超时后中断并通知设备、取消任务与传输。旧客户端无稳定身份时仍在断线时立即收敛。
+   - 限制：平台状态仍为内存态，平台进程重启后会话记录会丢失；设备离线时服务端仍关闭会话并返回关闭结果，设备端只能在重连后同步收敛。
+
+2. [x] **P1：支持后台窗口 UIA 读取和操作**
+   - `inspect_window` 支持最小化窗口的 UIA 读取，`include_offscreen` 可请求离屏控件；最小化窗口截图返回 `WINDOW_MINIMIZED`。restore 使用 `SW_SHOWNOACTIVATE`，不主动夺取前台焦点。操作可用性仍取决于 Windows 和应用的 UIA provider。
+
+3. [x] **P1：接入用户已登录的 Edge/Chrome**
+   - `browser_open(reuse_user_profile=true)` 可读取默认 profile 下的 `DevToolsActivePort` 并连接已登录 Edge；Edge 用户先在 `edge://inspect` 允许当前浏览器远程调试。若浏览器不允许默认 profile 启动 CDP，会返回 `BROWSER_PROFILE_IN_USE`；临时 profile 与显式 endpoint 路径继续可用。
+   - 限制：普通启动中的浏览器不能被事后强行加端口；Chrome 136+ 不允许对默认 profile 启用 CDP，需使用显式 endpoint 和专用调试 profile。
+
+4. [x] **P1：补全 Chromium 输入控件语义**
+   - CDP Accessibility 快照输出焦点、选中/勾选状态及可编辑控件矩形；UIA 快照输出编辑值、焦点与 selection/toggle 状态。密码框不读回。动作结果区分投递和可验证状态，不能验证时保留 `verified:false`。
+
+5. [x] **P1：降低快照和语义操作对一次性编号的依赖**
+   - UIA/CDP 快照改为每个元素最多执行一次写操作；同一快照可操作不同元素，滚动不消费 UIA 写入资格。重渲染后按唯一语义信息重新定位；歧义或消失时停止。新 inspect 仍会替换该窗口/会话的旧快照，编号有效期仍为 60 秒。
+
+6. [x] **P1：给文本输入增加控件级焦点和结果验证**
+   - `type_text` 可按焦点控件名称/AutomationId 预检；发出文本后回读 UIA 值，若可读但不匹配则返回 `TEXT_INPUT_NOT_ACCEPTED` 并标注文本已发送。不可读取时回报实际焦点信息和 `verified:false`。旧客户端无法确认目标焦点时返回 `FOCUS_VERIFICATION_UNAVAILABLE`，提示先检查而不盲目重发。
+
+7. [x] **P2：支持活动续期的会话 TTL**
+   - 有效 `Authorize` / `Activate` 活动将批准会话的到期时间滑动延长一个配置 TTL，绝对最长 24 小时；无活动时仍按当前到期时间过期。审批等待 TTL 不变，续期后的到期时间会同步给设备 UI。
+
+8. [x] **P2：降低窗口列表噪声**
+   - `list_windows` 默认排除不可见、零面积和 Win32 tool 窗口；支持 `include_hidden`、`include_auxiliary`、`process_name`、`title`，先过滤后分页并据过滤结果计算 `count` / `truncated`。
+
+### Chromium 与最小化窗口补充
+
+1. [x] **读取网页自定义弹窗按钮**
+   - CDP 快照在 Accessibility 树之外补充可见 DOM 交互控件；`inspect_window` 连接浏览器 CDP 后可读到网页 dialog、alertdialog 及其按钮，`act_on_element` 使用快照内 DOM 定位操作。
+
+2. [x] **读取 Chromium 未暴露的输入框**
+   - 对可见 input / textarea / select / contenteditable 补充 role、邻近标签、矩形、实时值、焦点和可写动作；DOM 重渲染后会校验控件角色与名称，定位不再对应原控件时返回 `STALE_ELEMENT`。
+
+3. [x] **修复 Chromium 文本输入假阴性**
+   - 聚焦的网页编辑控件通过 CDP 校验焦点并回读 DOM 值；UIA Document 的 Value 不再作为输入值，避免把 URL 误判成输入框内容。无法回读时保留 `verified:false`，不会提示盲目重发。
+
+4. [x] **让最小化 Edge 页面操作真实生效**
+   - 有 CDP 快照时，网页操作和无坐标滚动经 CDP 执行，不还原或前置 Edge；滚动检查页面位移，无位移返回明确错误。没有 CDP 快照时，最小化 UIA invoke 和 Win32 滚轮明确拒绝，不再报告假成功。
+
+### 其他待办
+
+30. [ ] `find_on_screen` / `click_target` 已支持 `region`；补充「从最近一帧直接裁模板」路径，免去 `save_template` 往返。
+34. [ ] 模板来源优先提取 exe/快捷方式图标资源，屏幕裁剪作为兜底。
 
 > 27/38 的代码已完成但**真机复验仍挂 M4**（`expect_window_title` 不匹配时是否真做到"一个键都不发"）。
 

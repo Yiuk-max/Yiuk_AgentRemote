@@ -153,8 +153,8 @@ func TestDragGuardFieldRemovalIsDetected(t *testing.T) {
 		}
 	}
 	// guard 字段只是新增参数，不是新增工具：工具总数仍由目录决定。
-	if len(full) != ExpectedToolCount() || ExpectedToolCount() != 43 {
-		t.Fatalf("工具总数漂移：实际 %d，期望 43", len(full))
+	if len(full) != ExpectedToolCount() || ExpectedToolCount() != 46 {
+		t.Fatalf("工具总数漂移：实际 %d，期望 46", len(full))
 	}
 }
 

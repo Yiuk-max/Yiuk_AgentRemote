@@ -133,7 +133,7 @@ func (c *Client) dialAndAuthenticate() (transport.Conn, string, error) {
 		return nil, "", &agenttools.Error{Code: "PLATFORM_UNAVAILABLE", Message: "could not reach platform: " + err.Error()}
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-	authRequest := protocol.Message{Version: protocol.Version, BusinessType: protocol.BusinessAgentAssist, Type: protocol.TypeAuthenticateOperator, IdentityType: "player", OperatorPassword: c.config.OperatorPassword}
+	authRequest := protocol.Message{Version: protocol.Version, BusinessType: protocol.BusinessAgentAssist, Type: protocol.TypeAuthenticateOperator, IdentityType: "player", OperatorPassword: c.config.OperatorPassword, OperatorIdentity: c.config.OperatorIdentity}
 	authData, err := c.codec.Encode(authRequest)
 	if err != nil || conn.WriteMessage(authData) != nil {
 		_ = conn.Close()

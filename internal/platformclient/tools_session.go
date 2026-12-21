@@ -110,6 +110,50 @@ func (c *Client) handleGetSessionStatus(ctx context.Context, arguments json.RawM
 	return c.fetchSessionStatusWaiting(ctx, input.SessionID, time.Duration(input.WaitSeconds)*time.Second)
 }
 
+func (c *Client) handleListSessions(ctx context.Context, arguments json.RawMessage) (any, error) {
+	var input struct{}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
+	}
+	response, err := c.sendRequest(ctx, protocol.Message{Type: protocol.TypeListSessions}, func(message protocol.Message) bool {
+		return message.Type == protocol.TypeSessionList
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"sessions": response.Sessions, "count": len(response.Sessions)}, nil
+}
+
+func (c *Client) handleTakeoverSession(ctx context.Context, arguments json.RawMessage) (any, error) {
+	var input struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
+	}
+	response, err := c.sendRequest(ctx, protocol.Message{Type: protocol.TypeTakeoverSession, SessionID: input.SessionID}, func(message protocol.Message) bool {
+		return message.Type == protocol.TypeSessionStatus
+	})
+	if err != nil {
+		return nil, err
+	}
+	return sessionToolResult(response), nil
+}
+
+func (c *Client) handleCloseMySessions(ctx context.Context, arguments json.RawMessage) (any, error) {
+	var input struct{}
+	if err := decodeArguments(arguments, &input); err != nil {
+		return nil, err
+	}
+	response, err := c.sendRequest(ctx, protocol.Message{Type: protocol.TypeCloseMySessions}, func(message protocol.Message) bool {
+		return message.Type == protocol.TypeSessionList
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"sessions": response.Sessions, "closed_count": len(response.Sessions)}, nil
+}
+
 // pollUntil 按固定间隔拉取状态，直到 done 命中、等待超时或调用被取消。
 // 超时/取消不是错误：返回最后一次结果，由调用方决定怎么标注。
 func pollUntil(ctx context.Context, interval, wait time.Duration, fetch func() (map[string]any, error), done func(map[string]any) bool) (map[string]any, bool, error) {

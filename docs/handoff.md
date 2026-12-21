@@ -17,7 +17,7 @@
 
 ## 2. 能做什么
 
-### 2.1 MCP 工具（完整 43 个，默认 computer-use 26 个）
+### 2.1 MCP 工具（完整 46 个，默认 computer-use 29 个）
 
 | 分类 | 工具 |
 | --- | --- |
@@ -105,7 +105,7 @@
 
 | 模块 | 内容 |
 | --- | --- |
-| `internal/agenttools/catalog.go` | 完整 43 个工具的 schema/注解，**schema 是校验唯一来源**；computer-use 默认面 26 个 |
+| `internal/agenttools/catalog.go` | 完整 46 个工具的 schema/注解，**schema 是校验唯一来源**；computer-use 默认面 29 个 |
 | `internal/agenttools/desktop_*.go` | 各桌面工具：原生优先 + 脚本回退（`find_on_screen`/`click_target`/`drag`/`save_template` 必须原生） |
 | `internal/agenttools/native.go` | 可选 `NativeInvoker` 接口：本地 bridge 与平台客户端各自实现 |
 | `internal/platform/core/handler_native.go` | 白名单、能力校验、`submitTask` 共用、`result_unknown` 语义 |
@@ -191,7 +191,7 @@ Start-Process cmd.exe -Verb RunAs -ArgumentList '/c','set "PATH=D:\QT\6.11.1\min
 | 最新客户端冒烟 | 获使用者许可后，将 `Release\delivery-setup\YiukDeviceAssist-0.1.9-win64.zip` 解压到临时目录，隔离 APPDATA/LOCALAPPDATA、PATH 不含 Qt/MinGW；三个 exe 与当前构建哈希一致，窗口标题 0.1.9；带 token 的 loopback `list_devices` 成功，无 token 返回 HTTP 401。测试进程已结束、临时目录已删除；未连接平台或执行输入 |
 | 构建与测试分工 | 已移除整个 `windows-qt` job（含 Qt/OpenCV 下载构建、Windows 打包上传）。CI 仅保留 Go build/vet/test/gofmt 与 Linux 产物；Qt 使用本地 Qt 6.11.1 + MinGW 13.1 构建和验收 |
 | 安装器 0.1.9 | 新包在 `Release\delivery-setup\setup\YiukDeviceAssist-0.1.9-setup.exe`，使用本机已有 Inno Setup 7 编译，含许可与构建信息，附 SHA-256；文件版本 0.1.9.0。新包仅编译与校验，**未执行安装**；早期包有临时目录安装/卸载回归记录，不能替代本次安装验收 |
-| 本地交付包 0.1.9 | `Release\delivery\YiukDeviceAssist-0.1.9-win64.zip`，35.04 MiB / 45 个文件（含说明、许可与构建信息）；sha256 `c1c461f5…3ed1f`。已验证 ZIP CRC/哈希、三个 exe 与当前构建一致、无 `data\` 或凭据；解压到临时目录、隔离用户配置，在**不含 Qt/MinGW 的 PATH** 下启动成功（标题 0.1.9），临时目录已清理。包内 MCP 初始化与 26 个工具清单通过；Go 全量测试、vet、Qt 4 项非鼠标注入测试通过。完整 CI、平台端到端与鼠标注入测试本次未重验 |
+| 本地交付包 0.1.9 | `Release\delivery\YiukDeviceAssist-0.1.9-win64.zip`，35.04 MiB / 45 个文件（含说明、许可与构建信息）；sha256 `c1c461f5…3ed1f`。已验证 ZIP CRC/哈希、三个 exe 与当前构建一致、无 `data\` 或凭据；解压到临时目录、隔离用户配置，在**不含 Qt/MinGW 的 PATH** 下启动成功（标题 0.1.9），临时目录已清理。包内 MCP 初始化与 29 个工具清单通过；Go 全量测试、vet、Qt 4 项非鼠标注入测试通过。完整 CI、平台端到端与鼠标注入测试本次未重验 |
 | 本地交付包 0.2.0 | `Release\delivery-0.2.0\YiukDeviceAssist-0.2.0-win64.zip`，35.11 MiB / 45 文件；sha256 `7dd4687a…594b7`；源 HEAD `02fdfdf`、工作区干净。ZIP 哈希校验通过、不含 `data\`/身份/配置；解压到临时目录并隔离 APPDATA/LOCALAPPDATA、PATH 不含 Qt/MinGW 后启动成功（标题 `Yiuk Device Assist 0.2.0`），测试进程与临时目录已清理。包内 `yiuk-mcp.exe` 的 `mcp-surface` 校验 28 工具通过；Go 全量 gofmt/vet/test 通过；Qt 5 项 CTest 全通过。**OpenCV 4.12.0（core+imgproc 静态）已链接**，`find_on_screen` 的 `image_path`/`image_b64`/`template_id` 可用；OpenCV 源码来自 Gitee 镜像、本地静态构建在 `spike/vision/third_party/`（gitignored） |
 | 安装器 0.2.0 | `Release\delivery-0.2.0\setup\YiukDeviceAssist-0.2.0-setup.exe`，27.04 MiB；sha256 `ca3aa5bf…78743`；Inno Setup 7 编译，文件版本 0.2.0.0。仅编译与校验，**未执行安装** |
 | 本地交付包 0.2.1 | `Release\delivery-0.2.1\YiukDeviceAssist-0.2.1-win64.zip`，35.12 MiB / 45 文件；sha256 `a641dbf8…cc4ee`；源 HEAD `6c7e839`、工作区干净。ZIP 哈希校验、无 `data\`/身份/配置；隔离 APPDATA/LOCALAPPDATA、PATH 不含 Qt/MinGW 启动成功（标题 `Yiuk Device Assist 0.2.1`），进程与临时目录已清理。Go 全量 gofmt/vet/test 通过；Qt CTest 4 项离线通过，`yiuk-click-target-test` 因无法取得前台在最终运行 SKIP（同代码在版本号变更前一次 5/5 通过）。**截屏性能**：文件传输协议内存直传、不再落本地临时文件/fsync；`screen.release` 后台执行；下载块 64→96 KiB；抓屏节流 500→100ms；region 由 GDI 直接 BitBlt 目标矩形 |

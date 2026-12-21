@@ -92,6 +92,9 @@ func (c *Client) newToolHandlers() map[string]toolHandler {
 		agenttools.RequestConnection: c.handleRequestConnection,
 		agenttools.RunCommand:        c.handleRunCommand,
 		agenttools.GetSessionStatus:  c.handleGetSessionStatus,
+		agenttools.ListSessions:      c.handleListSessions,
+		agenttools.TakeoverSession:   c.handleTakeoverSession,
+		agenttools.CloseMySessions:   c.handleCloseMySessions,
 		agenttools.ExecuteCommand:    c.handleExecuteCommand,
 		agenttools.GetCommandResult:  c.handleGetCommandResult,
 		agenttools.DownloadFile:      c.handleDownloadFile,
@@ -189,8 +192,8 @@ func (c *Client) sendStreamingRequest(ctx context.Context, request protocol.Mess
 					toolErr.Hint = "session has expired; call request_connection to start a new session (do not retry the same session)"
 				}
 				if code == "SESSION_ORPHANED" {
-					// 重连后旧连接已失效：会话属于之前的连接，重新 request_connection，不自动重试。
-					toolErr.Hint = "the session belongs to a previous connection; call request_connection to start a new session (do not retry the same session)"
+					// 旧客户端或旧协议没有持久恢复身份时，清楚提示可选恢复路径。
+					toolErr.Hint = "the session belongs to a previous connection; call list_sessions and takeover_session when using the same MCP recovery identity, otherwise close it or request a new session"
 				}
 				return message, toolErr
 			}

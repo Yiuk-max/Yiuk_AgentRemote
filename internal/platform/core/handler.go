@@ -1,6 +1,8 @@
 package core
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"sort"
 	"time"
@@ -55,6 +57,7 @@ func (s *Service) tempPasswordTTL(expiresAt int64) time.Duration {
 
 // authorizeForDevice 校验会话授权以及会话绑定的设备仍然在线。
 func (s *Service) authorizeForDevice(caller *Caller, sessionID, permission string) (*session.Session, error) {
+	previous, _ := s.sessions.Get(sessionID)
 	sessionRecord, err := s.sessions.Authorize(sessionID, caller.ConnectionID, permission)
 	if err != nil {
 		return nil, s.sessionProtocolError(err)
@@ -62,6 +65,9 @@ func (s *Service) authorizeForDevice(caller *Caller, sessionID, permission strin
 	deviceConnectionID, ok := s.devices.OnlineConnection(sessionRecord.DeviceID)
 	if !ok || deviceConnectionID != sessionRecord.DeviceConnectionID {
 		return nil, newProtocolError("DEVICE_OFFLINE", "device is no longer online")
+	}
+	if previous != nil && !previous.ExpiresAt.Equal(sessionRecord.ExpiresAt) {
+		s.notifySessionStatus(sessionRecord)
 	}
 	return sessionRecord, nil
 }
@@ -164,6 +170,12 @@ func (s *Service) dispatch(caller *Caller, message protocol.Message) error {
 		return s.handleCloseSession(caller, message)
 	case protocol.TypeListDevices:
 		return s.handleListDevices(caller, message)
+	case protocol.TypeListSessions:
+		return s.handleListSessions(caller, message)
+	case protocol.TypeTakeoverSession:
+		return s.handleTakeoverSession(caller, message)
+	case protocol.TypeCloseMySessions:
+		return s.handleCloseMySessions(caller, message)
 	default:
 		return newProtocolError("UNKNOWN_MESSAGE", "unsupported message type")
 	}
@@ -192,6 +204,18 @@ func (s *Service) handleAuthenticateOperator(caller *Caller, message protocol.Me
 	}
 	caller.Role = RoleOperator
 	caller.BusinessType = businessType
+	if message.OperatorIdentity != "" {
+		identity, decodeErr := hex.DecodeString(message.OperatorIdentity)
+		if decodeErr != nil || len(identity) != 32 {
+			return newFatalProtocolError("INVALID_OPERATOR_IDENTITY", "operator recovery identity is invalid")
+		}
+		digest := sha256.Sum256(identity)
+		caller.OperatorIdentity = hex.EncodeToString(digest[:])
+		rebound := s.sessions.RebindOperator(caller.OperatorIdentity, caller.ConnectionID, operatorRecoveryGrace, s.link.Alive)
+		if rebound > 0 {
+			s.audit.Event("operator_sessions_rebound", "connection", audit.RedactID(caller.ConnectionID), "count", rebound)
+		}
+	}
 	s.audit.Event("player_authenticated", "connection", audit.RedactID(caller.ConnectionID), "remote", caller.RemoteAddr)
 	return s.sendResponse(caller, message, protocol.Message{
 		Type:         protocol.TypeAuthenticated,

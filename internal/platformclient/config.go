@@ -1,10 +1,13 @@
 package platformclient
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"agentremote/internal/platform/protocol"
@@ -42,6 +45,9 @@ type Config struct {
 	// HeartbeatIntervalSeconds 指定空闲操作端连接向平台发送心跳的间隔
 	// 默认值为 15 秒，且不能小于 1 秒
 	HeartbeatIntervalSeconds int `json:"heartbeat_interval_seconds,omitempty"`
+	// OperatorIdentity is a local bearer recovery credential. It is persisted
+	// separately from the shared platform password and never written to logs.
+	OperatorIdentity string `json:"-"`
 }
 
 // ConfigPath 返回当前用户的平台客户端配置文件路径
@@ -64,7 +70,65 @@ func NewFromUserConfig() (*Client, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return nil, fmt.Errorf("parse platform client config: %w", err)
 	}
+	identity, err := loadOrCreateOperatorIdentity(filepath.Dir(path))
+	if err != nil {
+		return nil, fmt.Errorf("load operator recovery identity: %w", err)
+	}
+	config.OperatorIdentity = identity
 	return New(config)
+}
+
+func loadOrCreateOperatorIdentity(directory string) (string, error) {
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return "", err
+	}
+	path := filepath.Join(directory, "operator-identity.json")
+	if data, err := os.ReadFile(path); err == nil {
+		var stored struct {
+			Identity string `json:"identity"`
+		}
+		identity := ""
+		if json.Unmarshal(data, &stored) == nil {
+			identity = stored.Identity
+		} else {
+			// Accept the original raw-hex format if an early client created it.
+			identity = strings.TrimSpace(string(data))
+		}
+		if decoded, decodeErr := hex.DecodeString(identity); decodeErr == nil && len(decoded) == 32 {
+			return identity, nil
+		}
+		return "", errors.New("operator identity file is invalid")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	identity := hex.EncodeToString(raw[:])
+	data, err := json.Marshal(struct {
+		Identity string `json:"identity"`
+	}{Identity: identity})
+	if err != nil {
+		return "", err
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return loadOrCreateOperatorIdentity(directory)
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		_ = os.Remove(path)
+		return "", err
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", err
+	}
+	return identity, nil
 }
 
 // New 验证配置并返回延迟创建连接的客户端
@@ -88,6 +152,16 @@ func New(config Config) (*Client, error) {
 	}
 	if config.HeartbeatIntervalSeconds < minHeartbeatIntervalSeconds {
 		config.HeartbeatIntervalSeconds = minHeartbeatIntervalSeconds
+	}
+	if config.OperatorIdentity == "" {
+		var identity [32]byte
+		if _, err := rand.Read(identity[:]); err != nil {
+			return nil, fmt.Errorf("create operator recovery identity: %w", err)
+		}
+		config.OperatorIdentity = hex.EncodeToString(identity[:])
+	}
+	if decoded, err := hex.DecodeString(config.OperatorIdentity); err != nil || len(decoded) != 32 {
+		return nil, errors.New("platform client operator identity must be 32 random bytes encoded as hex")
 	}
 	client := &Client{
 		config:          config,

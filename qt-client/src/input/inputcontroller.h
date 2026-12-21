@@ -88,8 +88,23 @@ bool keys(const QVector<int> &vks, int repeat, int intervalMs, const std::atomic
 // 原生文本输入：method=type 用 KEYEVENTF_UNICODE 逐 UTF-16 单元发送（换行 Shift+Enter，
 // 与脚本语义一致）；method=paste 用剪贴板 Ctrl+V 并在结束后恢复原文本；press_enter 最后发 Enter。
 // 与 keys 一样，任何 SendInput / 剪贴板动作之前都会先走前台窗口断言。
+struct TextInputResult {
+    bool sent = false;
+    bool focusChecked = false;
+    bool focusMismatch = false;
+    bool valueReadable = false;
+    bool valueVerified = false;
+    bool focusChanged = false;
+    QString focusName;
+    QString focusRole;
+    QString focusAutomationId;
+    QString valueReadback;
+};
 bool typeText(const QString &text, const QString &method, bool pressEnter, const std::atomic_bool *cancelled,
               QString *error);
+bool typeText(const QString &text, const QString &method, bool pressEnter, const QString &expectedFocusName,
+              const QString &expectedAutomationId, const std::atomic_bool *cancelled,
+              TextInputResult *result, QString *error);
 
 // 把直线路径拆成 ease-in-out 的中间点（含起点与终点）。
 // 纯函数：不碰系统 API，供测试验证端点、单调性与可复现性。

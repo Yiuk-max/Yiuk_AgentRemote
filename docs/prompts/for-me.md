@@ -13,7 +13,7 @@
 要做：
 
 1. `internal/mcpadapter/server_test.go` 增加 golden 断言：
-   - 工具名集合恰好 26 个（显式清单，顺序无关）；
+   - 工具名集合恰好 29 个（显式清单，顺序无关）；
    - `find_on_screen` 必须含 `template_id`、`source`、`wait_until_found`、`threshold`、`region`；
      `click_target` 必须含 `pick`、`template_id`、`detect_change`、`settle_ms`；
      `save_template` 必须含 `region`、`screenshot_id`；

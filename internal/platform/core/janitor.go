@@ -31,6 +31,7 @@ func (s *Service) expireTransfers(expired []*transfer.Transfer, cancelType strin
 }
 
 func (s *Service) expireOperationsAndPruneDevices() {
+	s.finishDisconnectedOperatorSessions(s.sessions.ExpireDetached(operatorRecoveryGrace))
 	expiredSessions := s.sessions.Expire()
 	for _, sessionRecord := range expiredSessions {
 		s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)

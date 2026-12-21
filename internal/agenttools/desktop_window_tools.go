@@ -49,9 +49,12 @@ type windowEntry struct {
 
 func (c *Core) listWindows(ctx context.Context, raw json.RawMessage) (any, error) {
 	var input struct {
-		SessionID     string `json:"session_id"`
-		IncludeHidden bool   `json:"include_hidden"`
-		Limit         int    `json:"limit"`
+		SessionID        string `json:"session_id"`
+		IncludeHidden    bool   `json:"include_hidden"`
+		IncludeAuxiliary bool   `json:"include_auxiliary"`
+		ProcessName      string `json:"process_name"`
+		Title            string `json:"title"`
+		Limit            int    `json:"limit"`
 	}
 	if err := decodeArguments(raw, &input); err != nil {
 		return nil, err
@@ -60,8 +63,15 @@ func (c *Core) listWindows(ctx context.Context, raw json.RawMessage) (any, error
 		input.Limit = 200
 	}
 	arguments := map[string]any{
-		"include_hidden": input.IncludeHidden,
-		"limit":          input.Limit,
+		"include_hidden":    input.IncludeHidden,
+		"include_auxiliary": input.IncludeAuxiliary,
+		"limit":             input.Limit,
+	}
+	if strings.TrimSpace(input.ProcessName) != "" {
+		arguments["process_name"] = strings.TrimSpace(input.ProcessName)
+	}
+	if strings.TrimSpace(input.Title) != "" {
+		arguments["title"] = strings.TrimSpace(input.Title)
 	}
 	rawResult, err := c.invokeNative(ctx, input.SessionID, nativeListWindowsOperation, arguments,
 		nativeWindowTimeoutSeconds)
@@ -321,7 +331,8 @@ func validWindowObservation(data map[string]any, limit float64) bool {
 	}
 	elements, ok := data["elements"].([]any)
 	_, truncated := data["truncated"].(bool)
-	if !ok || !truncated || !snapshotIDPattern.MatchString(id) || data["coordinate_space"] != "screen" ||
+	coordinateSpace, _ := data["coordinate_space"].(string)
+	if !ok || !truncated || !snapshotIDPattern.MatchString(id) || (coordinateSpace != "screen" && coordinateSpace != "browser") ||
 		data["count"] != float64(len(elements)) || float64(len(elements)) > limit {
 		return false
 	}
@@ -333,12 +344,17 @@ func validWindowObservation(data map[string]any, limit float64) bool {
 		framework == "" || uiaSpace == "" || compatibility == "" {
 		return false
 	}
+	if coordinateSpace == "browser" && (framework != "chromium" && framework != "electron" && framework != "cef" || compatibility != "uia-or-cdp") {
+		return false
+	}
 	for i, raw := range elements {
 		row, _ := raw.(map[string]any)
-		rect, _ := row["rect"].([]any)
+		rect, rectOK := row["rect"].([]any)
 		actions, actionsOK := row["actions"].([]any)
 		_, enabledOK := row["enabled"].(bool)
-		if row["element"] != "#"+strconv.Itoa(i+1) || len(rect) != 4 || !actionsOK || !enabledOK {
+		if row["element"] != "#"+strconv.Itoa(i+1) || !actionsOK || !enabledOK ||
+			(coordinateSpace == "screen" && (!rectOK || len(rect) != 4)) ||
+			(rectOK && len(rect) != 4) || (!rectOK && row["rect"] != nil) {
 			return false
 		}
 		for _, n := range rect {

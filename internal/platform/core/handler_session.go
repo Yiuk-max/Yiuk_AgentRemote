@@ -53,6 +53,7 @@ func (s *Service) handleRequestSession(caller *Caller, message protocol.Message)
 	sessionRecord, err := s.sessions.Create(newID(), session.CreateRequest{
 		DeviceID:             info.ID,
 		OperatorConnectionID: caller.ConnectionID,
+		OperatorIdentity:     caller.OperatorIdentity,
 		DeviceConnectionID:   deviceConnectionID,
 		OperatorLabel:        s.operatorDisplayName(caller),
 		OperatorSource:       caller.RemoteAddr,
@@ -192,16 +193,24 @@ func (s *Service) handleCloseSession(caller *Caller, message protocol.Message) e
 	if caller.Role == RoleDevice {
 		reason = "closed_by_device"
 	}
-	closedSession, err := s.sessions.Close(sessionRecord.ID, reason)
+	closedSession, err := s.closeSessionRecord(sessionRecord, reason, caller.Role != RoleDevice)
 	if err != nil {
 		return s.sessionProtocolError(err)
+	}
+	return s.sendResponse(caller, message, sessionMessage(protocol.TypeSessionStatus, closedSession, false))
+}
+
+func (s *Service) closeSessionRecord(sessionRecord *session.Session, reason string, notifyDevice bool) (*session.Session, error) {
+	closedSession, err := s.sessions.Close(sessionRecord.ID, reason)
+	if err != nil {
+		return nil, err
 	}
 	s.devices.RemoveSession(closedSession.DeviceID, closedSession.ID)
 	finishedTasks := s.tasks.FinishSession(closedSession.ID, task.StatusCancelled)
 	cancelledTransfers := s.finishSessionTransfers(closedSession.ID, transfer.StatusCancelled)
 	// Ask the device to stop local processes when the operator closed the
 	// session, and tell the operator when the device closed it.
-	if caller.Role != RoleDevice {
+	if notifyDevice {
 		s.send(closedSession.DeviceConnectionID, protocol.Message{
 			Type:      protocol.TypeCloseSession,
 			SessionID: closedSession.ID,
@@ -218,7 +227,7 @@ func (s *Service) handleCloseSession(caller *Caller, message protocol.Message) e
 		s.send(closedSession.OperatorConnectionID, resultMessage)
 	}
 	s.audit.Event("session_closed", "session", audit.RedactID(closedSession.ID), "device", audit.RedactID(closedSession.DeviceID), "reason", reason)
-	return s.sendResponse(caller, message, sessionMessage(protocol.TypeSessionStatus, closedSession, false))
+	return closedSession, nil
 }
 
 // 撤销设备的所有会话

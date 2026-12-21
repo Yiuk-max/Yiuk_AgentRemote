@@ -65,8 +65,12 @@ const (
 	TypeUserQuestionFailed   = "user_question_failed"
 	TypeCancelUserQuestion   = "cancel_user_question"
 
-	TypeListDevices = "list_devices"
-	TypeDeviceList  = "device_list"
+	TypeListDevices     = "list_devices"
+	TypeDeviceList      = "device_list"
+	TypeListSessions    = "list_sessions"
+	TypeSessionList     = "session_list"
+	TypeTakeoverSession = "takeover_session"
+	TypeCloseMySessions = "close_my_sessions"
 
 	TypePing  = "ping"
 	TypePong  = "pong"
@@ -131,6 +135,7 @@ type Message struct {
 	// 线上字段名是历史包袱（早期把操作者叫 player），值不能改，代码里统一叫 operator。
 	IdentityType     string `json:"identity_type,omitempty"`
 	OperatorPassword string `json:"player_password,omitempty"`
+	OperatorIdentity string `json:"operator_identity,omitempty"`
 
 	// 设备注册与临时密码：device_name/platform 只在注册时上报；
 	// temporary_password 是所有权凭据（服务端只存盐+哈希，不进日志）。

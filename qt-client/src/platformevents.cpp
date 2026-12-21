@@ -3,6 +3,7 @@
 #include "browser/browserclient.h"
 #include "input/inputcontroller.h"
 #include "nativeops.h"
+#include "vision/framework.h"
 #include "vision/screengrab.h"
 #include "vision/visionservice.h"
 #include "windowenum.h"
@@ -907,8 +908,7 @@ void MainWindow::setupNativeOperations() {
     // （换行 Shift+Enter，与脚本一致）；method=paste 走剪贴板 Ctrl+V 并恢复原文本。
     nativeOps->registerOperation(
         QStringLiteral("input.type"),
-        [](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
-            Q_UNUSED(sessionId)
+        [this](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
             const QString text = arguments.value(QStringLiteral("text")).toString();
             QString method = arguments.value(QStringLiteral("method")).toString();
             if (method.isEmpty()) method = QStringLiteral("type");
@@ -916,17 +916,83 @@ void MainWindow::setupNativeOperations() {
                 return NativeOperationDispatcher::envelopeError(
                     QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("method 只能是 type 或 paste"));
             const bool pressEnter = arguments.value(QStringLiteral("press_enter")).toBool();
+            const QString expectedFocusName = arguments.value(QStringLiteral("expected_focus_name")).toString();
+            const QString expectedAutomationId = arguments.value(QStringLiteral("expected_automation_id")).toString();
+            if (expectedFocusName.size() > 200 || expectedAutomationId.size() > 256)
+                return NativeOperationDispatcher::envelopeError("INVALID_ARGUMENT", "焦点控件标识过长");
+
+            QJsonObject cdpBefore;
+            bool cdpEditable = false;
+            QString cdpCode, cdpMessage;
+            if (browser->hasSession(sessionId) && browser->focusedControl(sessionId, &cdpBefore, &cdpCode, &cdpMessage))
+                cdpEditable = cdpBefore.value(QStringLiteral("editable")).toBool(false) &&
+                              !cdpBefore.value(QStringLiteral("password")).toBool(false);
+            const QString focusedName = cdpBefore.value(QStringLiteral("name")).toString();
+            const QString focusedAutomationId = cdpBefore.value(QStringLiteral("automation_id")).toString();
+            if (cdpEditable && ((!expectedFocusName.isEmpty() &&
+                    !focusedName.contains(expectedFocusName, Qt::CaseInsensitive)) ||
+                    (!expectedAutomationId.isEmpty() && focusedAutomationId != expectedAutomationId))) {
+                return NativeOperationDispatcher::envelopeError(QStringLiteral("FOCUS_MISMATCH"),
+                    QStringLiteral("当前 Chromium 聚焦控件与请求目标不匹配；未发送文本"), {},
+                    QJsonObject{{"sent", false}, {"focus_checked", true},
+                                {"focused_name", focusedName},
+                                {"focused_role", cdpBefore.value(QStringLiteral("role")).toString()},
+                                {"focused_automation_id", focusedAutomationId}});
+            }
 
             const QString foreground = yiuk::input::foregroundTitle();
             QString error;
-            if (!yiuk::input::typeText(text, method, pressEnter, cancelled, &error)) {
+            yiuk::input::TextInputResult typed;
+            if (!yiuk::input::typeText(text, method, pressEnter,
+                                       cdpEditable ? QString() : expectedFocusName,
+                                       cdpEditable ? QString() : expectedAutomationId,
+                                       cancelled, &typed, &error)) {
                 return inputFailureEnvelope(error, cancelled);
             }
-            return NativeOperationDispatcher::envelopeOk(QJsonObject{
+            QJsonObject result{
                 {QStringLiteral("method"), method},
                 {QStringLiteral("press_enter"), pressEnter},
                 {QStringLiteral("foreground_title"), foreground},
-            });
+                {QStringLiteral("sent"), typed.sent},
+                {QStringLiteral("focus_checked"), typed.focusChecked},
+                {QStringLiteral("focus_mismatch"), typed.focusMismatch},
+                {QStringLiteral("focused_name"), typed.focusName},
+                {QStringLiteral("focused_role"), typed.focusRole},
+                {QStringLiteral("focused_automation_id"), typed.focusAutomationId},
+                {QStringLiteral("focus_changed"), typed.focusChanged},
+                {QStringLiteral("value_readable"), typed.valueReadable},
+                {QStringLiteral("value_verified"), typed.valueVerified},
+                {QStringLiteral("value_readback"), typed.valueReadback},
+            };
+            if (cdpEditable) {
+                QJsonObject cdpAfter;
+                QString verifyCode, verifyMessage;
+                const bool readAfter = browser->focusedControl(sessionId, &cdpAfter, &verifyCode, &verifyMessage) &&
+                                       cdpAfter.value(QStringLiteral("editable")).toBool(false) &&
+                                       !cdpAfter.value(QStringLiteral("password")).toBool(false);
+                QString normalized = text;
+                normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+                normalized.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+                const QString readback = readAfter ? cdpAfter.value(QStringLiteral("value")).toString() : QString();
+                const bool readable = readAfter && cdpAfter.value(QStringLiteral("value_readable")).toBool(false) &&
+                                      readback.size() <= 4000;
+                const QString finalName = readAfter ? cdpAfter.value(QStringLiteral("name")).toString() : focusedName;
+                const QString finalRole = readAfter ? cdpAfter.value(QStringLiteral("role")).toString() :
+                                                      cdpBefore.value(QStringLiteral("role")).toString();
+                const QString finalAutomationId = readAfter ? cdpAfter.value(QStringLiteral("automation_id")).toString() :
+                                                             focusedAutomationId;
+                result.insert(QStringLiteral("focus_checked"), true);
+                result.insert(QStringLiteral("focused_name"), finalName);
+                result.insert(QStringLiteral("focused_role"), finalRole);
+                result.insert(QStringLiteral("focused_automation_id"), finalAutomationId);
+                result.insert(QStringLiteral("focus_changed"), focusedName != finalName ||
+                              focusedAutomationId != finalAutomationId ||
+                              cdpBefore.value(QStringLiteral("role")).toString() != finalRole);
+                result.insert(QStringLiteral("value_readable"), readable);
+                result.insert(QStringLiteral("value_readback"), readable ? readback.left(4000) : QString());
+                result.insert(QStringLiteral("value_verified"), readable && !normalized.isEmpty() && readback.contains(normalized));
+            }
+            return NativeOperationDispatcher::envelopeOk(result);
         });
 
     // vision.find：UIA 文本定位 / OpenCV 模板匹配。坐标以最近一张截图为准，返回里的
@@ -1021,11 +1087,65 @@ void MainWindow::setupNativeOperations() {
     // Both local and remote calls use the same session-bound references and device gate.
     const auto registerControls = [this](const QString &operation, auto handler) {
         nativeOps->registerOperation(operation,
-            [this, handler](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
+            [this, handler, operation](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
                 QString code, message;
                 QJsonObject data;
                 yiuk::vision::VisionService::DeviceLock lock(*vision, cancelled, &code, &message);
-                if (!lock.held() || !(vision->controls().*handler)(sessionId, arguments, cancelled, &data, &code, &message))
+                if (!lock.held()) return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code), data);
+
+                const quintptr handle = arguments.value(QStringLiteral("handle")).toString().toULongLong();
+                const quint32 pid = quint32(arguments.value(QStringLiteral("pid")).toInteger());
+                const auto framework = yiuk::vision::detectWindowFramework(handle, pid);
+                const bool cdpFramework = framework == yiuk::vision::WindowFramework::Chromium ||
+                                          framework == yiuk::vision::WindowFramework::Electron ||
+                                          framework == yiuk::vision::WindowFramework::Cef;
+                if (operation == QLatin1String("window.inspect") && cdpFramework && browser->hasSession(sessionId) &&
+                    !arguments.contains(QStringLiteral("automation_id")) && !arguments.contains(QStringLiteral("since"))) {
+                    QJsonObject browserArgs = arguments;
+                    browserArgs.remove(QStringLiteral("handle"));
+                    browserArgs.remove(QStringLiteral("pid"));
+                    browserArgs.remove(QStringLiteral("include_offscreen"));
+#ifdef Q_OS_WIN
+                    browserArgs.insert(QStringLiteral("require_focused_target"), !IsIconic(reinterpret_cast<HWND>(handle)));
+#else
+                    browserArgs.insert(QStringLiteral("require_focused_target"), true);
+#endif
+                    if (browser->snapshot(sessionId, browserArgs, cancelled, &data, &code, &message)) {
+                        data.insert(QStringLiteral("handle"), arguments.value(QStringLiteral("handle")));
+                        data.insert(QStringLiteral("pid"), qint64(pid));
+                        data.insert(QStringLiteral("framework"), yiuk::vision::frameworkName(framework));
+                        data.insert(QStringLiteral("uia_coordinate_space"), QStringLiteral("unknown"));
+                        data.insert(QStringLiteral("compatibility"), QStringLiteral("uia-or-cdp"));
+                        data.insert(QStringLiteral("pixel_fallback"), true);
+                        return NativeOperationDispatcher::envelopeOk(data);
+                    }
+                    // A browser session may be connected to another profile/window. Preserve the
+                    // established UIA path when no safe CDP target can be selected.
+                    code.clear();
+                    message.clear();
+                    data = QJsonObject();
+                }
+                if (operation == QLatin1String("window.act") && browser->hasSnapshot(sessionId,
+                        arguments.value(QStringLiteral("snapshot_id")).toString())) {
+                    QJsonObject browserArgs = arguments;
+                    const QString requestedAction = browserArgs.value(QStringLiteral("action")).toString();
+                    if (requestedAction == QLatin1String("invoke")) browserArgs.insert(QStringLiteral("action"), QStringLiteral("click"));
+                    if (browser->act(sessionId, browserArgs, cancelled, &data, &code, &message)) {
+                        data.insert(QStringLiteral("action"), requestedAction);
+                        return NativeOperationDispatcher::envelopeOk(data);
+                    }
+                    return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code), data);
+                }
+                if (operation == QLatin1String("window.scroll") &&
+                    browser->hasSnapshot(sessionId, arguments.value(QStringLiteral("snapshot_id")).toString())) {
+                    if (arguments.contains(QStringLiteral("x")) || arguments.contains(QStringLiteral("y")))
+                        return NativeOperationDispatcher::envelopeError(QStringLiteral("BROWSER_COORDINATE_SCROLL_UNSUPPORTED"),
+                            QStringLiteral("CDP 页面滚动不接受窗口截图坐标；未执行滚动"));
+                    if (browser->scroll(sessionId, arguments, cancelled, &data, &code, &message))
+                        return NativeOperationDispatcher::envelopeOk(data);
+                    return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code), data);
+                }
+                if (!(vision->controls().*handler)(sessionId, arguments, cancelled, &data, &code, &message))
                     return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code), data);
                 return NativeOperationDispatcher::envelopeOk(data);
             });
@@ -1065,8 +1185,14 @@ void MainWindow::setupNativeOperations() {
         [](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *) {
             Q_UNUSED(sessionId)
             const bool includeHidden = arguments.value(QStringLiteral("include_hidden")).toBool(false);
+            const bool includeAuxiliary = arguments.value(QStringLiteral("include_auxiliary")).toBool(false);
             const int limit = qBound(1, arguments.value(QStringLiteral("limit")).toInt(200), 500);
-            return NativeOperationDispatcher::envelopeOk(yiuk::window::listTopLevelWindows(includeHidden, limit));
+            const QString processName = arguments.value(QStringLiteral("process_name")).toString();
+            const QString title = arguments.value(QStringLiteral("title")).toString();
+            if (processName.size() > 128 || title.size() > 200)
+                return NativeOperationDispatcher::envelopeError("INVALID_ARGUMENT", "窗口过滤文本过长");
+            return NativeOperationDispatcher::envelopeOk(yiuk::window::listTopLevelWindows(
+                includeHidden, includeAuxiliary, limit, processName, title));
         });
 
     // window.at：把截图坐标换算成物理坐标后，用 WindowFromPoint 返回该点下的顶层窗口。

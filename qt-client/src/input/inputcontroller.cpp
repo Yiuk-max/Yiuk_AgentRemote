@@ -1,4 +1,5 @@
 #include "inputcontroller.h"
+#include "../vision/uiacom.h"
 
 #include <QThread>
 
@@ -157,6 +158,56 @@ bool writeClipboardText(const QString &text) {
         return false;
     }
     CloseClipboard();
+    return true;
+}
+
+struct FocusDetails {
+    QString name;
+    QString automationId;
+    QString role;
+    QString value;
+    bool password = false;
+    bool valueReadable = false;
+};
+
+bool readFocusedControl(FocusDetails *details) {
+    if (!details) return false;
+    using namespace yiuk::vision::uia;
+    ComScope com;
+    if (!com.usable()) return false;
+    ComPtr<IUIAutomation> automation;
+    ComPtr<IUIAutomationElement> element;
+    if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+            __uuidof(IUIAutomation), reinterpret_cast<void **>(automation.out()))) || !automation ||
+        FAILED(automation->GetFocusedElement(element.out())) || !element) return false;
+    BSTR name = nullptr, automationId = nullptr;
+    CONTROLTYPEID controlType = 0;
+    BOOL password = TRUE;
+    bool valueControl = false;
+    if (SUCCEEDED(element->get_CurrentName(&name))) details->name = takeBstr(name);
+    if (SUCCEEDED(element->get_CurrentAutomationId(&automationId))) details->automationId = takeBstr(automationId);
+    if (SUCCEEDED(element->get_CurrentControlType(&controlType))) {
+        if (controlType == UIA_EditControlTypeId) { details->role = QStringLiteral("Edit"); valueControl = true; }
+        else if (controlType == UIA_ComboBoxControlTypeId) { details->role = QStringLiteral("ComboBox"); valueControl = true; }
+        else if (controlType == UIA_DocumentControlTypeId) details->role = QStringLiteral("Document");
+        else if (controlType == UIA_TextControlTypeId) details->role = QStringLiteral("Text");
+        else details->role = QString::number(controlType);
+    }
+    if (FAILED(element->get_CurrentIsPassword(&password)) || password) {
+        details->password = true;
+        return true;
+    }
+    if (!valueControl) return true;
+    ComPtr<IUIAutomationValuePattern> valuePattern;
+    if (SUCCEEDED(element->GetCurrentPatternAs(UIA_ValuePatternId, __uuidof(IUIAutomationValuePattern),
+            reinterpret_cast<void **>(valuePattern.out()))) && valuePattern) {
+        BSTR value = nullptr;
+        if (SUCCEEDED(valuePattern->get_CurrentValue(&value))) {
+            details->value = takeBstr(value);
+            details->valueReadable = details->value.size() <= 4000;
+            if (!details->valueReadable) details->value.clear();
+        }
+    }
     return true;
 }
 
@@ -413,8 +464,32 @@ bool keys(const QVector<int> &vks, int repeat, int intervalMs, const std::atomic
 
 bool typeText(const QString &text, const QString &method, bool pressEnter, const std::atomic_bool *cancelled,
               QString *error) {
+	TextInputResult result;
+	return typeText(text, method, pressEnter, {}, {}, cancelled, &result, error);
+}
+
+bool typeText(const QString &text, const QString &method, bool pressEnter, const QString &expectedFocusName,
+              const QString &expectedAutomationId, const std::atomic_bool *cancelled,
+              TextInputResult *result, QString *error) {
     // 前台断言必须在任何 SendInput / 剪贴板动作之前。
     if (!foregroundAllowsInput(error)) return false;
+	TextInputResult localResult;
+	if (!result) result = &localResult;
+	FocusDetails before;
+	const bool hasBefore = readFocusedControl(&before);
+	result->focusChecked = hasBefore;
+	if (hasBefore) {
+		result->focusName = before.name;
+		result->focusRole = before.role;
+		result->focusAutomationId = before.automationId;
+	}
+	if ((!expectedFocusName.isEmpty() || !expectedAutomationId.isEmpty()) &&
+	    (!hasBefore || before.password ||
+	     (!expectedFocusName.isEmpty() && !before.name.contains(expectedFocusName, Qt::CaseInsensitive)) ||
+	     (!expectedAutomationId.isEmpty() && before.automationId != expectedAutomationId))) {
+		result->focusMismatch = true;
+		return true;
+	}
 
     QString normalized = text;
     normalized.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
@@ -449,7 +524,20 @@ bool typeText(const QString &text, const QString &method, bool pressEnter, const
         }
     }
 
-    if (pressEnter) {
+    FocusDetails after;
+	if (readFocusedControl(&after) && !after.password) {
+		result->valueReadable = after.valueReadable;
+		result->valueReadback = after.value.left(4000);
+		result->focusChanged = hasBefore &&
+			(before.name != after.name || before.automationId != after.automationId || before.role != after.role);
+		if (after.valueReadable) {
+			const QString expected = normalized;
+			result->valueVerified = !expected.isEmpty() && after.value.contains(expected);
+		}
+	}
+	result->sent = true;
+
+	if (pressEnter) {
         QThread::msleep(150);
         if (!pressKey(0x0D)) {
             return fail(error, QStringLiteral("无法发送 Enter：桌面可能已锁定或处于安全桌面"));

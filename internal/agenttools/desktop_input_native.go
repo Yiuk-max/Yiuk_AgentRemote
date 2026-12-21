@@ -84,6 +84,16 @@ type nativeKeysResult struct {
 type nativeTypeResult struct {
 	Foreground         string `json:"foreground_title"`
 	ForegroundVerified *bool  `json:"foreground_verified"`
+	Sent               *bool  `json:"sent"`
+	FocusChecked       bool   `json:"focus_checked"`
+	FocusMismatch      bool   `json:"focus_mismatch"`
+	FocusName          string `json:"focused_name"`
+	FocusRole          string `json:"focused_role"`
+	FocusAutomationID  string `json:"focused_automation_id"`
+	FocusChanged       bool   `json:"focus_changed"`
+	ValueReadable      bool   `json:"value_readable"`
+	ValueVerified      bool   `json:"value_verified"`
+	ValueReadback      string `json:"value_readback"`
 }
 
 // nativePressKeysResult 把原生按键业务信封转换成与脚本路径一致的响应字段。
@@ -113,6 +123,28 @@ func (c *Core) nativeTypeTextResult(input typeTextInput, expectTitle string, raw
 	if err := json.Unmarshal(raw, &typed); err != nil {
 		return nil, &Error{Code: "DESKTOP_COMMAND_FAILED", Message: "device returned an unexpected native input.type result"}
 	}
+	sent := typed.Sent == nil || *typed.Sent
+	focusData := map[string]any{
+		"sent": sent, "focus_checked": typed.FocusChecked,
+		"focused_name": typed.FocusName, "focused_role": typed.FocusRole,
+		"focused_automation_id": typed.FocusAutomationID, "focus_changed": typed.FocusChanged,
+		"value_readable": typed.ValueReadable, "value_verified": typed.ValueVerified,
+	}
+	if typed.ValueReadable {
+		focusData["value_readback"] = typed.ValueReadback
+	}
+	if typed.FocusMismatch {
+		return nil, &Error{Code: "FOCUS_MISMATCH", Message: "the focused control did not match the requested target; no text was sent", Data: focusData}
+	}
+	if typed.Sent != nil && !*typed.Sent {
+		return nil, &Error{Code: "INPUT_FAILED", Message: "the device did not send text", Data: focusData}
+	}
+	if (input.ExpectedFocusName != "" || input.ExpectedAutomationID != "") && !typed.FocusChecked {
+		return nil, &Error{Code: "FOCUS_VERIFICATION_UNAVAILABLE", Message: "the device did not confirm the requested focus before typing; text may have been sent, inspect the page before retrying", Hint: "do not resend blindly", Data: focusData}
+	}
+	if typed.ValueReadable && !typed.ValueVerified {
+		return nil, &Error{Code: "TEXT_INPUT_NOT_ACCEPTED", Message: "text events were sent, but the focused control did not read back the requested text; inspect the page before retrying", Hint: "the action may have partially succeeded; do not resend blindly", Data: focusData}
+	}
 	result := map[string]any{
 		"session_id":       input.SessionID,
 		"characters":       utf8.RuneCountInString(input.Text),
@@ -120,6 +152,18 @@ func (c *Core) nativeTypeTextResult(input typeTextInput, expectTitle string, raw
 		"press_enter":      input.PressEnter,
 		"foreground_title": typed.Foreground,
 		"input_source":     "native",
+		"input_sent":       sent,
+		"verified":         typed.ValueReadable && typed.ValueVerified,
+		"value_readable":   typed.ValueReadable,
+		"focus_changed":    typed.FocusChanged,
+		"focused_name":     typed.FocusName,
+		"focused_role":     typed.FocusRole,
+	}
+	if typed.FocusAutomationID != "" {
+		result["focused_automation_id"] = typed.FocusAutomationID
+	}
+	if typed.ValueReadable {
+		result["value_readback"] = typed.ValueReadback
 	}
 	if err := applyForegroundAssertion(result, TypeText, expectTitle, false,
 		typed.ForegroundVerified, typed.Foreground, "", nil); err != nil {

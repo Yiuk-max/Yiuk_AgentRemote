@@ -7,6 +7,8 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFileInfo>
+#include <QFile>
+#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
@@ -19,9 +21,11 @@
 #include <QTcpServer>
 #include <QTimer>
 #include <QThread>
+#include <QtMath>
 #include <QUuid>
 #include <QUrl>
 #include <QWebSocket>
+#include <algorithm>
 
 namespace yiuk::browser {
 namespace {
@@ -214,6 +218,30 @@ QString findBrowserExecutable(const QString &requested) {
     return {};
 }
 
+QString defaultProfileDirectory(const QString &executable) {
+    const bool edge = QFileInfo(executable).fileName().contains(QStringLiteral("edge"), Qt::CaseInsensitive);
+#ifdef Q_OS_WIN
+    const QString root = qEnvironmentVariable("LOCALAPPDATA");
+    return root + (edge ? QStringLiteral("/Microsoft/Edge/User Data") : QStringLiteral("/Google/Chrome/User Data"));
+#elif defined(Q_OS_MACOS)
+    return QDir::homePath() + (edge ? QStringLiteral("/Library/Application Support/Microsoft Edge") :
+                                      QStringLiteral("/Library/Application Support/Google/Chrome"));
+#else
+    return QDir::homePath() + (edge ? QStringLiteral("/.config/microsoft-edge") :
+                                      QStringLiteral("/.config/google-chrome"));
+#endif
+}
+
+bool runningProfileEndpoint(const QString &profile, QString *endpoint) {
+    QFile activePort(QDir(profile).filePath(QStringLiteral("DevToolsActivePort")));
+    if (!activePort.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
+    bool ok = false;
+    const int port = QString::fromLatin1(activePort.readLine()).trimmed().toInt(&ok);
+    if (!ok || port < 1 || port > 65535) return false;
+    *endpoint = QStringLiteral("http://127.0.0.1:%1").arg(port);
+    return true;
+}
+
 int freePort() {
     QTcpServer server;
     if (!server.listen(QHostAddress::LocalHost, 0)) return 0;
@@ -398,8 +426,9 @@ bool BrowserClient::selectTarget(const QString &endpoint, const QString &targetI
 bool BrowserClient::open(const QString &session, const QJsonObject &args,
                          const std::atomic_bool *cancelled, QJsonObject *data,
                          QString *code, QString *message) {
-    const QStringList allowed{"endpoint", "executable", "user_data_dir", "headless", "url"};
+    const QStringList allowed{"endpoint", "executable", "user_data_dir", "reuse_user_profile", "headless", "url"};
     if (!validKeys(args, allowed) || (args.contains("headless") && !args.value("headless").isBool()) ||
+        (args.contains("reuse_user_profile") && !args.value("reuse_user_profile").isBool()) ||
         (args.contains("url") && !args.value("url").isString()))
         return fail(code, message, "INVALID_ARGUMENT", "browser_open 参数无效");
     if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器打开已取消");
@@ -408,48 +437,70 @@ bool BrowserClient::open(const QString &session, const QJsonObject &args,
     if (endpointProvided && endpoint.isEmpty())
         return fail(code, message, "INVALID_ARGUMENT", "endpoint 必须是有效的 http/https 地址");
     QString browserId = randomId();
+    const bool reuseUserProfile = args.value("reuse_user_profile").toBool(false);
+    QString profileMode;
+    if (reuseUserProfile && (endpointProvided || args.contains("user_data_dir")))
+        return fail(code, message, "INVALID_ARGUMENT", "reuse_user_profile 不能与 endpoint 或 user_data_dir 同时使用");
     if (endpoint.isEmpty()) {
-        const int port = freePort();
-        if (!port) return fail(code, message, "BROWSER_UNAVAILABLE", "无法分配浏览器调试端口");
-        endpoint = QStringLiteral("http://127.0.0.1:%1").arg(port);
         const QString executable = findBrowserExecutable(args.value("executable").toString());
         if (executable.isEmpty())
             return fail(code, message, "BROWSER_UNAVAILABLE", "未找到 Chrome/Edge/Chromium 可执行文件");
-        QString profile = args.value("user_data_dir").toString();
-        if (profile.isEmpty()) {
-            profile = QStandardPaths::writableLocation(QStandardPaths::TempLocation) +
-                      "/yiuk-cdp/" + browserId;
+        QString profile = reuseUserProfile ? defaultProfileDirectory(executable) : args.value("user_data_dir").toString();
+        if (reuseUserProfile && !QFileInfo(profile).isDir())
+            return fail(code, message, "BROWSER_PROFILE_NOT_FOUND", "未找到该浏览器的默认用户 profile");
+        if (reuseUserProfile) {
+            QString activeEndpoint;
+            if (runningProfileEndpoint(profile, &activeEndpoint)) {
+                QJsonValue version;
+                QString endpointCode, endpointMessage;
+                if (fetchJson(endpointUrl(activeEndpoint, "/json/version"), &version,
+                              &endpointCode, &endpointMessage) && version.isObject()) {
+                    endpoint = activeEndpoint;
+                    profileMode = "attached_existing_profile";
+                }
+            }
         }
-        QDir().mkpath(profile);
-        QStringList launch{
-            QStringLiteral("--remote-debugging-address=127.0.0.1"),
-            QStringLiteral("--remote-debugging-port=%1").arg(port),
-            QStringLiteral("--user-data-dir=%1").arg(profile),
-            QStringLiteral("--no-first-run"),
-            QStringLiteral("--no-default-browser-check"),
-            QStringLiteral("--disable-popup-blocking"),
-            QStringLiteral("--disable-background-networking"),
-            QStringLiteral("--disable-features=Translate"),
-            QStringLiteral("--disable-component-update"),
-            QStringLiteral("--disable-sync"),
-            QStringLiteral("--metrics-recording-only"),
-            QStringLiteral("--password-store=basic"),
-        };
-        if (args.value("headless").toBool(false)) launch.append(QStringLiteral("--headless=new"));
-        const QString url = args.value("url").toString("about:blank");
-        launch.append(url);
-        if (!QProcess::startDetached(executable, launch))
-            return fail(code, message, "BROWSER_UNAVAILABLE", "无法启动受控浏览器");
-        QElapsedTimer timer;
-        timer.start();
-        QJsonValue targets;
-        while (timer.elapsed() < 10000) {
-            if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器打开已取消");
-            if (fetchJson(endpointUrl(endpoint, "/json/list"), &targets, code, message)) break;
-            QThread::msleep(200);
+        if (profileMode != "attached_existing_profile") {
+            const int port = freePort();
+            if (!port) return fail(code, message, "BROWSER_UNAVAILABLE", "无法分配浏览器调试端口");
+            endpoint = QStringLiteral("http://127.0.0.1:%1").arg(port);
+            if (profile.isEmpty()) {
+                profile = QStandardPaths::writableLocation(QStandardPaths::TempLocation) +
+                          "/yiuk-cdp/" + browserId;
+            }
+            QDir().mkpath(profile);
+            QStringList launch{
+                QStringLiteral("--remote-debugging-address=127.0.0.1"),
+                QStringLiteral("--remote-debugging-port=%1").arg(port),
+                QStringLiteral("--user-data-dir=%1").arg(profile),
+            };
+            if (!reuseUserProfile) {
+                launch << QStringLiteral("--no-first-run") << QStringLiteral("--no-default-browser-check")
+                       << QStringLiteral("--disable-popup-blocking") << QStringLiteral("--disable-background-networking")
+                       << QStringLiteral("--disable-features=Translate") << QStringLiteral("--disable-component-update")
+                       << QStringLiteral("--disable-sync") << QStringLiteral("--metrics-recording-only")
+                       << QStringLiteral("--password-store=basic");
+            }
+            if (args.value("headless").toBool(false)) launch.append(QStringLiteral("--headless=new"));
+            const QString url = args.value("url").toString("about:blank");
+            launch.append(url);
+            if (!QProcess::startDetached(executable, launch))
+                return fail(code, message, "BROWSER_UNAVAILABLE", "无法启动受控浏览器");
+            QElapsedTimer timer;
+            timer.start();
+            QJsonValue targets;
+            while (timer.elapsed() < 10000) {
+                if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器打开已取消");
+                if (fetchJson(endpointUrl(endpoint, "/json/list"), &targets, code, message)) break;
+                QThread::msleep(200);
+            }
+            if (!targets.isArray() && reuseUserProfile)
+                return fail(code, message, "BROWSER_PROFILE_IN_USE",
+                            "默认 profile 仍被普通浏览器进程占用，或该浏览器不允许为默认 profile 启用 CDP；Edge 可在 edge://inspect 中允许当前浏览器远程调试后重试，当前页面未被接管");
+            if (!targets.isArray())
+                return fail(code, message, "BROWSER_CONNECT_FAILED", "受控浏览器未在时限内开启 CDP");
         }
-        if (!targets.isArray())
-            return fail(code, message, "BROWSER_CONNECT_FAILED", "受控浏览器未在时限内开启 CDP");
+        if (reuseUserProfile && profileMode.isEmpty()) profileMode = "launched_existing_profile";
     } else {
         QJsonValue version;
         if (!fetchJson(endpointUrl(endpoint, "/json/version"), &version, code, message))
@@ -458,17 +509,23 @@ bool BrowserClient::open(const QString &session, const QJsonObject &args,
             return fail(code, message, "BROWSER_CONNECT_FAILED", "浏览器版本响应格式无效");
     }
     QJsonObject target;
-    if (!selectTarget(endpoint, QString(), &target, code, message)) return false;
+    if (!selectTarget(endpoint, QString(), &target, code, message, reuseUserProfile)) {
+        if (!reuseUserProfile || !selectTarget(endpoint, QString(), &target, code, message)) return false;
+        if (code) code->clear();
+        if (message) message->clear();
+    }
     if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器打开已取消");
     {
         QMutexLocker lock(&mutex_);
         Session &state = sessions_[session];
         state.endpoint = endpoint;
         state.browserId = browserId;
+        state.lastTargetId = target.value("id").toString();
     }
     *data = {
         {"browser_id", browserId}, {"endpoint", endpoint}, {"target", targetSummary(target)}
     };
+    if (!profileMode.isEmpty()) data->insert("profile_mode", profileMode);
     return true;
 }
 
@@ -510,8 +567,19 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
     QString endpoint;
     if (!endpointFor(session, args, &endpoint, code, message)) return false;
     QJsonObject target;
-    if (!selectTarget(endpoint, args.value("target_id").toString(), &target, code, message,
-                      args.value("require_focused_target").toBool(false))) return false;
+    const bool requireFocused = args.value("require_focused_target").toBool(false);
+    QString preferredTarget = args.value("target_id").toString();
+    if (preferredTarget.isEmpty() && !requireFocused) {
+        QMutexLocker lock(&mutex_);
+        preferredTarget = sessions_.value(session).lastTargetId;
+    }
+    if (!preferredTarget.isEmpty() && !selectTarget(endpoint, preferredTarget, &target, code, message)) {
+        preferredTarget.clear();
+        if (code) code->clear();
+        if (message) message->clear();
+    }
+    if (target.isEmpty() && !selectTarget(endpoint, args.value("target_id").toString(), &target, code, message,
+                                          requireFocused)) return false;
     const QString wsUrl = target.value("webSocketDebuggerUrl").toString();
     if (wsUrl.isEmpty()) return fail(code, message, "BROWSER_CONNECT_FAILED", "目标没有 CDP WebSocket 地址");
     CdpClient cdp(wsUrl);
@@ -519,6 +587,9 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
     QJsonObject result;
     if (!cdp.call("Accessibility.getFullAXTree", {}, &result, code, message)) return false;
     if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器快照已取消");
+    QJsonObject domState;
+    QString domCode, domMessage;
+    const bool domAvailable = cdp.call("DOM.enable", {}, &domState, &domCode, &domMessage);
 
     const QString query = normalized(args.value("query").toString());
     const QString name = normalized(args.value("name").toString());
@@ -542,12 +613,18 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
         node.value = axValue(object, "value");
         node.backendNodeId = object.value("backendDOMNodeId").toVariant().toString();
         node.enabled = true;
+        bool protectedValue = false;
         for (const auto &property : object.value("properties").toArray()) {
             const auto propertyObject = property.toObject();
-            if (propertyObject.value("name").toString() == "disabled" &&
-                propertyObject.value("value").toObject().value("value").toBool(false))
-                node.enabled = false;
+            const QString propertyName = propertyObject.value("name").toString();
+            const QJsonValue propertyValue = propertyObject.value("value").toObject().value("value");
+            if (propertyName == "disabled" && propertyValue.toBool(false)) node.enabled = false;
+            else if (propertyName == "focused") node.focused = propertyValue.toBool(false);
+            else if (propertyName == "selected") { node.hasSelected = true; node.selected = propertyValue.toBool(false); }
+            else if (propertyName == "checked") { node.hasChecked = true; node.checked = propertyValue.toBool(false); }
+            else if (propertyName == "protected") protectedValue = propertyValue.toBool(false);
         }
+        if (protectedValue) node.value.clear();
         node.ignored = object.value("ignored").toBool(false);
         for (const auto &child : object.value("childIds").toArray())
             node.childIds.append(child.toString());
@@ -555,11 +632,88 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
         byNode.insert(node.nodeId, snapshot.nodes.size());
         snapshot.nodes.append(node);
     }
+
+    // Chromium's AX tree omits some custom modal buttons and inputs. Add visible,
+    // interactive DOM controls with a stable selector and their live value/state.
+    const auto canonicalRole = [](QString role) {
+        role = role.toLower();
+        role.remove(QLatin1Char(' '));
+        role.remove(QLatin1Char('_'));
+        role.remove(QLatin1Char('-'));
+        if (role == "textfield") return QStringLiteral("textbox");
+        if (role == "radio") return QStringLiteral("radiobutton");
+        return role;
+    };
+    QJsonObject domResult;
+    const QString domExpression = QStringLiteral(R"JS((()=>{
+      const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity)!==0;};
+      const esc=s=>window.CSS&&CSS.escape?CSS.escape(s):s.replace(/[^a-zA-Z0-9_-]/g,'\\$&');
+      const path=e=>{if(e.id)return '#'+esc(e.id);const p=[];for(let n=e;n&&n.nodeType===1&&n!==document.documentElement;n=n.parentElement){let q=n.localName;if(n.parentElement){const same=[...n.parentElement.children].filter(x=>x.localName===n.localName);if(same.length>1)q+=':nth-of-type('+(same.indexOf(n)+1)+')';}p.unshift(q);}return 'html>'+p.join('>');};
+      const text=e=>(e&&((e.innerText||e.textContent)||'')||'').replace(/\\s+/g,' ').trim();
+      const role=e=>{const explicit=e.getAttribute('role');if(explicit){const r=explicit.toLowerCase();return r==='radio'?'radiobutton':r;}const t=e.localName,ty=(e.type||'').toLowerCase();if(t==='textarea'||e.isContentEditable)return 'textbox';if(t==='select')return 'combobox';if(t==='button'||(t==='input'&&['button','submit','reset'].includes(ty)))return 'button';if(t==='a'&&e.hasAttribute('href'))return 'link';if(t==='input'&&ty==='checkbox')return 'checkbox';if(t==='input'&&ty==='radio')return 'radiobutton';if(t==='input'&&ty==='search')return 'searchbox';if(t==='input')return 'textbox';if(t==='dialog')return 'dialog';return '';};
+      const name=e=>{let x=e.getAttribute('aria-label')||e.getAttribute('title')||'';if(!x&&e.labels)x=[...e.labels].map(text).filter(Boolean).join(' ');if(!x){const ids=(e.getAttribute('aria-labelledby')||'').split(/\\s+/).filter(Boolean);x=ids.map(id=>text(document.getElementById(id))).filter(Boolean).join(' ');}if(!x)x=e.getAttribute('placeholder')||'';if(!x&&['button','link','dialog','alertdialog'].includes(role(e)))x=text(e);if(!x&&e.parentElement){const prev=e.previousElementSibling;if(prev)x=text(prev);if(!x){const siblings=[...e.parentElement.children].filter(x=>x!==e&&!x.querySelector('input,textarea,select,button,[contenteditable=true]'));if(siblings.length===1)x=text(siblings[0]);}}if(!x)x=e.getAttribute('name')||e.id||'';if(!x&&role(e)==='textbox')x='文本输入框';return x.slice(0,200);};
+      const out=[];for(const e of document.querySelectorAll('input,textarea,select,button,a[href],[role=button],[role=dialog],[role=alertdialog],[role=alert],[role=textbox],[role=searchbox],[role=combobox],[role=checkbox],[role=radio],[role=menuitem],[role=tab],[contenteditable=true],dialog')){if(!visible(e))continue;const r=role(e);if(!r)continue;const b=e.getBoundingClientRect(),nameText=name(e),type=(e.type||'').toLowerCase(),protectedValue=type==='password';let value='';if(!protectedValue){if('value'in e)value=String(e.value||'');else if(e.isContentEditable)value=text(e);}
+        const disabled=!!e.disabled||e.getAttribute('aria-disabled')==='true';const editable=['textbox','searchbox','combobox'].includes(r)&&!disabled;const invoke=['button','link','checkbox','radiobutton','menuitem','tab'].includes(r)&&!disabled;const actions=[];if(editable)actions.push('set_value');if(invoke)actions.push('invoke');if(!actions.length&& !['dialog','alertdialog','alert','region'].includes(r))continue;
+        out.push({role:r,name:nameText,description:e.getAttribute('aria-description')||'',value,enabled:!disabled,focused:document.activeElement===e,selected:!!e.selected,checked:('checked'in e)?!!e.checked:undefined,protected:protectedValue,selector:path(e),rect:[Math.floor(b.left),Math.floor(b.top),Math.ceil(b.right),Math.ceil(b.bottom)],actions});if(out.length>=250)break;}
+      return out;
+    })())JS");
+    if (cdp.call("Runtime.evaluate", {{"expression", domExpression}, {"returnByValue", true}},
+                 &domResult, &domCode, &domMessage)) {
+        QSet<QString> identities;
+        for (const Node &node : snapshot.nodes) {
+            const QString key = canonicalRole(node.role) + QChar(0x1f) + node.name.toCaseFolded();
+            if (!node.name.isEmpty()) identities.insert(key);
+        }
+        const QJsonValue rawControls = domResult.value("result").toObject().value("value");
+        if (rawControls.isArray()) {
+            int supplementIndex = 0;
+            for (const auto &rawControl : rawControls.toArray()) {
+                const QJsonObject control = rawControl.toObject();
+                Node node;
+                node.nodeId = QStringLiteral("dom-%1").arg(++supplementIndex);
+                node.role = control.value("role").toString();
+                node.name = control.value("name").toString();
+                node.description = control.value("description").toString();
+                node.value = control.value("protected").toBool(false) ? QString() : control.value("value").toString();
+                node.selector = control.value("selector").toString();
+                node.rect = control.value("rect").toArray();
+                node.enabled = control.value("enabled").toBool(true);
+                node.focused = control.value("focused").toBool(false);
+                if (!control.value("checked").isUndefined()) {
+                    node.hasChecked = true;
+                    node.checked = control.value("checked").toBool(false);
+                }
+                if (!control.value("selected").isUndefined()) {
+                    node.hasSelected = true;
+                    node.selected = control.value("selected").toBool(false);
+                }
+                const QString identity = canonicalRole(node.role) + QChar(0x1f) + node.name.toCaseFolded();
+                if (node.selector.isEmpty() || (identities.contains(identity) && !node.name.isEmpty())) continue;
+                identities.insert(identity);
+                byNode.insert(node.nodeId, snapshot.nodes.size());
+                snapshot.nodes.append(node);
+            }
+        }
+    }
+    const auto priority = [&canonicalRole](const Node &node) {
+        const QString role = canonicalRole(node.role);
+        if (role == "textbox" || role == "searchbox" || role == "combobox" || role == "button" ||
+            role == "link" || role == "checkbox" || role == "radiobutton" || role == "menuitem" || role == "tab")
+            return 0;
+        if (role == "dialog" || role == "alertdialog" || role == "alert") return 1;
+        return 2;
+    };
+    std::stable_sort(snapshot.nodes.begin(), snapshot.nodes.end(),
+                     [&priority](const Node &left, const Node &right) { return priority(left) < priority(right); });
+    byNode.clear();
+    for (int i = 0; i < snapshot.nodes.size(); ++i) byNode.insert(snapshot.nodes.at(i).nodeId, i);
     snapshot.nodeIndex = byNode;
     QJsonArray elements;
     QHash<QString, int> pageIndex;
     QVector<QString> pageRefs;
     QHash<QString, QString> refToBackend;
+    QHash<QString, QString> refToSelector;
+    QHash<QString, QJsonObject> detailsByRef;
     QVector<int> parents(snapshot.nodes.size(), -1);
     for (int i = 0; i < snapshot.nodes.size(); ++i) {
         for (const QString &child : snapshot.nodes.at(i).childIds) {
@@ -581,8 +735,43 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
         QJsonObject visible{
             {"element", ref}, {"role", node.role}, {"name", node.name},
             {"description", node.description}, {"value", node.value},
-            {"enabled", node.enabled}, {"backend_node_id", node.backendNodeId},
+            {"enabled", node.enabled}, {"focused", node.focused}, {"backend_node_id", node.backendNodeId},
         };
+        if (node.hasSelected) visible.insert("selected", node.selected);
+        if (node.hasChecked) visible.insert("checked", node.checked);
+        QJsonArray actions;
+        QString normalizedRole = node.role.toLower();
+        normalizedRole.remove(QLatin1Char(' '));
+        normalizedRole.remove(QLatin1Char('_'));
+        normalizedRole.remove(QLatin1Char('-'));
+        if (node.enabled && (normalizedRole == "textbox" || normalizedRole == "textfield" ||
+                             normalizedRole == "searchbox" || normalizedRole == "combobox"))
+            actions.append("set_value");
+        if (node.enabled && (normalizedRole == "button" || normalizedRole == "link" || normalizedRole == "checkbox" ||
+                             normalizedRole == "radiobutton" || normalizedRole == "menuitem" || normalizedRole == "tab"))
+            actions.append("invoke");
+        visible.insert("actions", actions);
+        const bool wantsBounds = normalizedRole == "textbox" || normalizedRole == "textfield" || normalizedRole == "searchbox" ||
+                                 normalizedRole == "combobox" || normalizedRole == "radiobutton" ||
+                                 normalizedRole == "checkbox" || normalizedRole == "button";
+        if (domAvailable && wantsBounds && !node.backendNodeId.isEmpty()) {
+            QJsonObject box;
+            QString ignoredCode, ignoredMessage;
+            if (cdp.call("DOM.getBoxModel", {{"backendNodeId", node.backendNodeId.toLongLong()}},
+                         &box, &ignoredCode, &ignoredMessage)) {
+                const auto quad = box.value("model").toObject().value("content").toArray();
+                if (quad.size() == 8) {
+                    double left = quad[0].toDouble(), right = left;
+                    double top = quad[1].toDouble(), bottom = top;
+                    for (int point = 0; point < 8; point += 2) {
+                        left = qMin(left, quad[point].toDouble()); right = qMax(right, quad[point].toDouble());
+                        top = qMin(top, quad[point + 1].toDouble()); bottom = qMax(bottom, quad[point + 1].toDouble());
+                    }
+                    visible.insert("rect", QJsonArray{qFloor(left), qFloor(top), qCeil(right), qCeil(bottom)});
+                }
+            }
+        }
+        if (!node.rect.isEmpty()) visible.insert("rect", node.rect);
         bytes += QJsonDocument(visible).toJson(QJsonDocument::Compact).size() + 1;
         if (bytes > 21 * 1024) {
             truncated = true;
@@ -590,11 +779,14 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
         }
         pageIndex.insert(ref, i);
         pageRefs.append(ref);
+        detailsByRef.insert(ref, visible);
         if (!node.backendNodeId.isEmpty()) refToBackend.insert(ref, node.backendNodeId);
+        if (!node.selector.isEmpty()) refToSelector.insert(ref, node.selector);
     }
     snapshot.pageIndex = pageIndex;
     snapshot.pageRefs = pageRefs;
     snapshot.refToBackend = refToBackend;
+    snapshot.refToSelector = refToSelector;
     for (const QString &ref : pageRefs) {
         const int nodeIndex = pageIndex.value(ref);
         const auto &node = snapshot.nodes.at(nodeIndex);
@@ -619,19 +811,31 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
         }
         const QString parentRef = parents.at(nodeIndex) >= 0 ?
                                   pageIndex.key(parents.at(nodeIndex), QString()) : QString();
-        elements.append(QJsonObject{
+        QJsonObject elementRow{
             {"element", ref}, {"role", node.role}, {"name", node.name},
             {"description", node.description}, {"value", node.value},
-            {"enabled", node.enabled}, {"backend_node_id", node.backendNodeId},
+            {"enabled", node.enabled}, {"focused", node.focused},
+            {"backend_node_id", node.backendNodeId},
             {"parent", parentRef.isEmpty() ? QStringLiteral("#0") : parentRef},
             {"children", children}, {"path", path},
-        });
+        };
+        const QJsonObject details = detailsByRef.value(ref);
+        for (const QString &field : {QStringLiteral("actions"), QStringLiteral("rect"), QStringLiteral("selected"),
+                                     QStringLiteral("checked")})
+            if (details.contains(field)) elementRow.insert(field, details.value(field));
+        elements.append(elementRow);
     }
     QJsonArray tree = buildTree(pageRefs, pageIndex, parents);
     if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器快照已取消");
     {
         QMutexLocker lock(&mutex_);
-        sessions_[session].snapshots.insert(snapshot.id, snapshot);
+        auto &sessionState = sessions_[session];
+        sessionState.lastTargetId = snapshot.targetId;
+        for (auto it = sessionState.snapshots.begin(); it != sessionState.snapshots.end();) {
+            if (it->expiry.hasExpired()) it = sessionState.snapshots.erase(it);
+            else ++it;
+        }
+        sessionState.snapshots.insert(snapshot.id, snapshot);
     }
     *data = {
         {"snapshot_id", snapshot.id}, {"target_id", snapshot.targetId},
@@ -645,17 +849,18 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
     return true;
 }
 
-bool BrowserClient::consume(const QString &session, const QString &id,
+bool BrowserClient::consume(const QString &session, const QString &id, const QString &element,
                             const std::atomic_bool *cancelled, Snapshot *snapshot,
                             QString *code, QString *message) {
     QMutexLocker lock(&mutex_);
     auto sessionState = sessions_.find(session);
     if (sessionState == sessions_.end()) return fail(code, message, "STALE_ELEMENT", "浏览器快照已失效");
     auto current = sessionState->snapshots.find(id);
-    if (current == sessionState->snapshots.end() || current->expiry.hasExpired() || current->consumed)
+    if (current == sessionState->snapshots.end() || current->expiry.hasExpired() ||
+        current->consumedRefs.contains(element))
         return fail(code, message, "STALE_ELEMENT", "浏览器快照已失效，请重新 browser_snapshot");
     if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器操作已取消");
-    current->consumed = true;
+    current->consumedRefs.insert(element);
     *snapshot = current.value();
     return true;
 }
@@ -691,15 +896,75 @@ bool BrowserClient::act(const QString &session, const QJsonObject &args,
     if (!snapshotPattern.match(id).hasMatch() || !QRegularExpression("^#[1-9][0-9]*$").match(element).hasMatch())
         return fail(code, message, "INVALID_ARGUMENT", "browser_act 快照或元素引用无效");
     Snapshot snapshot;
-    if (!consume(session, id, cancelled, &snapshot, code, message)) return false;
-    const QString backendNode = snapshot.refToBackend.value(element);
-    if (backendNode.isEmpty())
-        return fail(code, message, "STALE_ELEMENT", "此元素没有可操作的 DOM 节点，请重新 browser_snapshot");
+    if (!consume(session, id, element, cancelled, &snapshot, code, message)) return false;
+    const int originalNodeIndex = snapshot.pageIndex.value(element, -1);
+    if (originalNodeIndex < 0) return fail(code, message, "STALE_ELEMENT", "元素不属于此浏览器快照");
+    const Node &oldNode = snapshot.nodes.at(originalNodeIndex);
+    QString backendNode = snapshot.refToBackend.value(element);
+    const QString selector = snapshot.refToSelector.value(element);
     CdpClient cdp(snapshot.targetWs);
     if (!cdp.connect(code, message)) return false;
     QJsonObject resolved;
-    if (!cdp.call("DOM.resolveNode", {{"backendNodeId", backendNode.toLongLong()}}, &resolved, code, message))
-        return false;
+    if (backendNode.isEmpty() && !selector.isEmpty()) {
+        const QByteArray encoded = QJsonDocument(QJsonArray{selector}).toJson(QJsonDocument::Compact);
+        const QString selectorLiteral = QString::fromUtf8(encoded.mid(1, encoded.size() - 2));
+        QJsonObject result;
+        if (!cdp.call("Runtime.evaluate", {{"expression", QStringLiteral("document.querySelector(%1)").arg(selectorLiteral)}},
+                      &result, code, message)) return false;
+        resolved = QJsonObject{{"object", result.value("result")}};
+        const QString objectId = resolved.value("object").toObject().value("objectId").toString();
+        if (objectId.isEmpty()) return fail(code, message, "STALE_ELEMENT", "DOM 控件已重新渲染，请重新 inspect_window");
+        QJsonObject identity;
+        const QString verifyScript = QStringLiteral(
+            "function(expectedRole,expectedName){if(!this)return false;const e=this;const t=e.localName,ty=(e.type||'').toLowerCase();"
+            "let role=e.getAttribute('role');if(role==='radio')role='radiobutton';if(!role){if(t==='textarea'||e.isContentEditable)role='textbox';else if(t==='select')role='combobox';"
+            "else if(t==='button'||(t==='input'&&['button','submit','reset'].includes(ty)))role='button';else if(t==='a'&&e.hasAttribute('href'))role='link';"
+            "else if(t==='input'&&ty==='checkbox')role='checkbox';else if(t==='input'&&ty==='radio')role='radiobutton';else if(t==='input'&&ty==='search')role='searchbox';else if(t==='input')role='textbox';else if(t==='dialog')role='dialog';}"
+            "const txt=x=>((x&&(x.innerText||x.textContent))||'').replace(/\\s+/g,' ').trim();let n=e.getAttribute('aria-label')||e.getAttribute('title')||'';"
+            "if(!n&&e.labels)n=[...e.labels].map(txt).filter(Boolean).join(' ');if(!n){const ids=(e.getAttribute('aria-labelledby')||'').split(/\\s+/).filter(Boolean);n=ids.map(id=>txt(document.getElementById(id))).filter(Boolean).join(' ');}"
+            "if(!n)n=e.getAttribute('placeholder')||'';if(!n&&['button','link','dialog','alertdialog'].includes(role))n=txt(e);"
+            "if(!n&&e.parentElement){if(e.previousElementSibling)n=txt(e.previousElementSibling);if(!n){const siblings=[...e.parentElement.children].filter(x=>x!==e&&!x.querySelector('input,textarea,select,button,[contenteditable=true]'));if(siblings.length===1)n=txt(siblings[0]);}}"
+            "if(!n)n=e.getAttribute('name')||e.id||'';if(!n&&role==='textbox')n='文本输入框';return String(role||'').toLowerCase()===String(expectedRole).toLowerCase()&&n.trim().toLowerCase()===String(expectedName).trim().toLowerCase();}");
+        if (!cdp.call("Runtime.callFunctionOn",
+                      {{"objectId", objectId}, {"functionDeclaration", verifyScript},
+                       {"arguments", QJsonArray{QJsonObject{{"value", oldNode.role}}, QJsonObject{{"value", oldNode.name}}}},
+                       {"returnByValue", true}}, &identity, code, message)) return false;
+        if (!identity.value("result").toObject().value("value").toBool(false))
+            return fail(code, message, "STALE_ELEMENT", "DOM 重渲染后此位置对应了不同控件，未执行操作");
+    } else if (backendNode.isEmpty()) {
+        return fail(code, message, "STALE_ELEMENT", "此元素没有可操作的 DOM 节点，请重新 browser_snapshot");
+    } else {
+        QString resolveCode, resolveMessage;
+        if (!cdp.call("DOM.resolveNode", {{"backendNodeId", backendNode.toLongLong()}},
+                      &resolved, &resolveCode, &resolveMessage)) {
+        if (normalized(oldNode.name).isEmpty() && normalized(oldNode.description).isEmpty())
+            return fail(code, message, "STALE_ELEMENT", "DOM 节点已失效且没有足够的语义信息重新定位");
+        QJsonObject tree;
+        if (!cdp.call("Accessibility.getFullAXTree", {}, &tree, code, message)) return false;
+        QString matchedBackend;
+        int matches = 0;
+        for (const auto &rawNode : tree.value("nodes").toArray()) {
+            const QJsonObject current = rawNode.toObject();
+            if (current.value("ignored").toBool(false)) continue;
+            const QString currentRole = axValue(current, "role");
+            const QString currentName = axValue(current, "name");
+            const QString currentDescription = axValue(current, "description");
+            if (normalized(currentRole) != normalized(oldNode.role) ||
+                normalized(currentName) != normalized(oldNode.name) ||
+                normalized(currentDescription) != normalized(oldNode.description)) continue;
+            const QString candidate = current.value("backendDOMNodeId").toVariant().toString();
+            if (candidate.isEmpty()) continue;
+            matchedBackend = candidate;
+            ++matches;
+        }
+        if (matches != 1)
+            return fail(code, message, matches == 0 ? "STALE_ELEMENT" : "AMBIGUOUS_ELEMENT",
+                        matches == 0 ? "DOM 节点已失效，语义目标不再存在" : "DOM 重渲染后语义目标不唯一，未执行操作");
+        backendNode = matchedBackend;
+        if (!cdp.call("DOM.resolveNode", {{"backendNodeId", backendNode.toLongLong()}}, &resolved, code, message))
+            return fail(code, message, "STALE_ELEMENT", "重新定位后的 DOM 节点已失效");
+        }
+    }
     const QString objectId = resolved.value("object").toObject().value("objectId").toString();
     if (objectId.isEmpty()) return fail(code, message, "STALE_ELEMENT", "DOM 节点已失效，请重新 browser_snapshot");
     bool verified = false;
@@ -708,14 +973,14 @@ bool BrowserClient::act(const QString &session, const QJsonObject &args,
         if (!cdp.call("Runtime.callFunctionOn",
                       {{"objectId", objectId}, {"functionDeclaration", "function(){if(!this||typeof this.click!==\"function\")throw new Error(\"not clickable\");this.click();return true;}"},
                        {"returnByValue", true}}, &result, code, message)) return false;
-        verified = result.value("result").toObject().value("value").toBool(false);
+        verified = false;
     } else if (action == "set_value") {
         const QString value = args.value("value").toString();
         if (!args.contains("value") || value.contains(QChar::Null))
             return fail(code, message, "INVALID_ARGUMENT", "set_value 必须提供有效 value");
         QJsonObject result;
         if (!cdp.call("Runtime.callFunctionOn",
-                      {{"objectId", objectId}, {"functionDeclaration", "function(value){if(!this)throw new Error(\"missing element\");if(\"value\" in this)this.value=value;else if(this.isContentEditable)this.textContent=value;else throw new Error(\"not editable\");this.dispatchEvent(new Event(\"input\",{bubbles:true}));this.dispatchEvent(new Event(\"change\",{bubbles:true}));return this.value!==undefined?this.value:this.textContent;}"},
+                      {{"objectId", objectId}, {"functionDeclaration", "function(value){if(!this)throw new Error(\"missing element\");if(\"value\" in this){const p=Object.getPrototypeOf(this),d=Object.getOwnPropertyDescriptor(p,\"value\");if(d&&d.set)d.set.call(this,value);else this.value=value;}else if(this.isContentEditable)this.textContent=value;else throw new Error(\"not editable\");this.dispatchEvent(new Event(\"input\",{bubbles:true}));this.dispatchEvent(new Event(\"change\",{bubbles:true}));return this.value!==undefined?this.value:this.textContent;}"},
                        {"arguments", QJsonArray{QJsonObject{{"value", value}}}}, {"returnByValue", true}},
                       &result, code, message)) return false;
         verified = result.value("result").toObject().value("value").toString() == value;
@@ -741,6 +1006,81 @@ bool BrowserClient::act(const QString &session, const QJsonObject &args,
     return true;
 }
 
+bool BrowserClient::scroll(const QString &session, const QJsonObject &args,
+                           const std::atomic_bool *cancelled, QJsonObject *data,
+                           QString *code, QString *message) {
+    const QString id = args.value("snapshot_id").toString();
+    const QString direction = args.value("direction").toString();
+    const int ticks = args.contains("ticks") ? args.value("ticks").toInt() : 3;
+    if (!validKeys(args, {"snapshot_id", "direction", "ticks"}) || !snapshotPattern.match(id).hasMatch() ||
+        (direction != "up" && direction != "down" && direction != "left" && direction != "right") ||
+        ticks < 1 || ticks > 20)
+        return fail(code, message, "INVALID_ARGUMENT", "浏览器滚动参数无效");
+    Snapshot snapshot;
+    {
+        QMutexLocker lock(&mutex_);
+        const auto sessionState = sessions_.constFind(session);
+        if (sessionState == sessions_.cend()) return fail(code, message, "STALE_ELEMENT", "浏览器快照已失效");
+        const auto current = sessionState->snapshots.constFind(id);
+        if (current == sessionState->snapshots.cend() || current->expiry.hasExpired())
+            return fail(code, message, "STALE_ELEMENT", "浏览器快照已失效，请重新 inspect_window");
+        snapshot = current.value();
+    }
+    if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器滚动已取消");
+    CdpClient cdp(snapshot.targetWs);
+    if (!cdp.connect(code, message)) return false;
+    const int sign = (direction == "up" || direction == "left") ? -1 : 1;
+    const bool horizontal = direction == "left" || direction == "right";
+    const QString expression = QStringLiteral(R"JS((()=>{
+      const horizontal=%1,sign=%3,ticks=%2,root=document.scrollingElement||document.documentElement,candidates=[],seen=new Set();
+      const add=e=>{if(e&&!seen.has(e)){seen.add(e);candidates.push(e);}};
+      const addAncestors=e=>{for(;e&&e!==document.body;e=e.parentElement){const s=getComputedStyle(e);if(horizontal?(/(auto|scroll)/.test(s.overflowX)&&e.scrollWidth>e.clientWidth+2):(/(auto|scroll)/.test(s.overflowY)&&e.scrollHeight>e.clientHeight+2))add(e);}};
+      addAncestors(document.activeElement);addAncestors(document.elementFromPoint(innerWidth/2,innerHeight/2));
+      const others=[...document.querySelectorAll('*')].filter(e=>{const s=getComputedStyle(e);return horizontal?(/(auto|scroll)/.test(s.overflowX)&&e.scrollWidth>e.clientWidth+2):(/(auto|scroll)/.test(s.overflowY)&&e.scrollHeight>e.clientHeight+2);}).sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight);
+      for(const e of others)add(e);add(root);
+      for(const e of candidates){const beforeX=e.scrollLeft,beforeY=e.scrollTop,span=horizontal?e.clientWidth:e.clientHeight,amount=Math.max(120,Math.floor(span*0.8))*ticks;
+        if(horizontal)e.scrollLeft=beforeX+amount*sign;else e.scrollTop=beforeY+amount*sign;
+        const afterX=e.scrollLeft,afterY=e.scrollTop;if(Math.abs((horizontal?afterX-beforeX:afterY-beforeY))>0.5)return {before_x:beforeX,before_y:beforeY,after_x:afterX,after_y:afterY};}
+      return {before_x:0,before_y:0,after_x:0,after_y:0};
+    })())JS").arg(horizontal ? "true" : "false").arg(ticks).arg(sign);
+    QJsonObject result;
+    if (!cdp.call("Runtime.evaluate", {{"expression", expression}, {"returnByValue", true}},
+                  &result, code, message)) return false;
+    const QJsonObject state = result.value("result").toObject().value("value").toObject();
+    const double before = horizontal ? state.value("before_x").toDouble() : state.value("before_y").toDouble();
+    const double after = horizontal ? state.value("after_x").toDouble() : state.value("after_y").toDouble();
+    if (qAbs(after - before) < 0.5)
+        return fail(code, message, "BROWSER_SCROLL_NO_MOVEMENT", "CDP 已尝试滚动，但当前页面没有发生滚动；请检查滚动容器或方向");
+    *data = {{"snapshot_id", id}, {"direction", direction}, {"ticks", ticks},
+             {"delivered", true}, {"verified", true}, {"delta", after - before},
+             {"target_id", snapshot.targetId}};
+    return true;
+}
+
+bool BrowserClient::focusedControl(const QString &session, QJsonObject *data,
+                                   QString *code, QString *message) const {
+    QString endpoint;
+    if (!endpointFor(session, {}, &endpoint, code, message)) return false;
+    QJsonObject target;
+    if (!selectTarget(endpoint, QString(), &target, code, message, true)) return false;
+    CdpClient cdp(target.value("webSocketDebuggerUrl").toString());
+    if (!cdp.connect(code, message)) return false;
+    const QString expression = QStringLiteral(R"JS((()=>{
+      const e=document.activeElement;if(!e)return {editable:false};const t=e.localName,ty=(e.type||'').toLowerCase();
+      const role=e.getAttribute('role')||(t==='textarea'||e.isContentEditable?'textbox':t==='select'?'combobox':t==='input'&&ty==='search'?'searchbox':t==='input'?'textbox':t==='button'?'button':t==='a'?'link':'Document');
+      const password=ty==='password'||e.getAttribute('aria-password')==='true';const editable=!password&&(t==='input'||t==='textarea'||t==='select'||e.isContentEditable||role==='textbox'||role==='searchbox'||role==='combobox');
+      const txt=x=>((x&&(x.innerText||x.textContent))||'').replace(/\\s+/g,' ').trim();let name=e.getAttribute('aria-label')||e.getAttribute('title')||'';if(!name&&e.labels)name=[...e.labels].map(txt).filter(Boolean).join(' ');if(!name)name=e.getAttribute('placeholder')||'';if(!name&&e.previousElementSibling)name=txt(e.previousElementSibling);if(!name)name=e.getAttribute('name')||e.id||'';
+      let value='';if(editable&&!password){if('value'in e)value=String(e.value||'');else value=txt(e);}
+      return {name:name.slice(0,200),role:String(role),automation_id:e.id||'',editable,password,value_readable:editable&&!password,value};
+    })())JS");
+    QJsonObject result;
+    if (!cdp.call("Runtime.evaluate", {{"expression", expression}, {"returnByValue", true}},
+                  &result, code, message)) return false;
+    *data = result.value("result").toObject().value("value").toObject();
+    data->insert("target_id", target.value("id").toString());
+    return true;
+}
+
 void BrowserClient::forgetSession(const QString &session) {
     QMutexLocker lock(&mutex_);
     sessions_.remove(session);
@@ -757,6 +1097,14 @@ bool BrowserClient::hasSession(const QString &session) const {
     QMutexLocker lock(&mutex_);
     const auto current = sessions_.constFind(session);
     return current != sessions_.cend() && !current->endpoint.isEmpty();
+}
+
+bool BrowserClient::hasSnapshot(const QString &session, const QString &snapshotId) const {
+    QMutexLocker lock(&mutex_);
+    const auto sessionState = sessions_.constFind(session);
+    if (sessionState == sessions_.cend()) return false;
+    const auto snapshot = sessionState->snapshots.constFind(snapshotId);
+    return snapshot != sessionState->snapshots.cend() && !snapshot->expiry.hasExpired();
 }
 
 void BrowserClient::forgetAll() {

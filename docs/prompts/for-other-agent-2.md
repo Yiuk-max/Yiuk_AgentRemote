@@ -68,7 +68,7 @@
 ```bash
 gofmt -l internal cmd            # 必须为空（上一批 catalog.go 曾整文件 CRLF，别再犯）
 go vet ./... && go build ./... && go test -count=1 ./...
-go run ./cmd/mcp-surface         # 26 个工具，本批不应该改变工具面
+go run ./cmd/mcp-surface         # 29 个工具，本批不应该改变工具面
 
 cmake --build qt-client/build-qt
 qt-client/build-qt/yiuk-nativeops-test.exe

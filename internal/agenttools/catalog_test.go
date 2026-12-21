@@ -15,8 +15,8 @@ func (f backendFunc) Invoke(ctx context.Context, req Request) (any, error) { ret
 func TestToolCatalog(t *testing.T) {
 	core := NewCore(nil)
 	tools := core.Tools()
-	if len(tools) != 43 {
-		t.Fatalf("got %d tools, want 43", len(tools))
+	if len(tools) != 46 {
+		t.Fatalf("got %d tools, want 46", len(tools))
 	}
 
 	seen := map[string]bool{}
@@ -57,7 +57,7 @@ func TestToolCatalog(t *testing.T) {
 func TestToolProfiles(t *testing.T) {
 	core := NewCore(nil)
 	full, err := core.ToolsForProfile(ToolProfileFull)
-	if err != nil || len(full) != 43 {
+	if err != nil || len(full) != 46 {
 		t.Fatalf("full profile: tools=%d err=%v", len(full), err)
 	}
 	for _, profile := range []string{ToolProfileComputerUse, ToolProfileMinimal} {
@@ -65,8 +65,8 @@ func TestToolProfiles(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s profile: %v", profile, err)
 		}
-		if len(tools) != 26 {
-			t.Fatalf("%s profile: got %d tools, want 26", profile, len(tools))
+		if len(tools) != 29 {
+			t.Fatalf("%s profile: got %d tools, want 29", profile, len(tools))
 		}
 		seen := map[string]bool{}
 		for _, spec := range tools {

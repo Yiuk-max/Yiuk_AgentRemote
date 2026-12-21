@@ -15,7 +15,8 @@ namespace yiuk::window {
 //   * includeHidden=false 时跳过不可见窗口；
 //   * limit 由调用方钳制到 1..500（默认 200），超过即截断；
 //   * 结果字段：windows（数组）、count、truncated、coordinate_space:"screen"。
-QJsonObject listTopLevelWindows(bool includeHidden, int limit);
+QJsonObject listTopLevelWindows(bool includeHidden, bool includeAuxiliary, int limit,
+                                const QString &processNameFilter = {}, const QString &titleFilter = {});
 
 // windowAtPoint 返回物理屏幕坐标 (screenX,screenY) 处最上层顶层窗口的 JSON 描述
 // （WindowFromPoint + GetAncestor(GA_ROOT)）；坐标落在没有窗口的区域时返回空对象。
