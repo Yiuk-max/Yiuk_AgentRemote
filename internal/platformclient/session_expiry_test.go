@@ -107,18 +107,18 @@ func (m *countingMock) counts() (executeCommands, requestSessions int) {
 	return m.executeCommands, m.requestSessions
 }
 
-// 客户端把各错误码正确转成结构化错误：仅 SESSION_EXPIRED 带 request_connection 提示，
-// 每次显式调用只发 1 个 execute_command 帧，且绝无隐式 request_session 恢复。
+// 客户端把各错误码正确转成结构化错误并给出对应恢复提示；每次显式调用只发
+// 1 个 execute_command 帧，且绝无隐式 request_session 恢复。
 func TestExecuteCommandErrorMappingAndNoImplicitRecovery(t *testing.T) {
 	cases := []struct {
-		errCode  string
-		wantHint bool
+		errCode          string
+		wantHintContains string
 	}{
-		{"SESSION_EXPIRED", true},
-		{"SESSION_ORPHANED", true},
-		{"INVALID_SESSION_STATE", false},
-		{"SESSION_NOT_FOUND", false},
-		{"PERMISSION_DENIED", false},
+		{"SESSION_EXPIRED", "request_connection"},
+		{"SESSION_ORPHANED", "list_sessions and takeover_session"},
+		{"INVALID_SESSION_STATE", ""},
+		{"SESSION_NOT_FOUND", ""},
+		{"PERMISSION_DENIED", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.errCode, func(t *testing.T) {
@@ -135,8 +135,11 @@ func TestExecuteCommandErrorMappingAndNoImplicitRecovery(t *testing.T) {
 				if toolErr.Code != tc.errCode {
 					t.Fatalf("attempt %d: code = %s, want %s", attempt, toolErr.Code, tc.errCode)
 				}
-				if got := strings.Contains(toolErr.Hint, "request_connection"); got != tc.wantHint {
-					t.Fatalf("attempt %d: hint = %q, wantHint=%v", attempt, toolErr.Hint, tc.wantHint)
+				if tc.wantHintContains != "" && !strings.Contains(toolErr.Hint, tc.wantHintContains) {
+					t.Fatalf("attempt %d: hint = %q, want it to contain %q", attempt, toolErr.Hint, tc.wantHintContains)
+				}
+				if tc.wantHintContains == "" && toolErr.Hint != "" {
+					t.Fatalf("attempt %d: hint = %q, want no hint", attempt, toolErr.Hint)
 				}
 			}
 
