@@ -256,7 +256,10 @@ func TestApprovalSessionCommandFlow(t *testing.T) {
 	}
 
 	operator.send(protocol.Message{Type: protocol.TypeCloseSession, SessionID: sessionID})
-	closed := operator.recv(protocol.TypeSessionStatus)
+	// 命令执行会续期会话并推送一次 session_status，先跳过这些续期通知再断言关闭。
+	closed := operator.recvWhere(protocol.TypeSessionStatus, func(m protocol.Message) bool {
+		return m.Status == protocol.StatusClosed
+	})
 	if closed.Status != protocol.StatusClosed {
 		t.Fatalf("closed status = %s, want closed", closed.Status)
 	}
