@@ -29,6 +29,12 @@ var nativeOperations = map[string]struct{}{
 	"vision.save_template": {}, // 从最近快照裁剪模板
 	"window.list":          {}, // 枚举顶层窗口
 	"window.at":            {}, // 截图坐标查窗口
+	"window.steps":         {}, // 有界同窗口 UIA 步骤
+	"window.manage":        {}, // 指定窗口的状态或几何变更
+	"window.capture":       {}, // 指定窗口 PNG + 同一组控件编号
+	"window.scroll":        {}, // 按控件快照定向滚动
+	"window.inspect":       {}, // 窗口元素树快照（inspect_window）
+	"window.act":           {}, // 对窗口元素执行动作（act_on_element）
 }
 
 // 原生操作的超时：默认 10 秒、上限 25 秒，都要小于单次工具调用 30 秒预算。

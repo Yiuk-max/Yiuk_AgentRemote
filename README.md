@@ -37,7 +37,7 @@ Agent: get_command_result(session_id, request_id)
 
 ## 能力
 
-MCP 共 28 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tools.md)。
+MCP 共 33 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tools.md)。
 
 **授权与会话**
 
@@ -58,6 +58,9 @@ MCP 共 28 个工具，完整清单与使用约束见 [MCP 工具](docs/mcp-tool
 * `find_on_screen`：优先用本地 UIA 按文本找控件（读取 Name/ControlType/AutomationId/包围盒/IsEnabled/IsOffscreen，支持「搜索按钮」「Search button」这类口语后缀），OpenCV 灰度模板找图标，UIA 没命中时还能用 Windows OCR 兜底（`source=auto|uia|ocr`）；返回截图坐标与 `screenshot_id`，可直接交给 `click` / `drag`；`wait_until_found` 让它等到目标出现（超时是正常结果，带 `timed_out`）
 * `save_template`：把最近一帧截图里的一块像素存成模板（`template_id`），之后 `find_on_screen` / `click_target` 直接引用，不用每次上传图片
 * `click_target`：在设备端一笔事务里完成「定位 → 选择 → 点击」；优先本地 UIA（命中按钮时直接用 `InvokePattern` 激活，不移动鼠标），不支持再回退点包围盒中心；图像/模板走 OpenCV。默认 `pick=unique`，歧义或未命中时**一次鼠标按下都不发**，并带回候选与得分供 Agent 换参数。可等目标出现，等待期间每轮释放设备锁
+* `inspect_window` / `act_on_element`：按 `handle` 和 `pid` 读取可见窗口的 UIA 控件列表，按 `snapshot_id` 和 `#N` 调用按钮或设置可写控件值。可用 `since` 比较前后控件变化，失效引用不会回退到鼠标点击。
+* `inspect_window(screenshot=true)` 返回单窗口 PNG，默认标注可操作的 `#N`。`scroll` 定向滚动，`window_action` 调整窗口位置/大小或切换最小化、最大化和还原状态。
+* `run_steps`：一次提交同一窗口快照下的 1–8 个控件操作，支持前后条件及 `observe` 回读；首次失败即停，不回滚、不自动重试。
 * `list_windows` / `window_at`：枚举顶层窗口，或按截图坐标查窗口，返回句柄、标题、类名、进程名与物理屏幕坐标矩形；只读且幂等，旧客户端返回 `UNSUPPORTED_CLIENT`
 * `wait` / `wait_for`：本地等待与设备侧条件等待
 * `ask_user` / `get_user_reply`：在已授权会话中弹窗询问设备用户，提供单选项并始终允许自由输入，明确区分回复、取消、超时和断线

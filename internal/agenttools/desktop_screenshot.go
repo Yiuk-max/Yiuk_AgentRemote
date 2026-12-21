@@ -199,6 +199,42 @@ func (c *Core) tryNativeScreenshot(ctx context.Context, sessionID string, maxWid
 	return shot, true, nil
 }
 
+// downloadScreenshot 只取回图像，不改变桌面坐标基准；窗口图和桌面图共用传输路径。
+func (c *Core) downloadScreenshot(ctx context.Context, sessionID, devicePath string) ([]byte, error) {
+	var imageData []byte
+	if downloader, ok := c.backend.(BinaryDownloader); ok {
+		data, err := downloader.DownloadBytes(ctx, sessionID, devicePath)
+		if err != nil {
+			return nil, err
+		}
+		imageData = data
+	} else {
+		downloaded, err := c.backend.Invoke(ctx, Request{Name: DownloadFile, Input: mustJSON(map[string]any{
+			"session_id": sessionID, "remote_path": devicePath,
+		})})
+		if err != nil {
+			return nil, err
+		}
+		var file struct {
+			LocalPath string `json:"local_path"`
+		}
+		if err := decodeResult(downloaded, &file); err != nil || file.LocalPath == "" {
+			return nil, &Error{Code: "SCREENSHOT_FAILED", Message: "screenshot download returned no local file"}
+		}
+		data, readErr := os.ReadFile(file.LocalPath)
+		_ = os.Remove(file.LocalPath)
+		if readErr != nil {
+			return nil, &Error{Code: "SCREENSHOT_FAILED", Message: "could not read the downloaded screenshot"}
+		}
+		imageData = data
+	}
+	if len(imageData) == 0 {
+		return nil, &Error{Code: "SCREENSHOT_FAILED", Message: "device returned an empty screenshot"}
+	}
+
+	return imageData, nil
+}
+
 // finishScreenshot 下载设备上的临时截图、读入内存、登记坐标基准并返回工具结果。
 //
 // 两条路径（原生 / 脚本）只有"谁生成 id、谁管临时文件"不同：
@@ -211,35 +247,9 @@ func (c *Core) finishScreenshot(ctx context.Context, sessionID, devicePath strin
 		defer c.releaseNativeScreenshotAsync(sessionID, devicePath)
 	}
 
-	var imageData []byte
-	if downloader, ok := c.backend.(BinaryDownloader); ok {
-		data, err := downloader.DownloadBytes(ctx, sessionID, devicePath)
-		if err != nil {
-			return nil, nil, err
-		}
-		imageData = data
-	} else {
-		downloaded, err := c.backend.Invoke(ctx, Request{Name: DownloadFile, Input: mustJSON(map[string]any{
-			"session_id": sessionID, "remote_path": devicePath,
-		})})
-		if err != nil {
-			return nil, nil, err
-		}
-		var file struct {
-			LocalPath string `json:"local_path"`
-		}
-		if err := decodeResult(downloaded, &file); err != nil || file.LocalPath == "" {
-			return nil, nil, &Error{Code: "SCREENSHOT_FAILED", Message: "screenshot download returned no local file"}
-		}
-		data, readErr := os.ReadFile(file.LocalPath)
-		_ = os.Remove(file.LocalPath)
-		if readErr != nil {
-			return nil, nil, &Error{Code: "SCREENSHOT_FAILED", Message: "could not read the downloaded screenshot"}
-		}
-		imageData = data
-	}
-	if len(imageData) == 0 {
-		return nil, nil, &Error{Code: "SCREENSHOT_FAILED", Message: "device returned an empty screenshot"}
+	imageData, err := c.downloadScreenshot(ctx, sessionID, devicePath)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	screenshotID := providedID

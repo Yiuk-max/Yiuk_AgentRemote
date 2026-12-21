@@ -182,9 +182,11 @@ void MainWindow::initializePlatformClient() {
     platform = new PlatformClient(this);
     connect(platform, &PlatformClient::stateChanged, this, [this](const QString &state) {
         updatePlatformState(state);
-        // 断线：原生操作的结果已经送不回去了，就地取消（平台侧早已按 result_unknown 收敛）。
-        // 这里不重放：重放会把一次已经生效的点击变成两次。
-        if (state == QLatin1String("disconnected") && nativeOps) nativeOps->cancelAll();
+        // 断线只取消平台投递的请求，不重放。本机 HTTP 桥共用分发器，仍可正常回包。
+        if (state == QLatin1String("disconnected") && nativeOps) {
+            const auto pending = nativeRequestIds;
+            for (const auto &id : pending) nativeOps->cancel(id);
+        }
     });
     connect(platform, &PlatformClient::credentialsRenewed, this,
             [this](const QString &password, int version) {

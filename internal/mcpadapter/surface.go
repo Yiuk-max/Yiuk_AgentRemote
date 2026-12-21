@@ -18,7 +18,7 @@ type ToolSurface struct {
 	RequiredFields []string // 必须出现在 inputSchema.properties 里的字段
 }
 
-// ExpectedToolSurface 是当前 28 个工具及其关键字段的期望值。
+// ExpectedToolSurface 是当前 33 个工具及其关键字段的期望值。
 // 新增/删除工具、或给关键工具加/改参数时，必须同步本表与 docs/mcp-tools.md。
 var ExpectedToolSurface = []ToolSurface{
 	// 设备与会话
@@ -47,6 +47,11 @@ var ExpectedToolSurface = []ToolSurface{
 	{Name: "drag", RequiredFields: []string{"session_id", "from", "to", "expect_window_title", "expect_foreground_change"}},
 	{Name: "list_windows", RequiredFields: []string{"session_id", "include_hidden", "limit"}},
 	{Name: "window_at", RequiredFields: []string{"session_id", "x", "y", "screenshot_id"}},
+	{Name: "inspect_window", RequiredFields: []string{"session_id", "handle", "pid", "query", "limit", "since", "screenshot", "annotate", "max_width"}},
+	{Name: "window_action", RequiredFields: []string{"session_id", "handle", "pid", "action", "x", "y", "width", "height"}},
+	{Name: "run_steps", RequiredFields: []string{"session_id", "snapshot_id", "steps", "observe"}},
+	{Name: "scroll", RequiredFields: []string{"session_id", "snapshot_id", "direction", "ticks", "x", "y"}},
+	{Name: "act_on_element", RequiredFields: []string{"session_id", "snapshot_id", "element", "action", "value"}},
 	{Name: "press_keys", RequiredFields: []string{"session_id", "keys"}},
 	{Name: "type_text", RequiredFields: []string{"session_id", "text"}},
 

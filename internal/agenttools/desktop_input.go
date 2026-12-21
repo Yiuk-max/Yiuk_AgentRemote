@@ -165,8 +165,9 @@ func (c *Core) screenPoint(sessionID string, x, y int) (int, int, screenGeometry
 	if x < 0 || y < 0 || x >= geometry.Width || y >= geometry.Height {
 		return 0, 0, screenGeometry{}, &Error{Code: "INVALID_ARGUMENT", Message: fmt.Sprintf("x/y must be inside the latest screenshot (%dx%d)", geometry.Width, geometry.Height)}
 	}
-	screenX := geometry.Left + int(math.Round(float64(x)*float64(geometry.ScreenWidth)/float64(geometry.Width)))
-	screenY := geometry.Top + int(math.Round(float64(y)*float64(geometry.ScreenHeight)/float64(geometry.Height)))
+	// 放大截图的最后一个像素四舍五入后可能恰好越过右/下边界，与 Qt 侧一致地限位。
+	screenX := geometry.Left + min(geometry.ScreenWidth-1, int(math.Round(float64(x)*float64(geometry.ScreenWidth)/float64(geometry.Width))))
+	screenY := geometry.Top + min(geometry.ScreenHeight-1, int(math.Round(float64(y)*float64(geometry.ScreenHeight)/float64(geometry.Height))))
 	return screenX, screenY, geometry, nil
 }
 

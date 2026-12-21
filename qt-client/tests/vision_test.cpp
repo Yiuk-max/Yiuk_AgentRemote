@@ -583,6 +583,12 @@ void testScalingAndEncoding() {
 }
 
 void testVisionServiceCapture() {
+    const yiuk::vision::ScreenGeometry zoom{-120, 30, 100, 50, 400, 200};
+    check(yiuk::vision::screenshotRectToScreen(zoom, QRect(399, 199, 1, 1)) == QRect(-21, 79, 1, 1),
+          QStringLiteral("last zoomed pixel remains inside the physical crop"));
+    const yiuk::vision::ScreenGeometry secondary{-1920, -180, 1920, 1080, 960, 540};
+    check(yiuk::vision::screenshotRectToScreen(secondary, QRect(100, 60, 200, 80)) == QRect(-1720, -60, 400, 160),
+          QStringLiteral("scaled screenshot region respects negative monitor origin"));
     yiuk::vision::VisionService service;
     yiuk::vision::CaptureOptions options;
     options.maxWidth = 960;
@@ -700,6 +706,11 @@ void testRequestParsing() {
                               &rejected, &code, &message) &&
               code == QStringLiteral("INVALID_ARGUMENT"),
           QStringLiteral("a degenerate region is rejected"));
+    for (const auto &bad : {QJsonArray{-1, 0, 4, 4}, QJsonArray{0.25, 0, 4, 4}, QJsonArray{0, 0, 4, 1e12}}) {
+        yiuk::vision::LocateRequest request;
+        check(!yiuk::vision::buildLocateRequest({{"text", "test"}, {"region", bad}}, &request, &code, &message) &&
+                  code == "INVALID_ARGUMENT", QStringLiteral("invalid region coordinate cannot turn into zero"));
+    }
 
     // 4) 图像路径：合法 PNG 走 OpenCV（未编译 OpenCV 时跳过）。
     if (templateMatchingAvailable()) {

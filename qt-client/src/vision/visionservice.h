@@ -6,6 +6,7 @@
 #include "snapshotstore.h"
 #include "templatematcher.h"
 #include "textlocator.h"
+#include "windowcontrols.h"
 
 #include <QObject>
 #include <QString>
@@ -18,6 +19,9 @@ namespace yiuk::vision {
 struct CaptureOptions {
     // 输出图像的最大宽度（像素）；0 = 保持物理尺寸。上限见 kMaxOutputWidth。
     int maxWidth = 0;
+    // 定位时重抓新像素；显式 region 必须保留原图的偏移和缩放。
+    enum class Geometry { Desktop, InheritWidth, ReuseFrame };
+    Geometry geometry = Geometry::Desktop;
     // 只接受 "png" / "jpeg"。
     QString format = QStringLiteral("png");
     // 是否落盘。false 时只回几何（视觉查找不需要图片时用）。
@@ -55,6 +59,7 @@ struct TargetCandidate {
     QString automationId;
     bool enabled = true;
     bool invokable = false;
+    QRect physicalBounds;  // UIA 复核使用原始物理框，不从缩小的截图反推。
     QPoint center() const { return QPoint(bbox.left() + bbox.width() / 2, bbox.top() + bbox.height() / 2); }
 };
 
@@ -170,7 +175,7 @@ public:
 
     // 一次完整的文本查找：确保坐标基准 -> UIA 查找 -> 换算成截图坐标 -> 组装 data。
     // data 里包含截图几何、screenshot_id 与 matches，可直接作为原生操作的业务数据；
-    // 只有 text 定位放在这里，图像匹配（OpenCV）等实现后再扩展。
+    // region 用截图坐标，在调用物理坐标的 UIA 接口前转换。
     bool searchText(const QString &sessionId, const TextQuery &query, const std::atomic_bool *cancelled,
                     QJsonObject *data, QString *code, QString *message);
 
@@ -236,6 +241,9 @@ public:
     // 桌面布局变化：所有会话的旧 id 立即失效。
     void forgetAll();
 
+    bool captureWindow(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
+                       QJsonObject *data, QString *code, QString *message);
+    WindowControls &controls() { return controls_; }
     const SnapshotStore &store() const { return store_; }
 
 private:
@@ -249,15 +257,14 @@ private:
                           const QString &button, bool doubleClick, bool detectChange, int settleMs,
                           const std::atomic_bool *cancelled, QJsonObject *data, QString *code, QString *message);
 
-    // 会话已有最近一张快照时，返回它的输出宽度（maxWidth），让视觉抓帧与用户看到的
-    // 那张图同比例；没有快照时返回 0（保持物理全宽）。
-    int inheritedMaxWidth(const QString &sessionId) const;
-
+    WindowControls controls_;
     DeviceGate deviceGate_;
     // 图像模板的 ROI 缓存：只服务于 limit == 1 的只读查找（click_target 不用）。
     RoiCache roiCache_;
     SessionLimiter limiter_;
     SnapshotStore store_;
+    // Keep window PNG file leases separate from the desktop coordinate/ROI history.
+    SnapshotStore windowFiles_;
     // 最近一次观察到的桌面布局；变化时清空所有快照。
     QString layoutVersion_;
 };

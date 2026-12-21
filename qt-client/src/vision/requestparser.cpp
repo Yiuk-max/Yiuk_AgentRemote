@@ -24,10 +24,11 @@ bool parseRegion(const QJsonValue &value, QRect *out, bool *given, QString *code
     if (rect.size() != 4)
         return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                     QStringLiteral("region 必须是 [left,top,right,bottom] 四个整数"));
-    *out = QRect(rect.at(0).toInt(), rect.at(1).toInt(), rect.at(2).toInt() - rect.at(0).toInt(),
-                 rect.at(3).toInt() - rect.at(1).toInt());
-    if (out->width() <= 0 || out->height() <= 0)
-        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 的空区域无效"));
+    const int left = rect.at(0).toInt(-1), top = rect.at(1).toInt(-1);
+    const int right = rect.at(2).toInt(-1), bottom = rect.at(3).toInt(-1);
+    if (left < 0 || top < 0 || right <= left || bottom <= top)
+        return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须为非负整数且面积为正"));
+    *out = QRect(left, top, right - left, bottom - top);
     *given = true;
     return true;
 }

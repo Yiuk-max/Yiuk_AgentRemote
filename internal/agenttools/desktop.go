@@ -23,7 +23,7 @@ const (
 // 会检查两边没有漏项。
 type composedHandler func(*Core, context.Context, json.RawMessage) (any, []Image, error)
 
-// noImages 适配只返回 JSON 数据的组合工具，图片结果只有 take_screenshot 有。
+// noImages 适配只返回 JSON 数据的组合工具，图片结果由 take_screenshot / inspect_window 单独返回。
 func noImages(handler func(*Core, context.Context, json.RawMessage) (any, error)) composedHandler {
 	return func(core *Core, ctx context.Context, raw json.RawMessage) (any, []Image, error) {
 		data, err := handler(core, ctx, raw)
@@ -43,6 +43,11 @@ var composedTools = map[string]composedHandler{
 	MoveMouse:      noImages((*Core).moveMouse),
 	ListWindows:    noImages((*Core).listWindows),
 	WindowAt:       noImages((*Core).windowAt),
+	InspectWindow:  (*Core).inspectWindow,
+	Scroll:         noImages((*Core).scroll),
+	WindowAction:   noImages((*Core).windowAction),
+	RunSteps:       noImages((*Core).runSteps),
+	ActOnElement:   noImages((*Core).actOnElement),
 	WaitFor:        noImages((*Core).waitFor),
 	ListDir:        noImages((*Core).listDir),
 	StatPath:       noImages((*Core).statPath),

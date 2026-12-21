@@ -76,11 +76,13 @@
 `qt-client/src/vision/sessionlimiter.cpp`（会话级互斥 + 100ms 最小间隔，排队可取消），
 服务端 legacy 脚本路径用 `internal/agenttools/desktop_state.go` 里的同名规则。
 客户端另有进程级 `vision/devicegate.{h,cpp}`：抓屏与输入动作互斥，多会话共用一台设备时不会同时抢 CPU。
-原生截图的临时文件由客户端回收：每会话最多保留 5 张、会话结束全删、MCP 读完图片后发
+原生截图的临时文件由客户端回收：每会话最多保留 5 张桌面图和 5 张窗口图、会话结束全删、MCP 读完图片后发
 `screen.release` 删掉这一份，另外每次抓屏会清掉 5 分钟前不再被引用的残留文件。
 
 原生操作帧（`execute_native`）只接受白名单里的 `operation`（`screen.capture`、`screen.release`、
-`input.click`、`input.move`、`input.drag`、`vision.find`、`vision.click_target`、`vision.save_template`），
+`input.click`、`input.move`、`input.drag`、`input.keys`、`input.type`、`vision.find`、`vision.click_target`、
+`vision.save_template`、`window.list`、`window.at`、`window.inspect`、`window.act`、
+`window.capture`、`window.scroll`、`window.manage`、`window.steps`），
 与 `execute_command` 共用会话授权、任务限额、`request_id` 幂等与取消。设备自报的
 `capabilities` 只是**可用性声明**：它决定"这个操作能不能用"，绝不构成授权——
 授权仍然只由已批准的会话决定（不变式 4、5）。
@@ -108,7 +110,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [标识符与凭据](identifiers.md) | 6 个 ID + 3 个凭据：谁生成、什么生命周期、泄露后果 |
-| [MCP 工具](mcp-tools.md) | 28 个工具清单、使用约束、能力缺口 |
+| [MCP 工具](mcp-tools.md) | 33 个工具清单、使用约束、能力缺口 |
 | [Agent 询问设备用户](user-questions.md) | `ask_user` / `get_user_reply` 的状态语义 |
 | [开发与构建](development.md) | 构建、测试、打包、部署 |
 | [本机开发环境](local-dev.md) | 本机路径、快捷命令、已知坑 |

@@ -287,7 +287,7 @@ int main(int argc, char **argv) {
 
     // 6) OCR 兜底：显式 source=ocr，只在按钮附近的 region 里找中文标签。
     //    这一段验证的是「UIA 之外的来源」也能落到同一个点击事务里：
-    //    region 用物理屏幕坐标，OCR 的框换回屏幕坐标后再过滤。
+    //    显式裁剪并放大；截图坐标与物理坐标不同，错误换算不能碰巧命中。
     if (!ensureForeground(window)) {
         std::printf("SKIP lost foreground before the OCR case\n");
         return 2;
@@ -298,10 +298,53 @@ int main(int argc, char **argv) {
         yiuk::vision::ClickTargetOptions ocrOptions;
         ocrOptions.text.text = QStringLiteral("收藏");
         ocrOptions.text.source = QStringLiteral("ocr");
-        ocrOptions.text.region =
-            QRect(buttonRect.left, buttonRect.top, buttonRect.right - buttonRect.left,
-                  buttonRect.bottom - buttonRect.top)
-                .adjusted(-4, -4, 4, 4);
+        const QString session = QStringLiteral("session-click-target");
+        yiuk::vision::CaptureOptions crop;
+        crop.saveToDisk = false;
+        crop.hasRegion = true;
+        crop.scale = 2.0;
+        const QRect button(buttonRect.left, buttonRect.top, buttonRect.right - buttonRect.left,
+                           buttonRect.bottom - buttonRect.top);
+        QString reason;
+        if (!service.screenRectToScreenshot(session, button.adjusted(-12, -12, 12, 12), &crop.region, nullptr,
+                                            &code, &reason)) return 1;
+        yiuk::vision::CaptureOutcome frame;
+        if (!service.capture(session, crop, nullptr, &frame, &code, &reason)) return 1;
+        int lastX = 0, lastY = 0;
+        check(service.toScreenPoint(session, frame.screenshotId, frame.geometry.width - 1, frame.geometry.height - 1,
+                                    &lastX, &lastY, &code, &reason) &&
+                  lastX == frame.geometry.left + frame.geometry.screenWidth - 1 &&
+                  lastY == frame.geometry.top + frame.geometry.screenHeight - 1,
+              QStringLiteral("zoomed click at the bottom right stays inside the physical crop"));
+        if (!service.screenRectToScreenshot(session, button.adjusted(-4, -4, 4, 4), &ocrOptions.text.region,
+                                            nullptr, &code, &reason)) return 1;
+        yiuk::vision::TextQuery local = ocrOptions.text;
+        local.source = QStringLiteral("uia");
+        QJsonObject uia;
+        check(service.searchText(session, local, nullptr, &uia, &code, &reason) &&
+                  uia.value("matches").toArray().size() == 1,
+              QStringLiteral("UIA maps the zoomed crop region to the physical button"));
+        auto invalid = ocrOptions;
+        invalid.text.region = QRect(0, 0, frame.geometry.width + 1, frame.geometry.height);
+        invalid.text.source = QStringLiteral("uia");
+        const int before = totalClicks();
+        check(!service.clickTarget(session, invalid, nullptr, &uia, &code, &reason) && code == "INVALID_ARGUMENT" &&
+                  before == totalClicks(), QStringLiteral("out-of-frame region is rejected before delivery"));
+        // Both operations must use the same region and restore OCR boxes to the original frame.
+        QJsonObject found;
+        QString findCode, findMessage;
+        const bool located = service.searchText(QStringLiteral("session-click-target"), ocrOptions.text, nullptr,
+                                                &found, &findCode, &findMessage);
+        if (findCode != QLatin1String("OCR_UNAVAILABLE")) {
+            const auto matches = found.value("matches").toArray();
+            check(located && !matches.isEmpty(), QStringLiteral("find OCR recognizes the isolated CJK label"));
+            if (!matches.isEmpty()) {
+                const auto center = matches.first().toObject().value("center").toArray();
+                check(center.size() == 2 && ocrOptions.text.region.contains(center[0].toInt(), center[1].toInt()),
+                      QStringLiteral("OCR crop offset maps back into the fixture region"));
+            }
+        }
+        if (GetForegroundWindow() != window || !IsWindowVisible(ocrButton)) return 2;
         ocrOptions.pick = QStringLiteral("best");
         ocrOptions.detectChange = false;
         QJsonObject ocrData;
@@ -320,6 +363,10 @@ int main(int argc, char **argv) {
             if (ocrOk) {
                 check(ocrData.value(QStringLiteral("source")).toString() == QStringLiteral("ocr"),
                       QStringLiteral("OCR result is tagged with source=ocr"));
+                check(ocrData.value("width").toInt() == frame.geometry.width &&
+                          ocrData.value("screen_left").toInt() == frame.geometry.left &&
+                          button.contains(ocrData.value("screen_x").toInt(), ocrData.value("screen_y").toInt()),
+                      QStringLiteral("zoomed OCR click preserves physical crop and maps to the button"));
                 check(clicks[kProbeCount] == 1, QStringLiteral("the OCR-labelled button received the click"));
             }
         }

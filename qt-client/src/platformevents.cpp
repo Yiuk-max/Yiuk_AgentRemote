@@ -36,8 +36,6 @@ void MainWindow::notifySessionExpired(const QString &sessionId) {
 // 会话结束时停止一切仍在进行的工作：命令、原生操作、截图快照与上传临时文件。
 void MainWindow::stopSessionWork(const QString &sessionId, const QString &commandStatus, bool discardUploads) {
     cancelSessionCommands(sessionId, commandStatus);
-    if (nativeOps) nativeOps->cancelSession(sessionId);
-    if (vision) vision->forgetSession(sessionId);
     if (discardUploads) discardSessionUploads(sessionId);
 }
 
@@ -946,6 +944,32 @@ void MainWindow::setupNativeOperations() {
             return NativeOperationDispatcher::envelopeOk(QJsonObject{{QStringLiteral("released"), true}});
         });
 
+    // Both local and remote calls use the same session-bound references and device gate.
+    const auto registerControls = [this](const QString &operation, auto handler) {
+        nativeOps->registerOperation(operation,
+            [this, handler](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
+                QString code, message;
+                QJsonObject data;
+                yiuk::vision::VisionService::DeviceLock lock(*vision, cancelled, &code, &message);
+                if (!lock.held() || !(vision->controls().*handler)(sessionId, arguments, cancelled, &data, &code, &message))
+                    return NativeOperationDispatcher::envelopeError(code, message, nativeHintForCode(code), data);
+                return NativeOperationDispatcher::envelopeOk(data);
+            });
+    };
+    registerControls(QStringLiteral("window.inspect"), &yiuk::vision::WindowControls::inspect);
+    registerControls(QStringLiteral("window.act"), &yiuk::vision::WindowControls::act);
+    registerControls(QStringLiteral("window.steps"), &yiuk::vision::WindowControls::runSteps);
+    registerControls(QStringLiteral("window.manage"), &yiuk::vision::WindowControls::manage);
+    registerControls(QStringLiteral("window.scroll"), &yiuk::vision::WindowControls::scroll);
+    nativeOps->registerOperation(QStringLiteral("window.capture"),
+        [this](const QString &session, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
+            QJsonObject data;
+            QString code, message;
+            if (!vision->captureWindow(session, arguments, cancelled, &data, &code, &message))
+                return visionFailure(code, message);
+            return NativeOperationDispatcher::envelopeOk(data);
+        });
+
     // window.list：枚举顶层窗口（句柄、标题、类名、进程、rect、状态）。只读，不碰桌面输入。
     nativeOps->registerOperation(
         QStringLiteral("window.list"),
@@ -989,7 +1013,8 @@ void MainWindow::setupNativeOperations() {
     connect(nativeOps, &NativeOperationDispatcher::finished, this,
             [this](const QString &sessionId, const QString &requestId, const QString &status,
                    const QJsonObject &envelope) {
-        nativeRequestIds.remove(requestId);
+        // The shared dispatcher also completes local bridge requests; never forward those to the platform.
+        if (!nativeRequestIds.remove(requestId)) return;
         if (status == QLatin1String("cancelled") || status == QLatin1String("timed_out")) {
             // 平台已经把任务当成"未确认"：只回报终态，不再发信封。
             if (platform && platform->isConnected())
@@ -1013,8 +1038,11 @@ void MainWindow::sendNativeEnvelope(const QString &sessionId, const QString &req
     platform->sendCommandOutput(sessionId, requestId, QStringLiteral("stdout"), text, sequence);
     platform->sendCommandResult(sessionId, requestId, QStringLiteral("succeeded"), QJsonValue(), true, false);
     nextPlatformOutputSequenceByRequest.remove(requestId);
-    appendActivity(sessionId, QString("原生操作 %1 完成：%2").arg(requestId.left(8), text.left(400)),
-                   ActivityKind::Output);
+    const auto data = envelope.value("data").toObject();
+    const QString summary = data.contains("results")
+        ? QStringLiteral("已完成 %1 步").arg(data.value("completed").toInt())
+        : data.contains("elements") ? QStringLiteral("已读取 %1 个控件").arg(data.value("count").toInt()) : text.left(400);
+    appendActivity(sessionId, QString("原生操作 %1 完成：%2").arg(requestId.left(8), summary), ActivityKind::Output);
     refreshSessionsPage();
     refreshActiveSessions();
 }

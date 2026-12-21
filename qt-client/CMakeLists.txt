@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(YiukDeviceAssist VERSION 0.2.4 LANGUAGES CXX)
+project(YiukDeviceAssist VERSION 0.2.6 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,6 +22,11 @@ add_library(yiuk-vision STATIC
     src/vision/devicegate.h
     src/vision/textlocator.cpp
     src/vision/textlocator.h
+    src/vision/uiacom.h
+    src/vision/windowcontrols.cpp
+    src/vision/windowcontrols.h
+    src/vision/windowimage.h
+    src/vision/windowimage.cpp
     src/vision/templatematcher.cpp
     src/vision/templatematcher.h
     src/vision/apppaths.cpp
@@ -56,7 +61,7 @@ set_target_properties(yiuk-vision PROPERTIES FOLDER "libs")
 # （运行时 0xC0000005），见 docs/local-dev.md §6.6 与 spike/vision/src/probe_winrt_ocr.cpp。
 set_source_files_properties(src/vision/ocrlocator.cpp PROPERTIES COMPILE_OPTIONS "-fno-devirtualize")
 # 同上：textlocator 也直接调 UIA COM 接口（InvokePattern），同样禁用虚调用反优化。
-set_source_files_properties(src/vision/textlocator.cpp PROPERTIES COMPILE_OPTIONS "-fno-devirtualize")
+set_source_files_properties(src/vision/textlocator.cpp src/vision/windowcontrols.cpp PROPERTIES COMPILE_OPTIONS "-fno-devirtualize")
 
 option(YIUK_REQUIRE_OPENCV "Fail configuration if image template matching is unavailable" OFF)
 set(YIUK_OPENCV_STATIC "${CMAKE_CURRENT_SOURCE_DIR}/../spike/vision/third_party/install-opencv/x64/mingw/staticlib")
@@ -239,6 +244,10 @@ if(YIUK_BUILD_TESTS)
     set_target_properties(yiuk-vision-test PROPERTIES WIN32_EXECUTABLE FALSE)
     target_link_libraries(yiuk-vision-test PRIVATE yiuk-vision)
 
+    # UIA fixture: no synthetic keyboard or mouse input, requires an unlocked Windows desktop.
+    add_executable(yiuk-windowcontrols-test tests/windowcontrols_test.cpp)
+    target_link_libraries(yiuk-windowcontrols-test PRIVATE yiuk-vision)
+
     # 真机验收目标窗口：左半区等点击、右半区等悬停；由互操作程序真实投递输入。
     add_executable(yiuk-input-fixture tests/input_fixture.cpp)
     set_target_properties(yiuk-input-fixture PROPERTIES WIN32_EXECUTABLE FALSE)
@@ -258,6 +267,8 @@ if(YIUK_BUILD_TESTS)
     foreach(YIUK_CTEST_TARGET yiuk-vision-test yiuk-input-test yiuk-nativeops-test yiuk-localbridge-test yiuk-platform-link-test)
         add_test(NAME ${YIUK_CTEST_TARGET} COMMAND ${YIUK_CTEST_TARGET})
     endforeach()
+    add_test(NAME yiuk-windowcontrols-test COMMAND yiuk-windowcontrols-test)
+    set_tests_properties(yiuk-windowcontrols-test PROPERTIES TIMEOUT 30 LABELS desktop)
     add_test(NAME yiuk-click-target-test COMMAND yiuk-click-target-test)
     set_tests_properties(yiuk-click-target-test PROPERTIES SKIP_RETURN_CODE 2)
 

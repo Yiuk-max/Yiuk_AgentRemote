@@ -1,6 +1,6 @@
 # MCP 工具参考
 
-28 个工具。本文是**工具语义与使用约束的唯一依据**（原 `mcp-tools-improvement-plan.md` 已更名为本文；视觉/鼠标的两份实施计划已归档到 [`archive/`](archive/)）。
+33 个工具。本文是**工具语义与使用约束的唯一依据**（原 `mcp-tools-improvement-plan.md` 已更名为本文；视觉/鼠标的两份实施计划已归档到 [`archive/`](archive/)）。
 
 客户端缺陷与实现层问题记在仓库根 [`todo.md`](../todo.md)，本文只留工具能力缺口。
 
@@ -13,10 +13,41 @@
 | 命令 | `run_command`、`execute_command`、`get_command_result`、`cancel_command` |
 | 文件 | `download_file`、`upload_file`、`list_dir`、`stat_path` |
 | 桌面 | `take_screenshot`、`click`、`move_mouse`、`drag`、`press_keys`、`type_text` |
-| 窗口 | `list_windows`（枚举顶层窗口）、`window_at`（截图坐标查窗口） |
+| 窗口 | `list_windows`（枚举顶层窗口）、`window_at`（截图坐标查窗口）、`inspect_window`（控件快照）、`act_on_element`（按编号操作）、`scroll`、`window_action`、`run_steps` |
 | 视觉 | `find_on_screen`（UIA 文本 / OCR / OpenCV 模板或 `template_id`）、`click_target`（定位+点击一笔事务）、`save_template`（从最近一帧裁模板） |
 | 等待 | `wait`、`wait_for` |
 | 交互 | `ask_user`、`get_user_reply` |
+
+## 按编号操作窗口控件
+
+1. 在已批准会话内用 `list_windows` 取得目标的十进制字符串 `handle` 与整数 `pid`。调 `inspect_window(session_id, handle, pid)`，默认不截图、不前置窗口。仅接受当前输入桌面上可见、未最小化的顶层窗口。本节工具仅走原生通道，旧端返回 `UNSUPPORTED_CLIENT`。
+2. `elements` 是扁平列表，含 `element`（如 `#2`）、`role`、`name`、`automation_id`、`enabled`、`actions`、`rect`。矩形来自 UIA 屏幕坐标，不是点击工具的截图坐标。跳过密码框、离屏项，不读取输入框的 Value 作为列表内容。`query` 匹配名称、角色或自动化 ID；`limit` 默认及最大 100，另有字节上限。`truncated:true` 表示列表不完整，可用更具体的查询缩小范围。
+3. 只使用行内列出的动作。例如 `act_on_element(session_id, snapshot_id, element="#2", action="invoke")`，或 `action="set_value", value="新标题"`（必填，允许空串清空，最多 4000 字符）。按运行时 ID、控件属性和窗口归属复查，不模拟按键或鼠标。`delivered:true` 表示 UIA 调用成功；仅设置值且读回一致时 `verified:true`，按钮仍要另查结果。遇到 `RESULT_UNKNOWN` 先观察，不能自动重试。
+4. 每个会话只保留最新控件快照，有效期 60 秒；与 `screenshot_id` 无关。一次投递消耗整张快照的写入资格。重新读取时可传 `since=上一次的 snapshot_id`，窗口、查询及 limit 必须相同。仍返回当前列表及新 ID；`diff.added/changed` 用新编号，`removed` 用旧编号，`partial` 表示至少一侧不完整（本次截断时不推断删除）。仅比较展示属性，不比较输入值。`STALE_ELEMENT` 时重新读取，不沿用旧编号；涉及验证码或人工验证时请设备所有者处理。
+
+### 窗口图、滚动与窗口管理
+
+- `inspect_window(screenshot=true)` 通过独立的 `window.capture` 能力返回同一窗口的 PNG 和控件列表。`max_width` 320–4096，默认 1568，不放大。`annotate` 默认 true，仅作用于窗口图，设 false 返回无标注副本；这两个参数均要求 `screenshot=true`。蓝框为可调用控件，绿框为可写控件，`marked_count` 是实际标出的数量，小控件和重叠标签可能省略。UIA 不可用时可返回无标注图，`uia_available=false`。控件元数据过滤不等于图片脱敏。
+- 使用 Win32 PrintWindow，不会在失败时改截桌面。部分 GPU、自绘或受保护窗口不支持；全黑帧拒绝返回。图与控件按顺序采集，动态画面可能不同步。`window_rect` 为原始外框，控件 `rect` 仍是 UIA 屏幕坐标；PNG 的像素为 `image_coordinate_space:"window"`。不分配桌面 `screenshot_id`，不影响 `click` / `drag` / `save_template` 的旧基准，不能把窗口像素直接交给这些工具。窗口 PNG 走现有文件下载和 `screen.release`，每会话独立保留最多 5 份临时文件。
+- `scroll(session_id, snapshot_id, direction, ticks?, x?, y?)`：方向为 up/down/left/right，1–20 档，默认 3。省略坐标时取客户区中心；指定时必须成对，来自该窗口 PNG，不能在标题栏或边框上。只向该窗口内同进程目标发送滚轮消息；不移动用户指针。`delivered` 不保证实际滚动，重新读取核实。窗口位置变化、引用过期或已消费时拒绝。
+- `window_action(session_id, handle, pid, action)`：minimize / maximize / restore 或 frame。frame 必须在还原状态传齐 `x,y,width,height`（物理屏幕像素，允许负原点），不改变 Z 序。切换窗口状态可能改变焦点。`verified` 表示已观察到期望状态，应用限制尺寸或动画过慢时可为 false；操作后重新获取快照。无强制关闭或杀进程动作。
+
+### 同窗口多步操作
+
+先用 `inspect_window` 取编号，以下展示 `run_steps` 入参（示例 ID 和编号须替换）：
+
+```json
+{
+  "session_id": "s1", "snapshot_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "steps": [
+    {"action":"set_value", "element":"#3", "value":"新项目", "wait_for":"项目名称"},
+    {"action":"invoke", "element":"#1", "expect":"保存成功"}
+  ],
+  "observe": true
+}
+```
+
+仅支持 1–8 个同一快照中已有的不同编号，先校验整组参数和动作支持，再逐步复查控件身份。每个 `wait_for` / `expect` 以约 1.5 秒为轮询预算，匹配同窗口可见 UIA 名称（归一化后完整匹配），不含 OCR，也不等同于变化证明。序列共用设备门，内部预算 20 秒，原生任务上限 25 秒；COM 调用可能延迟返回。条件失败、写入无法确认或目标过期即停止，已发生的操作**不会回滚**。执行中失败的业务信封带 `completed`、`failed_step`（从 1 开始）、`phase` 和 `results`；后置条件失败时，`results` 包含已投递的当前步，`completed` 不含。超时或断线可能拿不到进度，先重新观察，禁止整批重试。`observe=true` 在成功后返回 `observation`（含新快照和差异），读回失败单独报 `observation_error`，不重放步骤。步骤不会打印或返回所填的值。
 
 ## 使用约束
 
@@ -52,14 +83,16 @@
   `UNSUPPORTED_CLIENT`（带升级提示），不会回退脚本假装"找不到"。返回的 `matches[].center` 就是
   截图坐标，直接把 `screenshot_id` 一起交给 `click` / `drag`。`region` 用 `[left,top,right,bottom]`
   截图坐标缩小范围；`match=exact` 走精确匹配；文字匹配已归一化全半角、大小写与空白
-  （OCR 的"收 藏"也能命中）。
+  （OCR 的"收 藏"也能命中）。指定文字定位区域时，UIA 将截图坐标映射到物理屏幕，OCR 只识别同一帧的指定区域，
+  再把词框偏移加回截图坐标。裁剪、放大后指定 `region` 的定位沿用该图范围并重新抓取当前像素，
+  不将裁剪图宽度误作桌面宽度；文字区域越界返回 `INVALID_ARGUMENT`，不会退回全屏搜索。
 - **UIA 优先，本地输入不加新工具**。文本定位先查前台窗口的控制视图，读取 Name、ControlType、
   AutomationId、BoundingRectangle（物理屏幕坐标）、IsEnabled、IsOffscreen，密码框直接跳过；
   `matches[]` 额外带 `automation_id` / `enabled`（OCR/OpenCV 不伪造这两个字段）。
   「搜索按钮」「Search button」「the Search button」这类口语查询会拆成可访问名 `搜索`/`Search`
   加控件类型 Button 再匹配（显式 `control_type` 优先；单独一个「按钮」不拆）；OCR 兜底也使用
   拆分后的名字。`click_target` 命中 UIA 元素且是左键单击时，优先用 `InvokePattern.Invoke()`
-  直接激活（不移动鼠标、不发 SendInput），元素被禁用/不支持/已变化时回退到点击包围盒中心；
+  直接激活（不移动鼠标、不发 SendInput），不支持该模式时可回退到点击包围盒中心；已进入 Invoke 复查后，目标变化或投递结果不明不补点；
   结果里的 `action`（`invoke` / `click`）与 `invoked` 说明实际走了哪条路径。`expect_window_title`
   断言在 Invoke 之前校验。
 - **文字定位可以用 OCR 兜底**。`find_on_screen` / `click_target` 的 `source`：`auto`（默认，UIA 优先，
@@ -118,9 +151,9 @@
 
 | 优先级 | 内容 | 状态 |
 | --- | --- | --- |
-| P1 | UIA `find_element` / `invoke_element` / `set_element_value` | 已做前两项且不改 AI 工具面：`find_on_screen` 读 Name/ControlType/AutomationId/BoundingRectangle/IsEnabled/IsOffscreen 并支持「搜索按钮」口语后缀；`click_target` 对支持 InvokePattern 的 UIA 元素优先 `Invoke()`，不支持再点中心。`set_element_value`（ValuePattern）未做，`type_text` 仍走输入通道。spike：[`spike/uia/`](../spike/uia/README.md) |
+| P1 | UIA `find_element` / `invoke_element` / `set_element_value` | 已做前两项且不改 AI 工具面：`find_on_screen` 读 Name/ControlType/AutomationId/BoundingRectangle/IsEnabled/IsOffscreen 并支持「搜索按钮」口语后缀；`click_target` 对支持 InvokePattern 的 UIA 元素优先 `Invoke()`，不支持再点中心。`act_on_element(action="set_value")` 使用 ValuePattern，`type_text` 仍走输入通道。spike：[`spike/uia/`](../spike/uia/README.md) |
 | P1 | 按键落地验收：`press_keys` / `type_text` 本机测试时前台被子系统通知窗口抢走，需在安静的桌面重跑 | 未验证 |
-| P2 | `take_screenshot` 的 `window` / `region`（含裁剪放大，便于定位小目标） | 待做（`todo.md` 31） |
+| P2 | `take_screenshot` 的 `window` / `region`（含裁剪放大，便于定位小目标） | 区域截图已支持；窗口改用 `inspect_window(screenshot=true)`，与桌面坐标基准隔离 |
 | P2 | 图像模板匹配加掩膜 + 多尺度，消除背景与 DPI 对 NCC 分数的稀释 | 待做（`todo.md` 32/33） |
 | P2 | `list_windows` / `window_at`：应用与控件类目标优先用窗口枚举，而非像素 | 已实现（`window.list` / `window.at`，待真机复验） |
 | P2 | `drag` 只接受原生通道，脚本路径返回 `UNSUPPORTED_CLIENT`（P4 遗留验收） | 待真机复验 |

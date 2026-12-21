@@ -67,14 +67,18 @@ SnapshotStore::Validation SnapshotStore::validate(const QString &sessionId, cons
     return Validation::Unknown;
 }
 
-void SnapshotStore::forgetFile(const QString &sessionId, const QString &path) {
-    if (path.isEmpty()) return;
+bool SnapshotStore::forgetFile(const QString &sessionId, const QString &path) {
+    if (path.isEmpty()) return false;
     QMutexLocker locker(&mutex_);
-    QVector<SnapshotRef> &history = bySession_[sessionId];
-    for (SnapshotRef &ref : history) {
-        if (QFileInfo(ref.filePath) == QFileInfo(path)) ref.filePath.clear();
+    auto history = bySession_.find(sessionId);
+    if (history == bySession_.end()) return false;
+    for (SnapshotRef &ref : history.value()) {
+        if (ref.filePath == path) {
+            ref.filePath.clear();
+            return true;
+        }
     }
-    // 文件本身由调用方删除：这里只负责不再引用它（避免被 prune 当成"仍在用"）。
+    return false;
 }
 
 void SnapshotStore::forgetSession(const QString &sessionId) {

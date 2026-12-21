@@ -1,8 +1,12 @@
 package agenttools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image/png"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -13,9 +17,16 @@ import (
 // 旧客户端返回 UNSUPPORTED_CLIENT，不回退假装"没有窗口"。
 
 const (
-	nativeListWindowsOperation = "window.list"
-	nativeWindowAtOperation    = "window.at"
+	nativeListWindowsOperation   = "window.list"
+	nativeWindowAtOperation      = "window.at"
+	nativeInspectWindowOperation = "window.inspect"
+	nativeWindowCaptureOperation = "window.capture"
+	nativeWindowScrollOperation  = "window.scroll"
+	nativeWindowManageOperation  = "window.manage"
+	nativeWindowStepsOperation   = "window.steps"
+	nativeActOnElementOperation  = "window.act"
 	// 窗口枚举是本地快照，不碰输入，给一个宽松但仍受平台 25 秒上限约束的超时。
+	// 元素树快照与单元素动作同属设备本地只读/轻量事务，沿用同一超时预算。
 	nativeWindowTimeoutSeconds = 15
 )
 
@@ -142,4 +153,189 @@ func (c *Core) windowAt(ctx context.Context, raw json.RawMessage) (any, error) {
 		response["screenshot_id"] = id
 	}
 	return response, nil
+}
+
+// 控件编号只对这次快照有效。窗口操作不回退脚本、桌面坐标或自动重试。
+var snapshotIDPattern = regexp.MustCompile("^[0-9a-f]{32}$")
+
+func (c *Core) inspectWindow(ctx context.Context, raw json.RawMessage) (any, []Image, error) {
+	data, err := c.windowControls(ctx, raw, nativeInspectWindowOperation)
+	if err != nil {
+		return nil, nil, err
+	}
+	path, _ := data["path"].(string)
+	if path == "" {
+		return data, nil, nil
+	}
+	session := data["session_id"].(string)
+	delete(data, "path")
+	defer c.releaseNativeScreenshotAsync(session, path)
+	pixels, err := c.downloadScreenshot(ctx, session, path)
+	if err != nil {
+		return nil, nil, err
+	}
+	config, err := png.DecodeConfig(bytes.NewReader(pixels))
+	if err != nil || data["width"] != float64(config.Width) || data["height"] != float64(config.Height) {
+		return nil, nil, &Error{Code: "SCREENSHOT_FAILED", Message: "window PNG does not match the reported dimensions"}
+	}
+	data["size_bytes"] = len(pixels)
+	return data, []Image{{MIMEType: "image/png", Data: pixels}}, nil
+}
+
+func (c *Core) runSteps(ctx context.Context, raw json.RawMessage) (any, error) {
+	return c.windowControls(ctx, raw, nativeWindowStepsOperation)
+}
+
+func (c *Core) windowAction(ctx context.Context, raw json.RawMessage) (any, error) {
+	return c.windowControls(ctx, raw, nativeWindowManageOperation)
+}
+
+func (c *Core) scroll(ctx context.Context, raw json.RawMessage) (any, error) {
+	return c.windowControls(ctx, raw, nativeWindowScrollOperation)
+}
+
+func (c *Core) actOnElement(ctx context.Context, raw json.RawMessage) (any, error) {
+	return c.windowControls(ctx, raw, nativeActOnElementOperation)
+}
+
+// MCP 和设备的入参契约除 session_id 外相同；schema 已检查条件必填和字段范围。
+func (c *Core) windowControls(ctx context.Context, raw json.RawMessage, operation string) (map[string]any, error) {
+	var args map[string]any
+	if err := decodeArguments(raw, &args); err != nil {
+		return nil, err
+	}
+	session, _ := args["session_id"].(string)
+	delete(args, "session_id")
+	if operation == nativeInspectWindowOperation {
+		if args["limit"] == nil {
+			args["limit"] = float64(100)
+		}
+		if args["screenshot"] == true {
+			operation = nativeWindowCaptureOperation
+			if args["annotate"] == nil {
+				args["annotate"] = true
+			}
+			if args["max_width"] == nil {
+				args["max_width"] = float64(defaultScreenshotMaxWidth)
+			}
+		}
+		delete(args, "screenshot")
+	} else if operation == nativeWindowScrollOperation && args["ticks"] == nil {
+		args["ticks"] = float64(3)
+	}
+	timeout := nativeWindowTimeoutSeconds
+	if operation == nativeWindowStepsOperation {
+		timeout = 25
+		seen := map[string]bool{}
+		steps, _ := args["steps"].([]any)
+		for _, rawStep := range steps {
+			step, _ := rawStep.(map[string]any)
+			element, _ := step["element"].(string)
+			if element == "" || seen[element] {
+				return nil, &Error{Code: "INVALID_ARGUMENT", Message: "use each element only once per sequence"}
+			}
+			seen[element] = true
+		}
+	}
+	reply, err := c.invokeNative(ctx, session, operation, args, timeout)
+	if err != nil {
+		if isUnsupportedNative(err) {
+			return nil, unsupportedClient(operation, "该设备不支持此控件操作；请升级平台和 Qt 客户端")
+		}
+		return nil, err
+	}
+	var data map[string]any
+	if json.Unmarshal(reply, &data) != nil || !validControlResult(operation, args, data) {
+		return nil, &Error{Code: "NATIVE_RESULT_INVALID", Message: "device returned a malformed " + operation + " result",
+			Hint: "客户端返回的窗口或控件信息不匹配；请检查版本并重新读取窗口，不要重复提交动作"}
+	}
+	data["session_id"] = session
+	return data, nil
+}
+
+// 校验回包归属。仍保留 diff 等扩展字段，不把其它窗口或快照的结果当作本次成功。
+func validControlResult(operation string, args, data map[string]any) bool {
+	if operation == nativeWindowCaptureOperation {
+		path, _ := data["path"].(string)
+		if path == "" || data["format"] != "png" || data["annotate"] != args["annotate"] || data["image_coordinate_space"] != "window" {
+			return false
+		}
+	} else if _, present := data["path"]; present {
+		return false
+	}
+	if operation == nativeWindowStepsOperation {
+		steps, _ := args["steps"].([]any)
+		results, _ := data["results"].([]any)
+		if data["snapshot_id"] != args["snapshot_id"] || len(results) != len(steps) || data["completed"] != float64(len(steps)) {
+			return false
+		}
+		for i, step := range steps {
+			row, _ := results[i].(map[string]any)
+			target, _ := step.(map[string]any)
+			if row["element"] != target["element"] || row["action"] != target["action"] || row["delivered"] != true {
+				return false
+			}
+		}
+		if args["observe"] == true {
+			if reason, _ := data["observation_error"].(string); reason != "" {
+				return true
+			}
+			observation, _ := data["observation"].(map[string]any)
+			if observation["snapshot_id"] == args["snapshot_id"] {
+				return false
+			}
+			return observation["path"] == nil && validWindowObservation(observation, 100)
+		}
+		return true
+	}
+	if operation == nativeWindowManageOperation {
+		_, verified := data["verified"].(bool)
+		return verified && data["handle"] == args["handle"] && data["pid"] == args["pid"] && data["action"] == args["action"] && data["delivered"] == true
+	}
+	if operation == nativeWindowScrollOperation {
+		return data["snapshot_id"] == args["snapshot_id"] && data["direction"] == args["direction"] && data["ticks"] == args["ticks"] && data["delivered"] == true
+	}
+	if operation == nativeActOnElementOperation {
+		_, verified := data["verified"].(bool)
+		return verified && data["delivered"] == true && data["snapshot_id"] == args["snapshot_id"] &&
+			data["element"] == args["element"] && data["action"] == args["action"]
+	}
+	limit, _ := args["limit"].(float64)
+	return data["handle"] == args["handle"] && data["pid"] == args["pid"] && validWindowObservation(data, limit)
+}
+
+func validWindowObservation(data map[string]any, limit float64) bool {
+	id, _ := data["snapshot_id"].(string)
+	handle, _ := data["handle"].(string)
+	pid, _ := data["pid"].(float64)
+	if handle == "" || pid < 1 || pid != float64(uint32(pid)) {
+		return false
+	}
+	elements, ok := data["elements"].([]any)
+	_, truncated := data["truncated"].(bool)
+	if !ok || !truncated || !snapshotIDPattern.MatchString(id) || data["coordinate_space"] != "screen" ||
+		data["count"] != float64(len(elements)) || float64(len(elements)) > limit {
+		return false
+	}
+	for i, raw := range elements {
+		row, _ := raw.(map[string]any)
+		rect, _ := row["rect"].([]any)
+		actions, actionsOK := row["actions"].([]any)
+		_, enabledOK := row["enabled"].(bool)
+		if row["element"] != "#"+strconv.Itoa(i+1) || len(rect) != 4 || !actionsOK || !enabledOK {
+			return false
+		}
+		for _, n := range rect {
+			v, ok := n.(float64)
+			if !ok || v != float64(int32(v)) {
+				return false
+			}
+		}
+		for _, action := range actions {
+			if action != "invoke" && action != "set_value" {
+				return false
+			}
+		}
+	}
+	return true
 }

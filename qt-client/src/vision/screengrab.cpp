@@ -129,7 +129,7 @@ QJsonObject geometryToJson(const ScreenGeometry &geometry) {
 
 QRect screenshotRectToScreen(const ScreenGeometry &geometry, const QRect &rect) {
     if (geometry.width <= 0 || geometry.height <= 0 || geometry.screenWidth <= 0 || geometry.screenHeight <= 0 ||
-        rect.isNull())
+        !rect.isValid() || !QRect(0, 0, geometry.width, geometry.height).contains(rect))
         return QRect();
     const auto scaleX = [&](int value) {
         return geometry.left + qRound(static_cast<double>(value) * geometry.screenWidth / geometry.width);
@@ -137,8 +137,8 @@ QRect screenshotRectToScreen(const ScreenGeometry &geometry, const QRect &rect) 
     const auto scaleY = [&](int value) {
         return geometry.top + qRound(static_cast<double>(value) * geometry.screenHeight / geometry.height);
     };
-    const int left = scaleX(rect.left());
-    const int top = scaleY(rect.top());
+    const int left = qMin(geometry.left + geometry.screenWidth - 1, scaleX(rect.left()));
+    const int top = qMin(geometry.top + geometry.screenHeight - 1, scaleY(rect.top()));
     const int right = scaleX(rect.left() + rect.width());
     const int bottom = scaleY(rect.top() + rect.height());
     return QRect(left, top, qMax(1, right - left), qMax(1, bottom - top));

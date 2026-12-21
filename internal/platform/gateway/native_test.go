@@ -446,3 +446,42 @@ func TestNativeCapabilitiesAreSanitized(t *testing.T) {
 		t.Fatalf("capabilities = %q, want vision.find,input.click", got)
 	}
 }
+
+// window.inspect / window.act 必须进白名单：工具层（agenttools）下发的这两个
+// 操作在平台侧不能被打成 UNSUPPORTED_OPERATION，且要随设备自报能力一起协商。
+func TestNativeWindowInspectAndActOperations(t *testing.T) {
+	address, _ := startServer(t, nil)
+	device := registeredDevice(t, address, "device-1", []string{"window.inspect", "window.act", "window.manage", "window.capture", "window.scroll", "window.steps"})
+	operator := dialClient(t, address)
+	operator.auth(testOperatorPassword)
+	sessionID := approvedNativeSession(t, operator, device, "device-1")
+
+	cases := []struct {
+		requestID string
+		operation string
+		arguments string
+	}{
+		{"win-inspect-1", "window.inspect", `{"handle":"123456","pid":1234,"limit":100}`},
+		{"win-cap-1", "window.capture", `{"handle":"123456","pid":1234,"annotate":true}`},
+		{"win-scroll-1", "window.scroll", `{"snapshot_id":"` + strings.Repeat("a", 32) + `","direction":"down"}`},
+		{"win-manage-1", "window.manage", `{"handle":"123456","pid":1234,"action":"minimize"}`},
+		{"win-steps-1", "window.steps", `{"snapshot_id":"` + strings.Repeat("a", 32) + `","steps":[{"element":"#1","action":"invoke"}]}`},
+		{"win-act-1", "window.act", `{"snapshot_id":"` + strings.Repeat("a", 32) + `","element":"#1","action":"invoke"}`},
+	}
+	for _, tc := range cases {
+		operator.send(protocol.Message{
+			Type: protocol.TypeExecuteNative, SessionID: sessionID, RequestID: tc.requestID,
+			Operation: tc.operation, Arguments: json.RawMessage(tc.arguments),
+		})
+		accepted := operator.recv(protocol.TypeCommandAccepted)
+		if accepted.RequestID != tc.requestID {
+			t.Fatalf("accepted request_id = %q, want %q", accepted.RequestID, tc.requestID)
+		}
+		forwarded := device.recv(protocol.TypeExecuteNative)
+		if forwarded.Operation != tc.operation {
+			t.Fatalf("forwarded operation = %q, want %q", forwarded.Operation, tc.operation)
+		}
+		device.send(protocol.Message{Type: protocol.TypeCommandResult, SessionID: sessionID, RequestID: tc.requestID, Status: protocol.TaskSucceeded})
+		operator.recvWhere(protocol.TypeCommandResult, func(m protocol.Message) bool { return m.RequestID == tc.requestID })
+	}
+}

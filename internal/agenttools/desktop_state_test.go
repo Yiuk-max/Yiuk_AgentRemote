@@ -41,6 +41,16 @@ func TestScreenGeometryScaleAndCoordinateFields(t *testing.T) {
 	}
 }
 
+func TestZoomedLastPixelStaysInsideCrop(t *testing.T) {
+	core := NewCore(nil)
+	g := screenGeometry{Left: -120, Top: 30, ScreenWidth: 100, ScreenHeight: 50, Width: 400, Height: 200}
+	core.desktop.remember("zoom", screenshotRef{ID: "123456abcdef", Geometry: g})
+	x, y, _, err := core.screenPoint("zoom", 399, 199)
+	if err != nil || x != -21 || y != 79 {
+		t.Fatalf("last zoomed pixel left the crop: %d,%d (%v)", x, y, err)
+	}
+}
+
 func TestScreenshotIDIsBoundToLatestShot(t *testing.T) {
 	core := NewCore(nil)
 	geometry := screenGeometry{Left: 0, Top: 0, ScreenWidth: 2000, ScreenHeight: 1000, Width: 1000, Height: 500}

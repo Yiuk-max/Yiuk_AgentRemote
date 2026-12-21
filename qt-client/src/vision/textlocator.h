@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <QHash>
 #include <QRect>
 #include <QString>
@@ -100,10 +101,12 @@ QStringList nearbyAccessibleNames(const QRect &region, int maxNames = 5);
 // 失败写 code：INVALID_ARGUMENT / UIA_UNAVAILABLE（锁屏、无前台窗口、COM 不可用）。
 bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code, QString *message);
 
-// UIA 元素动作的结果（click_target 优先 InvokePattern，不支持/目标已变再回退坐标点击）。
+// UIA 元素动作的结果（仅在未投递且模式不可用时允许原有坐标路径）。
 enum class InvokeOutcome {
     Invoked,             // InvokePattern.Invoke() 成功
-    PatternUnavailable,  // 元素还在，但被禁用 / 不支持 InvokePattern / Invoke 返回失败
+    PatternUnavailable,  // 元素不支持 InvokePattern，尚未发出动作
+    Unconfirmed,         // 已调用 Invoke，结果不确定；不得再次点击
+    Cancelled,
     Stale,               // 前台窗口已变，或目标元素不在当前前台树里
     UiaUnavailable,      // UIA 初始化或遍历失败
 };
@@ -111,8 +114,8 @@ enum class InvokeOutcome {
 // 对 findText 命中的 UIA 元素执行 InvokePattern.Invoke()（不移动鼠标、不发送 SendInput）。
 //
 // 会在当前前台窗口的控制树里**重新定位同一个元素**（同名/同 AutomationId + 同包围盒），
-// 只有元素仍在、未禁用、未离屏且支持 InvokePattern 时才调用 Invoke()；任何一步不满足
-// 都返回非 Invoked，由调用方回退到「点包围盒中心」的原有路径。
-InvokeOutcome invokeTextMatch(const TextMatch &target, QString *message = nullptr);
+// 目标过期、取消或投递结果不确定时拒绝坐标补点。
+InvokeOutcome invokeTextMatch(const TextMatch &target, QString *message = nullptr,
+                              const std::atomic_bool *cancelled = nullptr);
 
 }  // namespace yiuk::vision

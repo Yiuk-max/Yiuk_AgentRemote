@@ -1,5 +1,6 @@
 #include "failure.h"
 #include "textlocator.h"
+#include "input/inputcontroller.h"
 
 #include <QElapsedTimer>
 #include <QPair>
@@ -8,66 +9,13 @@
 #include <algorithm>
 #include <functional>
 
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-
-#include <objbase.h>
-#include <oleauto.h>
-#include <uiautomation.h>
+#include "uiacom.h"
 
 namespace yiuk::vision {
 
+using namespace uia;
+
 namespace {
-
-// 每个 worker 线程自己 CoInitializeEx，离开作用域就 CoUninitialize；
-// UIA 用 MTA 就够（探针里也是这个用法），不需要消息泵。
-//
-// 注意 RPC_E_CHANGED_MODE：调用线程已经用别的 apartment 初始化过 COM（典型是 Qt 主线程
-// 被 OleInitialize 拉成 STA）。这种情况下 CoInitializeEx 失败但 COM **是**可用的，
-// UIA 在 STA 线程里照样能当客户端用；把它当“COM 不可用”会让 find/click_target
-// 在主线程里直接降级成 UIA_UNAVAILABLE。只在自己初始化成功时才配对 Uninitialize。
-struct ComScope {
-    HRESULT result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    bool owns = SUCCEEDED(result);
-    bool usable() const { return owns || result == RPC_E_CHANGED_MODE; }
-    ~ComScope() {
-        if (owns) CoUninitialize();
-    }
-};
-
-// 最小的 COM 指针 RAII：任何提前返回都不漏 Release。
-template <typename T>
-class ComPtr {
-public:
-    ComPtr() = default;
-    explicit ComPtr(T *value) : pointer_(value) {}
-    ~ComPtr() { reset(); }
-    ComPtr(const ComPtr &) = delete;
-    ComPtr &operator=(const ComPtr &) = delete;
-
-    T *get() const { return pointer_; }
-    T *operator->() const { return pointer_; }
-    explicit operator bool() const { return pointer_ != nullptr; }
-    void reset(T *value = nullptr) {
-        if (pointer_ != nullptr) pointer_->Release();
-        pointer_ = value;
-    }
-    // 只用于 GetElement/GetCurrent* 这类通过输出参数返回新引用（已 AddRef）的接口。
-    T **out() {
-        reset();
-        return &pointer_;
-    }
-
-private:
-    T *pointer_ = nullptr;
-};
-
-QString takeBstr(BSTR value) {
-    if (value == nullptr) return QString();
-    const QString text = QString::fromWCharArray(value, static_cast<int>(SysStringLen(value)));
-    SysFreeString(value);
-    return text;
-}
 
 const QHash<int, QString> &controlTypeTable() {
     static const QHash<int, QString> table{
@@ -527,7 +475,7 @@ bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code,
     return true;
 }
 
-InvokeOutcome invokeTextMatch(const TextMatch &target, QString *message) {
+InvokeOutcome invokeTextMatch(const TextMatch &target, QString *message, const std::atomic_bool *cancelled) {
     ComScope com;
     if (!com.usable()) {
         if (message) *message = QStringLiteral("UIA 初始化失败（COM 不可用）");
@@ -617,11 +565,10 @@ InvokeOutcome invokeTextMatch(const TextMatch &target, QString *message) {
         if (!sameRect(bounds, target.rect)) continue;
 
         sawMatch = true;
-        BOOL enabled = TRUE;
-        element->get_CurrentIsEnabled(&enabled);
-        if (!enabled) {
+        BOOL enabled = FALSE;
+        if (FAILED(element->get_CurrentIsEnabled(&enabled)) || !enabled) {
             if (message) *message = QStringLiteral("目标元素已禁用");
-            return InvokeOutcome::PatternUnavailable;
+            return InvokeOutcome::Stale;
         }
         ComPtr<IUIAutomationInvokePattern> invoke(invokePattern(element.get()));
         if (!invoke) {
@@ -632,10 +579,12 @@ InvokeOutcome invokeTextMatch(const TextMatch &target, QString *message) {
             if (message) *message = QStringLiteral("前台窗口已变化");
             return InvokeOutcome::Stale;
         }
+        if (!yiuk::input::foregroundAllowsInput(message)) return InvokeOutcome::Stale;
+        if (cancelled && cancelled->load()) return InvokeOutcome::Cancelled;
         const HRESULT invoked = invoke->Invoke();
         if (FAILED(invoked)) {
             if (message) *message = QStringLiteral("InvokePattern.Invoke() 返回失败");
-            return InvokeOutcome::PatternUnavailable;
+            return InvokeOutcome::Unconfirmed;
         }
         return InvokeOutcome::Invoked;
     }

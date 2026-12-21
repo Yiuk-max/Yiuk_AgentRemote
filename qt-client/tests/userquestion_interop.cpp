@@ -1,6 +1,7 @@
 // Opt-in end-to-end harness: real MainWindow + real question UI and transport.
 // Isolate LOCALAPPDATA before launching; the Go test uses a temporary directory.
 #include "mainwindow.h"
+#include "nativeops.h"
 #include "yiukdialog.h"
 #include "input/inputcontroller.h"
 
@@ -117,7 +118,12 @@ int main(int argc, char **argv) {
     // Same DPAPI storage and identity loading as the shipped executable, but
     // under the test's temporary LOCALAPPDATA. No production credentials touched.
     const QString playerPassword = qEnvironmentVariable("YIUK_PLATFORM_PASSWORD");
-    saveYiukIdentity({{"device_id", "123456789"}, {"address", qEnvironmentVariable("YIUK_PLATFORM_ADDRESS")},
+    // An empty address selects the production default in MainWindow. Use a non-routable
+    // test port instead: connectToPlatform rejects port zero before creating a socket.
+    QString testAddress = qEnvironmentVariable("YIUK_PLATFORM_ADDRESS").trimmed();
+    if (testAddress.isEmpty() || qEnvironmentVariable("YIUK_QUESTION_LOCAL") == "1")
+        testAddress = QStringLiteral("127.0.0.1:0");
+    saveYiukIdentity({{"device_id", "123456789"}, {"address", testAddress},
         {"player_password", SecureStore::protect(playerPassword)},
         {"temporary_password", SecureStore::protect("0123456789abcdef0123456789abcdef")},
         {"tls", false}});
@@ -497,6 +503,19 @@ int main(int argc, char **argv) {
     });
     control.start();
     if (qEnvironmentVariable("YIUK_QUESTION_LOCAL") == "1") {
+        if (app.arguments().contains("--disconnect-during-steps")) {
+            auto *ops = window.findChild<NativeOperationDispatcher *>();
+            if (!ops) return 1;
+            QObject::connect(ops, &NativeOperationDispatcher::activity, &app,
+                             [device, ops](const QString &, const QString &summary) {
+                if (!summary.endsWith("window.steps")) return;
+                QTimer::singleShot(250, device, [device, ops] {
+                    if (ops->activeCount() == 0) return;
+                    device->disconnectFromPlatform();
+                    output({{"disconnect_during_steps", true}});
+                });
+            });
+        }
         // Exercise the same window via the actual HTTP local bridge. Approve a
         // local request by clicking the real pending-request button.
         QObject::connect(&control, &QTimer::timeout, &app, [&] {

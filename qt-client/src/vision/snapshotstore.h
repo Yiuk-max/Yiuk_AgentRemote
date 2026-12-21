@@ -53,7 +53,7 @@ public:
 
     // 只删掉这一条的文件（下载完成后回收），保留元数据：
     // screenshot_id 仍然是有效的坐标基准，只是没有图片可再取。
-    void forgetFile(const QString &sessionId, const QString &path);
+    bool forgetFile(const QString &sessionId, const QString &path);
 
     // 会话结束：删除该会话登记的全部临时截图文件与元数据。
     void forgetSession(const QString &sessionId);

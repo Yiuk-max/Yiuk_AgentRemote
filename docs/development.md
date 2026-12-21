@@ -144,8 +144,20 @@ Qt 原生操作分发器与视觉内核（不需要平台，控制台运行）�
 qt-client/build-qt/yiuk-nativeops-test.exe      # 能力/信封/取消/超时/超大结果/抓屏几何
 qt-client/build-qt/yiuk-vision-test.exe         # 快照回收/坐标基准/节流/缩放/编码 + 一次真实抓屏
 qt-client/build-qt/yiuk-input-test.exe          # 轨迹端点/单调性/可复现、变化判据、采样区域
+qt-client/build-qt/yiuk-windowcontrols-test.exe # 仅操作自建 Win32 窗口，编号、截图、滚轮、窗口管理和步骤断言；不移动真实指针
 qt-client/build-qt/yiuk-click-target-test.exe   # 真机点击验收（裸 Win32 fixture）：不点/歧义/指定候选/等待超时
 qt-client/build-qt/yiuk-input-fixture.exe       # 真机验收目标窗口（左半区点击/右半区悬停）
+```
+
+窗口工具端到端验收（Windows，Qt 运行库已加入 PATH）。以下命令使用临时目录、独立测试身份、
+本机 WebSocket 平台和 HTTP 桥，分别由 stdio MCP 驱动同一个 Win32 测试场景。桥接测试在步骤执行中
+模拟平台断开，检查本机任务仍能正常结束。仅在可弹出测试窗口的交互桌面运行：
+
+```powershell
+$env:YIUK_WINDOW_QT_BUILD = (Resolve-Path 'qt-client/build-qt').Path
+cmake --build $env:YIUK_WINDOW_QT_BUILD --target yiuk-question-interop yiuk-windowcontrols-test yiuk-mcp
+# 可选：设置 YIUK_WINDOW_MCP_EXE 为交付包中 yiuk-mcp.exe 的绝对路径。
+go test ./internal/platformclient -run '^TestWindowMCPQtEndToEnd$' -count=1 -v -timeout 130s
 ```
 
 真机输入验收（会真的动鼠标）：fixture 窗口 + 平台 + `YIUK_INTEROP_INPUT=1` 的互操作程序，
@@ -162,10 +174,10 @@ cd qt-client/build-qt && ctest --output-on-failure
 不启动客户端、不弹 fixture 或注入键鼠的日常检查：
 
 ```sh
-ctest --test-dir qt-client/build-ci --output-on-failure -E yiuk-click-target-test
+ctest --test-dir qt-client/build-ci --output-on-failure -E 'yiuk-(click-target|windowcontrols)-test'
 ```
 
-其余 4 项仍包含真实抓屏/UIA 读取，不抢前台。ROI 缓存单元测试使用固定图像，
+其余 5 项仍包含真实抓屏/UIA 读取，不抢前台。ROI 缓存单元测试使用固定图像，
 不要求用户停止播放视频。完整验收还需经许可运行点击测试；`SKIP` 不代表实际通过。
 平台互操作需要单独启动服务与客户端，应另行申请，不能将 CTest 通过等同于端到端通过。
 
@@ -419,7 +431,7 @@ gofmt -l .            # 必须零输出；行尾由 .gitattributes 统一为 LF
 go vet ./...
 go test ./...
 
-# 工具面契約：校验实际二进制的 28 个工具与关键入参字段（防"代码有、装的是旧二进制"）
+# 工具面契約：校验实际二进制的 33 个工具与关键入参字段（防"代码有、装的是旧二进制"）
 go build -o bin/yiuk-mcp.exe ./cmd/yiuk-mcp
 go run ./cmd/mcp-surface            # 默认校 bin/yiuk-mcp.exe；不一致退出码 1
 ```

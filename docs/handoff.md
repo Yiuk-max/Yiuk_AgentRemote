@@ -8,16 +8,16 @@
 
 ## 1. 一句话状态
 
-**P0–P4 完成，P5 仍有多显示器/混合 DPI，P6 改为本地 Qt 构建/测试/打包，CI 仅负责 Go 与 Linux 产物。** 新安装包已生成；本轮本地 5 项 CTest 分批全部通过，交付 ZIP 客户端启动与本机桥鉴权冒烟通过，新安装包安装/卸载仍需另行验收。
+**0.2.6 开发版**：原生窗口控件、编号 PNG、滚动、窗口管理和同窗口多步动作。修复中文 OCR 区域定位、裁剪放大坐标转换，以及平台断线误取消本机桥任务。远端使用需同步升级平台 core 白名单、MCP 与 Qt 客户端。本机可复现测试见 `docs/development.md`：6 项常规 CTest、独立真实鼠标 fixture、stdio MCP → 本机平台/HTTP 桥 → Qt → Win32 双链路。实际跨机链路、安装与卸载仍需验证；混合 DPI、GPU 窗口截取待扩大测试。
 
 - 客户端：`yiuk-vision`（GDI 抓屏 / 快照 / 节流 / 设备门 / UIA / Windows OCR / OpenCV）+ `yiuk-input`（SendInput / 确定性轨迹 / 按键守卫 / 灰度变化检测）
 - 视觉工具全部走客户端原生通道；`find_on_screen` / `click_target` / `drag` / `save_template` / `list_windows` / `window_at` **没有脚本回退**（旧客户端明确 `UNSUPPORTED_CLIENT`）；`press_keys` / `type_text` 原生 `input.keys` / `input.type` 优先，旧客户端回退脚本
 - 没有平台时：本机 bridge 的 `POST /native` 走同一个分发器，`find_on_screen` / `click_target` / `drag` 同样可用
-- 本地交付包 **0.2.2**：绿色 ZIP 在 `Release\delivery-0.2.2\`，安装器在同目录 `setup\`（见 §6）；每个包的 `build-info.txt` 记录打包时的 HEAD、Qt 版本与工作区状态。OpenCV 4.12.0（core+imgproc 静态）已链接进客户端，图像模板匹配可用。0.2.2 为**客户端平台断线重连**修复：入站存活检测（45s 无平台帧即判掉线）、建连超时、失败按 1/2/4/8/16/30s 退避持续重试、`disconnectFromPlatform()` 总是通知 UI、界面文案只由 `state()` 推导且按钮不再空点击、断线关孤儿模态框。0.2.1 为截屏性能修复。
+- 历史交付包 **0.2.2**：绿色 ZIP 在 `Release\delivery-0.2.2\`，安装器在同目录 `setup\`（见 §6）；每个包的 `build-info.txt` 记录打包时的 HEAD、Qt 版本与工作区状态。OpenCV 4.12.0（core+imgproc 静态）已链接进客户端，图像模板匹配可用。0.2.2 为**客户端平台断线重连**修复：入站存活检测（45s 无平台帧即判掉线）、建连超时、失败按 1/2/4/8/16/30s 退避持续重试、`disconnectFromPlatform()` 总是通知 UI、界面文案只由 `state()` 推导且按钮不再空点击、断线关孤儿模态框。0.2.1 为截屏性能修复。
 
 ## 2. 能做什么
 
-### 2.1 MCP 工具（28 个）
+### 2.1 MCP 工具（33 个）
 
 | 分类 | 工具 |
 | --- | --- |
@@ -26,11 +26,11 @@
 | 文件 | `download_file`、`upload_file`、`list_dir`、`stat_path` |
 | 桌面 | `take_screenshot`、`click`、`move_mouse`、`drag`、`press_keys`、`type_text` |
 | 视觉 | `find_on_screen`、`click_target`、`save_template` |
-| 窗口 | `list_windows`（枚举顶层窗口）、`window_at`（截图坐标查窗口） |
+| 窗口 | `list_windows`（枚举顶层窗口）、`window_at`（截图坐标查窗口）、`inspect_window`（控件快照）、`act_on_element`（按编号操作）、`scroll`、`window_action`、`run_steps` |
 | 等待 | `wait`、`wait_for` |
 | 交互 | `ask_user`、`get_user_reply` |
 
-### 2.2 原生操作（白名单 12 项，全部已实现）
+### 2.2 原生操作（白名单 18 项，全部已实现）
 
 | 操作 | 说明 |
 | --- | --- |
@@ -45,6 +45,12 @@
 | `vision.click_target` | 客户端内 find→pick→click 一笔事务（歧义/未命中不发 down） |
 | `vision.save_template` | 从最近一帧保留的像素裁模板（原子写、配额、路径穿越校验） |
 | `window.list` | EnumWindows 顶层窗口：句柄/标题/类名/pid/进程名/物理 rect/最小化/可见/前台 |
+| `window.inspect` | 指定窗口的 UIA 编号列表和可选差异；快照仅在当前会话内使用 |
+| `window.act` | 按快照编号调用 Invoke / ValuePattern，禁止回退鼠标键盘 |
+| `window.capture` | PrintWindow 单窗口 PNG + UIA 编号；不更新桌面坐标基准 |
+| `window.scroll` | 给指定窗口或其子控件投递滚轮消息，使用 UIA 快照 |
+| `window.manage` | 根据句柄和 PID 变更窗口状态或外框 |
+| `window.steps` | 1–8 步控件动作、前后条件、可选 UIA 回读 |
 | `window.at` | 截图坐标 → 物理坐标，`WindowFromPoint` + `GA_ROOT` 返回该点窗口 |
 
 结果里的 `capture_source` / `input_source` 说明这次走了 `native` 还是 `script`。
@@ -62,7 +68,7 @@
 2. **只有最近一张快照保留像素**（≈16 MB 预算）。`save_template` 只认这一帧：旧 `screenshot_id` 或已换帧 → `STALE_SCREENSHOT`，**绝不重抓一张冒充旧图**。
 3. **等待语义**：`wait_until_found` + `timeout_seconds`。`find_on_screen` 1–25 s（默认 10），轮询在 MCP 侧、每 500 ms 一个独立原生调用（每轮自己取/放设备门），超时是 `ok:true` + `timed_out:true` + 空 matches（**不是错误**）。`click_target` 1–20 s（默认 10），等待在客户端一笔事务里：每轮取门→抓帧→定位→选择、**轮间放门**，找到的那一轮在同一把门内点完；超时是 `NOT_FOUND` + `data.timed_out:true`，一次 down 都不发。
 4. **歧义判据**：`pick=unique`（默认）时，第一名与**另一个视觉目标**的最强对手得分差 < 0.03 即 `AMBIGUOUS_TARGET`。同一目标的重复命中（UIA 父子节点、NMS 残留：中心重合或一个框 ≥60% 面积被另一个盖住）不算竞争，否则一个按钮永远点不成。
-5. **定位来源**：`source = auto|uia|ocr`。`auto` 先 UIA，失败或没命中再对新抓的一帧做 OCR（OCR 也使用剥离口语后缀后的名字）；`source=ocr` 时缺语言包是**真错误**（`OCR_UNAVAILABLE`），`auto` 只把原因写进 `ocr_note`。UIA 读取 Name / ControlType / AutomationId / BoundingRectangle / IsEnabled / IsOffscreen（跳过密码框），支持「搜索按钮」「Search button」这类口语后缀；`click_target` 命中支持 `InvokePattern` 的 UIA 元素时优先 `Invoke()`（不移动鼠标），不支持/禁用/目标变化才回退点包围盒中心，结果带 `action`（`invoke`/`click`）与 `invoked`。
+5. **定位来源**：`source = auto|uia|ocr`。`auto` 先 UIA，失败或没命中再对新抓的一帧做 OCR（OCR 也使用剥离口语后缀后的名字）；`source=ocr` 时缺语言包是**真错误**（`OCR_UNAVAILABLE`），`auto` 只把原因写进 `ocr_note`。UIA 读取 Name / ControlType / AutomationId / BoundingRectangle / IsEnabled / IsOffscreen（跳过密码框），支持「搜索按钮」「Search button」这类口语后缀；`click_target` 命中支持 `InvokePattern` 的 UIA 元素时优先 `Invoke()`（不移动鼠标），模式不支持可回退坐标；复查失效或结果不明不补点，结果带 `action`（`invoke`/`click`）与 `invoked`。
 6. **模板**：`template_id` 与 `text` / `image_path` / `image_b64` 四选一；配额 100 个 / 32 MiB / 单个 4 MiB / 2048×2048，超了 `TEMPLATE_QUOTA_EXCEEDED`（不静默驱逐）。清理 = 删设备上的 `data\templates`。
 7. **ROI 缓存**只加速图像模板，且**只在 `limit == 1`** 时启用；命中必须在当前帧的 ROI 上重新匹配。**`click_target` 一律不用缓存**——`unique`/`best` 必须验证全域竞争候选。结果带 `roi_cached` / `searched_area` / `search_area`。
 8. **取消会等设备收尾**：最多 2 s（`kCancelGraceMs`）。处理器先完成就照实报 `succeeded`，超过宽限才报 `cancelled`；会话关闭 → `cancelSession`，平台断线 → `cancelAll`（**不重放**，否则一次点击会变成两次）。
@@ -83,6 +89,7 @@
 | `vision/sessionlimiter.{h,cpp}` | 会话级互斥 + 100 ms 最小间隔，排队可取消 |
 | `vision/devicegate.{h,cpp}` | 进程级互斥：抓屏与输入不能并发；`DeviceLock::release()` 供轮间放门 |
 | `vision/visionservice.{h,cpp}` | 唯一入口：`capture` / `clickWithOptions` / `clickTarget` / `searchText` / `matchImage` / `saveTemplate` / `loadTemplate` / `toScreenPoint` / `screenRectToScreenshot` / `releaseScreenshotFile` / `pruneOrphanScreenshots`；`pickTarget` 与歧义判据是纯函数 |
+| `vision/windowcontrols.{h,cpp}` | 按窗口抓取 UIA 缓存，校验快照和控件身份，按控件执行及计算差异 |
 | `vision/textlocator.{h,cpp}` | UIA 控制视图查询（节点 5000 / 300 ms 上限）、读取 Name/ControlType/AutomationId/BoundingRectangle/IsEnabled/IsOffscreen、口语角色后缀解析（「搜索按钮」/Search button）、全半角与空白归一化、control_type/region 过滤、阅读顺序、`InvokePattern` 动作 |
 | `vision/ocrlocator.{h,cpp}` | Windows.Media.Ocr：手写 WinRT ABI（SDK 头在 MinGW 下不能编译）、按查询挑语言、词窗口匹配（去 CJK 字间空格）、词框并集 + 面积去重；**必须 `-fno-devirtualize`** |
 | `vision/templatematcher.{h,cpp}` | OpenCV 灰度 `TM_CCOEFF_NORMED`、阈值、region、IoU 0.3 去重、`TemplateStats`（最高分 / 纯色判定） |
@@ -98,7 +105,7 @@
 
 | 模块 | 内容 |
 | --- | --- |
-| `internal/agenttools/catalog.go` | 28 个工具的 schema/注解，**schema 是校验唯一来源** |
+| `internal/agenttools/catalog.go` | 33 个工具的 schema/注解，**schema 是校验唯一来源** |
 | `internal/agenttools/desktop_*.go` | 各桌面工具：原生优先 + 脚本回退（`find_on_screen`/`click_target`/`drag`/`save_template` 必须原生） |
 | `internal/agenttools/native.go` | 可选 `NativeInvoker` 接口：本地 bridge 与平台客户端各自实现 |
 | `internal/platform/core/handler_native.go` | 白名单、能力校验、`submitTask` 共用、`result_unknown` 语义 |

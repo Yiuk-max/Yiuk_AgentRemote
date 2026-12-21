@@ -1,0 +1,589 @@
+#include "windowcontrols.h"
+#include "windowimage.h"
+
+#include "failure.h"
+#include "textlocator.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QUuid>
+#include <QThread>
+#include <QSet>
+
+#include "uiacom.h"
+
+namespace yiuk::vision {
+namespace {
+using namespace uia;
+
+constexpr int maxNodes = 5000;
+constexpr int maxRowBytes = 21 * 1024; // Leave room for diff, metadata and the native envelope.
+const QRegularExpression snapshotPattern(QStringLiteral("\\A[0-9a-f]{32}\\z"));
+
+bool cancelledNow(const std::atomic_bool *flag) { return flag && flag->load(); }
+
+bool validKeys(const QJsonObject &args, const QStringList &allowed) {
+    for (auto i = args.begin(); i != args.end(); ++i)
+        if (!allowed.contains(i.key())) return false;
+    return true;
+}
+
+// A visible top-level HWND must still belong to the same process instance. No activation,
+// restoration, foreground substitution, or access from a locked/non-input desktop.
+quint64 windowOwner(HWND window, DWORD pid, bool allowMinimized = false) {
+    DWORD owner = 0;
+    if (!IsWindowVisible(window) || (!allowMinimized && IsIconic(window)) || GetAncestor(window, GA_ROOT) != window ||
+        !GetWindowThreadProcessId(window, &owner) || owner != pid) return 0;
+    BOOL input = FALSE;
+    if (!GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_IO,
+                                   &input, sizeof(input), nullptr) || !input) return 0;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return 0;
+    FILETIME start{}, exit{}, kernel{}, user{};
+    const BOOL ok = GetProcessTimes(process, &start, &exit, &kernel, &user);
+    CloseHandle(process);
+    return ok ? (quint64(start.dwHighDateTime) << 32) | start.dwLowDateTime : 0;
+}
+
+struct Controls {
+    ComScope com;
+    ComPtr<IUIAutomation> automation;
+    ComPtr<IUIAutomationElementArray> array;
+    int length = 0;
+
+    // One cross-process cache request, not a dozen synchronous RPCs per control. Do not
+    // request Value.Value or TextPattern contents, even for non-password controls.
+    bool load(HWND window) {
+        ComPtr<IUIAutomationElement> root;
+        ComPtr<IUIAutomationCondition> filter;
+        ComPtr<IUIAutomationCacheRequest> cache;
+        if (!com.usable() || FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+                __uuidof(IUIAutomation), reinterpret_cast<void **>(automation.out()))) || !automation ||
+            FAILED(automation->ElementFromHandle(window, root.out())) || !root ||
+            FAILED(automation->get_ControlViewCondition(filter.out())) || !filter ||
+            FAILED(automation->CreateCacheRequest(cache.out())) || !cache) return false;
+        for (PROPERTYID id : {UIA_RuntimeIdPropertyId, UIA_ControlTypePropertyId, UIA_NamePropertyId,
+                UIA_AutomationIdPropertyId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId,
+                UIA_IsOffscreenPropertyId, UIA_BoundingRectanglePropertyId, UIA_IsInvokePatternAvailablePropertyId,
+                UIA_IsValuePatternAvailablePropertyId, UIA_ValueIsReadOnlyPropertyId}) {
+            if (FAILED(cache->AddProperty(id))) return false;
+        }
+        return SUCCEEDED(root->FindAllBuildCache(TreeScope_Descendants, filter.get(), cache.get(), array.out())) &&
+               array && SUCCEEDED(array->get_Length(&length));
+    }
+};
+
+QByteArray runtimeId(IUIAutomationElement *item) {
+    VARIANT v;
+    VariantInit(&v);
+    QByteArray id;
+    if (SUCCEEDED(item->GetCachedPropertyValue(UIA_RuntimeIdPropertyId, &v)) &&
+        v.vt == (VT_ARRAY | VT_I4) && v.parray && SafeArrayGetDim(v.parray) == 1) {
+        const ULONG n = v.parray->rgsabound[0].cElements;
+        void *raw = nullptr;
+        if (n && n <= 128 && SafeArrayGetElemsize(v.parray) == sizeof(LONG) &&
+            SUCCEEDED(SafeArrayAccessData(v.parray, &raw))) {
+            id = QByteArray(static_cast<const char *>(raw), n * sizeof(LONG));
+            SafeArrayUnaccessData(v.parray);
+        }
+    }
+    VariantClear(&v);
+    return id;
+}
+
+bool cachedFlag(IUIAutomationElement *item, PROPERTYID property, bool expected = true) {
+    VARIANT v;
+    VariantInit(&v);
+    const bool match = SUCCEEDED(item->GetCachedPropertyValue(property, &v)) && v.vt == VT_BOOL &&
+                       (v.boolVal != VARIANT_FALSE) == expected;
+    VariantClear(&v);
+    return match;
+}
+
+QJsonObject describe(IUIAutomationElement *item, bool *partial = nullptr) {
+    BOOL password = TRUE, offscreen = TRUE, enabled = FALSE;
+    CONTROLTYPEID type = 0;
+    RECT rect{};
+    if (FAILED(item->get_CachedIsPassword(&password)) || password ||
+        FAILED(item->get_CachedIsOffscreen(&offscreen)) || offscreen ||
+        FAILED(item->get_CachedControlType(&type)) || FAILED(item->get_CachedIsEnabled(&enabled)) ||
+        FAILED(item->get_CachedBoundingRectangle(&rect)) || rect.left >= rect.right || rect.top >= rect.bottom)
+        return {};
+    BSTR name = nullptr, aid = nullptr;
+    item->get_CachedName(&name);
+    item->get_CachedAutomationId(&aid);
+    const QString label = takeBstr(name), automationId = takeBstr(aid);
+    // Reject oversized identity fields instead of truncating to potentially ambiguous prefixes.
+    if (label.size() > 512 || automationId.size() > 256) {
+        if (partial) *partial = true;
+        return {};
+    }
+    QJsonArray actions;
+    if (enabled && cachedFlag(item, UIA_IsInvokePatternAvailablePropertyId)) actions.append("invoke");
+    if (enabled && cachedFlag(item, UIA_IsValuePatternAvailablePropertyId) &&
+        cachedFlag(item, UIA_ValueIsReadOnlyPropertyId, false)) actions.append("set_value");
+    if (actions.isEmpty() && label.isEmpty() && automationId.isEmpty()) return {};
+    const QString role = controlTypeName(type);
+    return {{"name", label}, {"role", role.isEmpty() ? QStringLiteral("Unknown") : role},
+            {"automation_id", automationId}, {"enabled", bool(enabled)}, {"actions", actions},
+            {"rect", QJsonArray{int(rect.left), int(rect.top), int(rect.right), int(rect.bottom)}}};
+}
+
+bool matches(const QJsonObject &row, const QString &query) {
+    if (query.isEmpty()) return true;
+    for (const char *key : {"name", "role", "automation_id"})
+        if (normalizeText(row.value(key).toString()).contains(query)) return true;
+    return false;
+}
+
+QString ref(int index) { return QStringLiteral("#%1").arg(index + 1); }
+
+bool stale(QString *code, QString *message) {
+    return failWith(code, message, "STALE_ELEMENT", QStringLiteral("控件或快照已失效，请重新 inspect_window"));
+}
+
+}  // namespace
+
+QJsonObject WindowControls::Snapshot::diff(const Snapshot &previous) const {
+    QJsonArray added, changed, removed;
+    // Numbering is local to each snapshot; identity comparison uses UIA runtime IDs.
+    for (int i = 0; i < ids.size(); ++i) {
+        const int old = previous.ids.indexOf(ids.at(i));
+        if (old < 0) added.append(ref(i));
+        else if (rows.at(i) != previous.rows.at(old)) changed.append(ref(i));
+    }
+    if (!truncated) {
+        for (int i = 0; i < previous.ids.size(); ++i)
+            if (!ids.contains(previous.ids.at(i))) removed.append(ref(i));
+    }
+    return {{"added", added}, {"changed", changed}, {"removed", removed},
+            {"partial", truncated || previous.truncated}};
+}
+
+bool WindowControls::inspect(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
+                             QJsonObject *data, QString *code, QString *message) {
+    return readWindow(session, args, cancelled, data, nullptr, code, message);
+}
+
+bool WindowControls::capture(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
+                             QJsonObject *data, QImage *image, QString *code, QString *message) {
+    if (!image) return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("缺少窗口图像输出"));
+    return readWindow(session, args, cancelled, data, image, code, message);
+}
+
+bool WindowControls::readWindow(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
+                                QJsonObject *data, QImage *image, QString *code, QString *message) {
+    Snapshot next;
+    next.handle = args.value("handle").toString();
+    const quintptr handle = next.handle.toULongLong();
+    const qint64 pid = args.value("pid").toInteger();
+    const QString query = args.value("query").toString();
+    next.query = normalizeText(query);
+    next.limit = args.contains("limit") ? args.value("limit").toInt() : 100;
+    const QString since = args.value("since").toString();
+    QStringList allowed{"handle", "pid", "query", "limit", "since"};
+    if (image) allowed << "max_width" << "annotate";
+    const int width = args.contains("max_width") ? args.value("max_width").toInt() : 1568;
+    const bool annotate = args.value("annotate").toBool(true);
+    if (!validKeys(args, allowed) || !handle || width < 320 || width > 4096 ||
+        (args.contains("annotate") && !args.value("annotate").isBool()) ||
+        QString::number(handle) != next.handle || pid < 1 || pid > 0xffffffffLL ||
+        next.limit < 1 || next.limit > 100 || (args.contains("query") && next.query.isEmpty()) ||
+        query.toUcs4().size() > 200 || (args.contains("since") && !snapshotPattern.match(since).hasMatch()))
+        return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("窗口句柄、进程号或查询参数无效"));
+    if (session.isEmpty()) return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("会话不能为空"));
+    if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("读取已取消"));
+    next.pid = quint32(pid);
+    const auto window = reinterpret_cast<HWND>(handle);
+    next.processStart = windowOwner(window, next.pid);
+    if (!next.processStart)
+        return failWith(code, message, "WINDOW_UNAVAILABLE", QStringLiteral("指定窗口不可见、已最小化或不属于该进程"));
+    next.frame = windowFrame(handle);
+    if (next.frame.isEmpty()) return failWith(code, message, "WINDOW_UNAVAILABLE", QStringLiteral("窗口尺寸无效或过大"));
+    if (image) {
+        *image = renderWindow(handle, next.frame, width);
+        if (image->isNull()) return failWith(code, message, "SCREENSHOT_FAILED", QStringLiteral("无法单独捕获此窗口；未回退到桌面截图"));
+        next.imageSize = image->size();
+    }
+    if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("读取已取消"));
+    Controls controls;
+    const bool treeAvailable = controls.load(window);
+    if (!treeAvailable && !image)
+        return failWith(code, message, "UIA_UNAVAILABLE", QStringLiteral("无法读取指定窗口的控件"));
+    QJsonArray elements;
+    int bytes = 0;
+    next.truncated = !treeAvailable || controls.length > maxNodes;
+    for (int i = 0; treeAvailable && i < qMin(controls.length, maxNodes); ++i) {
+        if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("读取已取消"));
+        ComPtr<IUIAutomationElement> item;
+        if (FAILED(controls.array->GetElement(i, item.out())) || !item) {
+            next.truncated = true;
+            continue;
+        }
+        auto row = describe(item.get(), &next.truncated);
+        if (row.isEmpty() || !matches(row, next.query)) continue;
+        const QByteArray id = runtimeId(item.get());
+        if (id.isEmpty() || next.ids.contains(id)) {
+            next.truncated = true;
+            continue;
+        }
+        auto visible = row;
+        visible.insert("element", ref(next.ids.size()));
+        bytes += QJsonDocument(visible).toJson(QJsonDocument::Compact).size() + 1;
+        if (bytes > maxRowBytes || next.ids.size() >= next.limit) {
+            next.truncated = true;
+            break;
+        }
+        next.ids.append(id);
+        next.rows.append(row);
+        elements.append(visible);
+    }
+    if (windowOwner(window, next.pid) != next.processStart || next.frame != windowFrame(handle)) return stale(code, message);
+    next.id = QUuid::createUuid().toString(QUuid::Id128);
+    next.expiry = QDeadlineTimer(60000);
+    QJsonObject result{{"snapshot_id", next.id}, {"handle", next.handle}, {"pid", pid},
+                       {"coordinate_space", "screen"}, {"elements", elements},
+                       {"count", elements.size()}, {"truncated", next.truncated}};
+    if (image) {
+        result.insert("image_coordinate_space", "window");
+        result.insert("width", image->width());
+        result.insert("height", image->height());
+        result.insert("format", "png");
+        result.insert("annotate", annotate);
+        result.insert("uia_available", treeAvailable);
+        result.insert("marked_count", annotate ? markWindowControls(*image, next.frame, elements) : 0);
+        result.insert("window_rect", QJsonArray{next.frame.left(), next.frame.top(),
+                                                next.frame.right() + 1, next.frame.bottom() + 1});
+    }
+    QMutexLocker lock(&mutex_);
+    if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("读取已取消"));
+    snapshots_.removeIf([](auto entry) { return entry.value().expiry.hasExpired(); });
+    if (!since.isEmpty()) {
+        const auto old = snapshots_.value(session);
+        if (old.id != since || old.handle != next.handle || old.pid != next.pid || old.processStart != next.processStart ||
+            old.query != next.query || old.limit != next.limit) return stale(code, message);
+        result.insert("diff", next.diff(old));
+    }
+    snapshots_.insert(session, next);
+    *data = result;
+    return true;
+}
+
+bool WindowControls::act(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
+                         QJsonObject *data, QString *code, QString *message) {
+    if (!validKeys(args, {"snapshot_id", "element", "action", "value"}))
+        return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("控件操作参数无效"));
+    QJsonObject step = args;
+    const auto id = step.take("snapshot_id");
+    QJsonObject batch;
+    if (!executePlan(session, {{"snapshot_id", id}, {"steps", QJsonArray{step}}}, cancelled, &batch, code, message, true))
+        return false;
+    *data = batch.value("results").toArray().first().toObject();
+    return true;
+}
+
+bool WindowControls::runSteps(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
+                              QJsonObject *data, QString *code, QString *message) {
+    return executePlan(session, args, cancelled, data, code, message, false);
+}
+
+bool WindowControls::executePlan(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
+                                 QJsonObject *data, QString *code, QString *message, bool singleAction) {
+    const auto id = args.value("snapshot_id").toString();
+    const auto steps = args.value("steps").toArray();
+    if (!validKeys(args, {"snapshot_id", "steps", "observe"}) || !snapshotPattern.match(id).hasMatch() ||
+        (args.contains("observe") && !args.value("observe").isBool()) ||
+        steps.isEmpty() || steps.size() > 8)
+        return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("请提供有效快照及 1 至 8 个步骤"));
+    Snapshot snapshot;
+    {
+        QMutexLocker lock(&mutex_);
+        snapshot = snapshots_.value(session);
+    }
+    if (snapshot.id != id || snapshot.expiry.hasExpired() || snapshot.consumed) return stale(code, message);
+    // Validate the entire plan before the first action. All #N resolve against the same original
+    // snapshot, never by ordinal in a newly sorted list. No nested operations or arbitrary tool names.
+    QSet<int> used;
+    for (const auto &v : steps) {
+        const auto step = v.toObject();
+        const QString element = step.value("element").toString(), action = step.value("action").toString();
+        const QString value = step.value("value").toString();
+        const int n = element.mid(1).toInt();
+        const bool write = action == "set_value";
+        if (!validKeys(step, {"element", "action", "value", "wait_for", "expect"}) || n < 1 || n > 100 ||
+            element != ref(n - 1) || used.contains(n) || (!write && action != "invoke") ||
+            (write ? !step.value("value").isString() : step.contains("value")) ||
+            value.toUcs4().size() > 4000 || value.contains(QChar::Null))
+            return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("控件动作无效或编号重复"));
+        for (const auto key : {"wait_for", "expect"}) {
+            const auto name = step.value(key).toString();
+            if (step.contains(key) && (normalizeText(name).isEmpty() || name.toUcs4().size() > 200))
+                return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("断言必须是有效的控件名称"));
+        }
+        if (n > snapshot.rows.size()) return stale(code, message);
+        if (!snapshot.rows.at(n - 1).value("actions").toArray().contains(action))
+            return failWith(code, message, "UNSUPPORTED_ACTION", QStringLiteral("此控件不支持该操作"));
+        used.insert(n);
+    }
+    if (!consume(session, id, cancelled, code, message)) return false;
+    const QDeadlineTimer deadline(20000);
+    const auto active = [&]() {
+        if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("步骤已取消"));
+        if (deadline.hasExpired()) return failWith(code, message, "STEP_TIMEOUT", QStringLiteral("步骤总时限已到"));
+        QMutexLocker lock(&mutex_);
+        const auto current = snapshots_.constFind(session);
+        if (current == snapshots_.cend() || current->id != id || current->expiry.hasExpired()) return stale(code, message);
+        return true;
+    };
+    const auto waitForName = [&](const QString &name) {
+        if (name.isEmpty()) return true;
+        const QString wanted = normalizeText(name);
+        const auto window = reinterpret_cast<HWND>(snapshot.handle.toULongLong());
+        const QDeadlineTimer until(1500);
+        do {
+            if (!active()) return false;
+            if (windowOwner(window, snapshot.pid) != snapshot.processStart) return stale(code, message);
+            Controls current;
+            if (!current.load(window)) return failWith(code, message, "UIA_UNAVAILABLE", QStringLiteral("无法读取断言目标窗口"));
+            for (int j = 0; j < qMin(current.length, maxNodes); ++j) {
+                ComPtr<IUIAutomationElement> item;
+                if (SUCCEEDED(current.array->GetElement(j, item.out())) && item &&
+                    normalizeText(describe(item.get()).value("name").toString()) == wanted) return active();
+            }
+            if (!until.hasExpired()) QThread::msleep(100);
+        } while (!until.hasExpired());
+        return failWith(code, message, "CONDITION_NOT_MET", QStringLiteral("可见控件名称未满足断言"));
+    };
+    QJsonArray results;
+    for (int i = 0; i < steps.size(); ++i) {
+        const auto step = steps.at(i).toObject();
+        const auto stop = [&](const char *phase) {
+            *data = {{"snapshot_id", id}, {"completed", i}, {"failed_step", i + 1}, {"phase", phase}, {"results", results}};
+            return false;
+        };
+        if (!active() || !waitForName(step.value("wait_for").toString())) return stop("wait_for");
+        QJsonObject report;
+        if (!deliver(snapshot, step, active, cancelled, &report, code, message)) return stop("action");
+        results.append(report);
+        if (step.value("action") == "set_value" && !report.value("verified").toBool() && !singleAction) {
+            failWith(code, message, "VALUE_UNVERIFIED", QStringLiteral("已提交但没有确认写入值，后续步骤已停止"));
+            return stop("readback");
+        }
+        if (!waitForName(step.value("expect").toString())) return stop("expect");
+    }
+    *data = {{"snapshot_id", id}, {"completed", steps.size()}, {"results", results}};
+    if (args.value("observe").toBool()) {
+        // A failed post-read must never disguise completed actions as a retryable failure.
+        QJsonObject query{{"handle", snapshot.handle}, {"pid", qint64(snapshot.pid)},
+                          {"limit", snapshot.limit}, {"since", id}};
+        if (!snapshot.query.isEmpty()) query.insert("query", snapshot.query);
+        QJsonObject observation;
+        QString reason, detail;
+        if (cancelledNow(cancelled) || deadline.hasExpired()) reason = QStringLiteral("OBSERVATION_UNAVAILABLE");
+        else if (inspect(session, query, cancelled, &observation, &reason, &detail))
+            data->insert("observation", observation);
+        if (!reason.isEmpty()) data->insert("observation_error", reason);
+    }
+    return true;
+}
+
+bool WindowControls::deliver(const Snapshot &snapshot, const QJsonObject &step, const std::function<bool()> &active,
+                             const std::atomic_bool *cancelled, QJsonObject *data, QString *code, QString *message) {
+    const QString element = step.value("element").toString(), action = step.value("action").toString();
+    const QString value = step.value("value").toString();
+    const int number = element.mid(1).toInt();
+    const bool write = action == "set_value";
+    const auto &row = snapshot.rows.at(number - 1);
+    const auto window = reinterpret_cast<HWND>(snapshot.handle.toULongLong());
+    if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("操作已取消"));
+    if (windowOwner(window, snapshot.pid) != snapshot.processStart) return stale(code, message);
+    Controls controls;
+    if (!controls.load(window)) return stale(code, message);
+    ComPtr<IUIAutomationElement> target;
+    for (int i = 0; i < qMin(controls.length, maxNodes); ++i) {
+        if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("操作已取消"));
+        ComPtr<IUIAutomationElement> item;
+        if (FAILED(controls.array->GetElement(i, item.out())) || !item) return stale(code, message);
+        if (runtimeId(item.get()) != snapshot.ids.at(number - 1)) continue;
+        if (target || describe(item.get()) != row) return stale(code, message);
+        item->AddRef();
+        target.reset(item.get());
+    }
+    if (!target) return stale(code, message);
+    ComPtr<IUIAutomationInvokePattern> invoke;
+    ComPtr<IUIAutomationValuePattern> edit;
+    BOOL readOnly = TRUE, password = TRUE, enabled = FALSE, offscreen = TRUE;
+    if (write) {
+        if (FAILED(target->GetCurrentPatternAs(UIA_ValuePatternId, __uuidof(IUIAutomationValuePattern),
+                reinterpret_cast<void **>(edit.out()))) || !edit ||
+            FAILED(edit->get_CurrentIsReadOnly(&readOnly)) || readOnly) return stale(code, message);
+    } else if (FAILED(target->GetCurrentPatternAs(UIA_InvokePatternId, __uuidof(IUIAutomationInvokePattern),
+                   reinterpret_cast<void **>(invoke.out()))) || !invoke) return stale(code, message);
+    if (FAILED(target->get_CurrentIsEnabled(&enabled)) || !enabled ||
+        FAILED(target->get_CurrentIsOffscreen(&offscreen)) || offscreen ||
+        FAILED(target->get_CurrentIsPassword(&password)) || password ||
+        windowOwner(window, snapshot.pid) != snapshot.processStart) return stale(code, message);
+    if (!active()) return false;
+    bool verified = false;
+    HRESULT hr;
+    if (write) {
+        BSTR input = SysAllocStringLen(reinterpret_cast<const wchar_t *>(value.utf16()), UINT(value.size()));
+        if (!input) return failWith(code, message, "INPUT_FAILED", QStringLiteral("无法分配文本缓冲区"));
+        hr = edit->SetValue(input);
+        SysFreeString(input);
+        if (SUCCEEDED(hr) && !cancelledNow(cancelled) && SUCCEEDED(target->get_CurrentIsPassword(&password)) && !password) {
+            BSTR actual = nullptr;
+            const HRESULT read = edit->get_CurrentValue(&actual);
+            const QString observed = takeBstr(actual);
+            verified = SUCCEEDED(read) && observed == value;
+        }
+    } else {
+        hr = invoke->Invoke();
+    }
+    if (FAILED(hr)) return failWith(code, message, "RESULT_UNKNOWN", QStringLiteral("UIA 未确认操作结果，请检查界面，不要自动重试"));
+    *data = {{"snapshot_id", snapshot.id}, {"element", element}, {"action", action},
+             {"delivered", true}, {"verified", verified}};
+    return true;
+}
+
+bool WindowControls::consume(const QString &session, const QString &id, const std::atomic_bool *cancelled,
+                             QString *code, QString *message) {
+    QMutexLocker lock(&mutex_);
+    auto active = snapshots_.find(session);
+    if (active == snapshots_.end() || active->id != id || active->expiry.hasExpired() || active->consumed)
+        return stale(code, message);
+    if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("操作已取消"));
+    active->consumed = true; // still available for since, never repeat a submitted action
+    return true;
+}
+
+bool WindowControls::manage(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
+                            QJsonObject *data, QString *code, QString *message) {
+    const QString handle = args.value("handle").toString(), action = args.value("action").toString();
+    const quintptr address = handle.toULongLong();
+    const qint64 pid = args.value("pid").toInteger();
+    const HWND window = reinterpret_cast<HWND>(address);
+    QStringList keys{"handle", "pid", "action"};
+    const bool frame = action == "frame";
+    if (frame) keys << "x" << "y" << "width" << "height";
+    if (!address || QString::number(address) != handle || pid < 1 || pid > 0xffffffffLL ||
+        !validKeys(args, keys) || (!frame && action != "minimize" && action != "maximize" && action != "restore"))
+        return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("窗口操作参数无效"));
+    const quint64 owner = windowOwner(window, DWORD(pid), true);
+    // A generic window action must not alter the system desktop or the shell.
+    if (!owner || window == GetDesktopWindow() || window == GetShellWindow() || !IsWindowEnabled(window))
+        return failWith(code, message, "WINDOW_UNAVAILABLE", QStringLiteral("窗口不可用或进程归属已改变"));
+    QRect requested;
+    if (frame) {
+        const int x = args.value("x").toInt(32768), y = args.value("y").toInt(32768);
+        const int w = args.value("width").toInt(), h = args.value("height").toInt();
+        if (x < -32768 || x > 32767 || y < -32768 || y > 32767 || w < 64 || w > 16384 || h < 64 || h > 16384 ||
+            qint64(w) * h > 24 * 1024 * 1024 || IsZoomed(window) || IsIconic(window))
+            return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("请先还原窗口并指定有效的 x/y/width/height"));
+        RECT corner{x, y, x + 64, y + 32};
+        if (!MonitorFromRect(&corner, MONITOR_DEFAULTTONULL))
+            return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("窗口左上角必须位于显示器内"));
+        requested = QRect(x, y, w, h);
+    }
+    if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("操作已取消"));
+    forgetSession(session);
+    // Queue one bounded operation. Never force foreground or retry an uncertain request.
+    if (frame) {
+        if (!SetWindowPos(window, nullptr, requested.x(), requested.y(), requested.width(), requested.height(),
+                          SWP_NOACTIVATE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS | SWP_NOOWNERZORDER))
+            return failWith(code, message, "WINDOW_ACTION_FAILED", QStringLiteral("窗口拒绝移动或缩放"));
+    } else {
+        const int command = action == "minimize" ? SW_SHOWMINNOACTIVE : action == "maximize" ? SW_MAXIMIZE : SW_RESTORE;
+        if (!ShowWindowAsync(window, command))
+            return failWith(code, message, "WINDOW_ACTION_FAILED", QStringLiteral("无法提交窗口状态变更"));
+    }
+    bool verified = false;
+    QRect actual, previous;
+    // Windows may update IsIconic before the animation has restored the real geometry.
+    // Do not report verified until two successive samples agree on a usable frame.
+    for (int i = 0; i <= 25; ++i) {
+        if (windowOwner(window, DWORD(pid), true) != owner)
+            return failWith(code, message, "RESULT_UNKNOWN", QStringLiteral("操作后目标窗口已变化"));
+        actual = windowFrame(address);
+        const bool stateMatches = frame ? actual == requested : action == "minimize" ? IsIconic(window) :
+                                  action == "maximize" ? IsZoomed(window) : !IsIconic(window) && !IsZoomed(window);
+        verified = stateMatches && !actual.isEmpty() && actual == previous &&
+                   (action == "minimize" || (actual.left() != -32000 && actual.top() != -32000));
+        if (verified || cancelledNow(cancelled) || i == 25) break;
+        previous = actual;
+        QThread::msleep(20);
+    }
+    *data = {{"handle", handle}, {"pid", pid}, {"action", action}, {"delivered", true}, {"verified", verified},
+             {"minimized", bool(IsIconic(window))}, {"maximized", bool(IsZoomed(window))}, {"coordinate_space", "screen"}};
+    if (!actual.isEmpty()) data->insert("rect", QJsonArray{actual.left(), actual.top(), actual.right()+1, actual.bottom()+1});
+    return true;
+}
+
+bool WindowControls::scroll(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
+                            QJsonObject *data, QString *code, QString *message) {
+    const QString id = args.value("snapshot_id").toString(), direction = args.value("direction").toString();
+    const bool horizontal = direction == "left" || direction == "right";
+    const int ticks = args.contains("ticks") ? args.value("ticks").toInt() : 3;
+    const bool point = args.contains("x");
+    if (!validKeys(args, {"snapshot_id", "direction", "ticks", "x", "y"}) || !snapshotPattern.match(id).hasMatch() ||
+        (!horizontal && direction != "up" && direction != "down") || ticks < 1 || ticks > 20 || point != args.contains("y"))
+        return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("滚动方向、档数或坐标无效"));
+    Snapshot snapshot;
+    {
+        QMutexLocker lock(&mutex_);
+        snapshot = snapshots_.value(session);
+    }
+    if (id != snapshot.id || snapshot.expiry.hasExpired() || snapshot.consumed) return stale(code, message);
+    const auto handle = quintptr(snapshot.handle.toULongLong());
+    const HWND root = reinterpret_cast<HWND>(handle);
+    RECT client{};
+    if (windowOwner(root, snapshot.pid) != snapshot.processStart || windowFrame(handle) != snapshot.frame ||
+        !GetClientRect(root, &client) || !IsWindowEnabled(root)) return stale(code, message);
+    POINT screen{client.right / 2, client.bottom / 2};
+    if (point) {
+        const int x = args.value("x").toInt(-1), y = args.value("y").toInt(-1);
+        if (snapshot.imageSize.isEmpty() || x < 0 || y < 0 || x >= snapshot.imageSize.width() || y >= snapshot.imageSize.height())
+            return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("坐标必须在此快照的窗口图像内"));
+        screen.x = snapshot.frame.x() + qint64(x) * snapshot.frame.width() / snapshot.imageSize.width();
+        screen.y = snapshot.frame.y() + qint64(y) * snapshot.frame.height() / snapshot.imageSize.height();
+    } else if (!ClientToScreen(root, &screen)) return stale(code, message);
+    if (screen.x < -32768 || screen.x > 32767 || screen.y < -32768 || screen.y > 32767)
+        return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("坐标超出滚轮消息的范围"));
+    // Descend only through the specified HWND. WindowFromPoint can pick an unrelated overlay.
+    HWND receiver = root;
+    for (int depth = 0; depth < 32; ++depth) {
+        POINT local = screen;
+        if (!ScreenToClient(receiver, &local) || !GetClientRect(receiver, &client) || !PtInRect(&client, local))
+            return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("滚动点不在窗口客户区"));
+        HWND child = ChildWindowFromPointEx(receiver, local, CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT);
+        if (!child || child == receiver) break;
+        receiver = child;
+    }
+    DWORD owner = 0;
+    if (GetAncestor(receiver, GA_ROOT) != root || !IsWindowEnabled(receiver) ||
+        !GetWindowThreadProcessId(receiver, &owner) || owner != snapshot.pid ||
+        windowOwner(root, snapshot.pid) != snapshot.processStart || windowFrame(handle) != snapshot.frame)
+        return stale(code, message);
+    const int delta = ticks * WHEEL_DELTA * ((direction == "up" || direction == "right") ? 1 : -1);
+    if (!consume(session, id, cancelled, code, message)) return false;
+    DWORD_PTR reply = 0;
+    if (!SendMessageTimeoutW(receiver, horizontal ? WM_MOUSEHWHEEL : WM_MOUSEWHEEL,
+                             MAKEWPARAM(0, WORD(delta)), MAKELPARAM(screen.x, screen.y),
+                             SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 1500, &reply))
+        return failWith(code, message, "RESULT_UNKNOWN", QStringLiteral("窗口未确认接收滚轮消息，请检查界面，不要自动重试"));
+    *data = {{"snapshot_id", id}, {"direction", direction}, {"ticks", ticks}, {"delivered", true}, {"verified", false}};
+    return true;
+}
+
+void WindowControls::forgetSession(const QString &session) {
+    QMutexLocker lock(&mutex_);
+    snapshots_.remove(session);
+}
+
+void WindowControls::forgetAll() {
+    QMutexLocker lock(&mutex_);
+    snapshots_.clear();
+}
+
+}  // namespace yiuk::vision
