@@ -56,9 +56,7 @@ func (s *Service) handleExecuteCommand(caller *Caller, message protocol.Message)
 }
 
 // handleCommandOutput 处理设备回传的输出分块。
-//
-// TODO(薄弱点 #8，见 docs/key-architecture.md §4)：输出被截断后这里仍会重复
-// 下发最后一帧，目前只靠客户端的 sequence 去重才没出错；第三方客户端会重复渲染。
+// 仅在写入新分块或首次进入截断状态时转发，避免截断后重复下发最后一帧（薄弱点 #8）。
 func (s *Service) handleCommandOutput(caller *Caller, message protocol.Message) error {
 	// 校验-----------------------------------------------------
 	if caller.Role != RoleDevice {
@@ -72,18 +70,19 @@ func (s *Service) handleCommandOutput(caller *Caller, message protocol.Message) 
 		return err
 	}
 	// 校验完，开始处理业务---------------------------------------
-	commandTask, err := s.tasks.AppendOutput(sessionRecord.ID, message.RequestID, message.Stream, message.Data)
+	commandTask, appended, newlyTruncated, err := s.tasks.AppendOutputDetailed(sessionRecord.ID, message.RequestID, message.Stream, message.Data)
 	if err != nil {
 		return s.taskProtocolError(err)
 	}
+	if !appended && !newlyTruncated {
+		return nil
+	}
 	sequence := uint64(0)
 	data := ""
-	if chunkCount := len(commandTask.Chunks); chunkCount > 0 {
-		sequence = commandTask.Chunks[chunkCount-1].Sequence
-		data = commandTask.Chunks[chunkCount-1].Data
-	}
-	if data == "" && !commandTask.Truncated {
-		return nil
+	if appended && len(commandTask.Chunks) > 0 {
+		last := commandTask.Chunks[len(commandTask.Chunks)-1]
+		sequence = last.Sequence
+		data = last.Data
 	}
 	s.send(sessionRecord.OperatorConnectionID, protocol.Message{
 		Type:        protocol.TypeCommandOutput,
@@ -139,7 +138,12 @@ func (s *Service) handleGetCommandResult(caller *Caller, message protocol.Messag
 	}
 	// 校验完，开始处理业务---------------------------------------
 	// 获取命令执行结果，可能是终态，也可能是中间态
-	view, err := s.tasks.ResultFromCursor(sessionRecord.ID, message.RequestID, message.Cursor)
+	// 按协议帧上限的一半切页，留足 JSON 编码与转义余量（薄弱点 #3）。
+	pageBudget := s.config.MaxFrameBytes / 2
+	if pageBudget < 16<<10 {
+		pageBudget = 16 << 10
+	}
+	view, err := s.tasks.ResultFromCursorBudget(sessionRecord.ID, message.RequestID, message.Cursor, pageBudget)
 	if err != nil {
 		return s.taskProtocolError(err)
 	}

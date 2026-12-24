@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"agentremote/internal/agenttools"
 	"agentremote/internal/platform/protocol"
@@ -24,12 +25,14 @@ const maxUploadFileBytes = 32 << 20
 // uploadChunkBytes 确保每个 base64 分块远小于协议帧上限；解码后的 64 KiB 约对应 87 KiB 编码数据
 const uploadChunkBytes = 64 << 10
 
+// uploadWindowChunks 与 uploadWindowPause 对上传分块做轻量背压，避免大文件瞬时灌满网关深度 64 的队列（薄弱点 #5）。
+const (
+	uploadWindowChunks = 16
+	uploadWindowPause  = 15 * time.Millisecond
+)
+
 // handleUploadFile 解析工具参数，将本地文件发送到目标设备。
 // 平台按顺序转发 base64 分块；设备将其写入 remote_path（为空时写入设备自己的 uploads 目录），并返回最终路径、大小和 SHA-256。
-//
-// TODO(薄弱点 #5，见 docs/key-architecture.md §4)：当前一次性发完所有分块，
-// 没有窗口/ack 流控。32 MiB = 512 帧灌进深度 64 的发送队列，设备稍慢就被
-// 判为 slow_client 断开，重连后分块静默丢失。应该反压操作者而不是断设备。
 func (c *Client) handleUploadFile(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var input struct {
 		SessionID  string `json:"session_id"`
@@ -95,6 +98,15 @@ func (c *Client) handleUploadFile(ctx context.Context, arguments json.RawMessage
 			chunksSent++
 			if isLastChunk {
 				return nil
+			}
+			if chunksSent%uploadWindowChunks == 0 {
+				timer := time.NewTimer(uploadWindowPause)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return ctx.Err()
+				case <-timer.C:
+				}
 			}
 			currentChunk = nextChunk
 		}

@@ -37,7 +37,7 @@ Agent: get_command_result(session_id, request_id)
 
 ## 能力
 
-MCP 完整能力层共 46 个工具，默认只向模型暴露 `computer-use` 精简面 29 个高内聚工具；设置 `YIUK_TOOL_PROFILE=full` 可恢复完整工具面。完整清单与使用约束见 [MCP 工具](docs/mcp-tools.md)。
+MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面；设置 `YIUK_TOOL_PROFILE=full` 可恢复完整工具面。完整说明见 [项目文档](docs/README.md)。
 
 **授权与会话**
 
@@ -104,10 +104,8 @@ MCP 完整能力层共 46 个工具，默认只向模型暴露 `computer-use` �
 
 ## 文档
 
-* [文档索引](docs/README.md)
-* [关键技术约束](docs/key-architecture.md)：不能破坏的不变式、硬上限、未修的已知问题
-* [MCP 工具](docs/mcp-tools.md)：工具清单与使用约束
-* [开发与构建](docs/development.md)
+* [项目文档](docs/README.md)：已实现能力、核心约束、构建打包与已知问题
+* [待办与路线图](todo.md)：P0–P2 流畅操作改进计划与待复验项
 
 ## 参与
 

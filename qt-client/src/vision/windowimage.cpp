@@ -2,6 +2,7 @@
 #include "screengrab.h"
 
 #include <algorithm>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
 #include <QRegion>
@@ -57,7 +58,8 @@ QImage renderWindow(quintptr handle, const QRect &frame, int maxWidth) {
     return out;
 }
 
-int markWindowControls(QImage &image, const QRect &frame, const QJsonArray &elements) {
+int markWindowControls(QImage &image, const QRect &frame, const QJsonArray &elements,
+                       QJsonArray *drawnMarks) {
     if (frame.isEmpty() || image.isNull()) return 0;
     QPainter painter(&image);
     QFont font = painter.font();
@@ -67,6 +69,8 @@ int markWindowControls(QImage &image, const QRect &frame, const QJsonArray &elem
     const QFontMetrics metrics(font);
     QRegion used;
     int count = 0;
+    int marksBytes = 2; // "[]"
+    constexpr int maxMarksBytes = 20 * 1024;
     const double sx = double(image.width()) / frame.width(), sy = double(image.height()) / frame.height();
     for (const auto &value : elements) {
         const auto row = value.toObject();
@@ -97,6 +101,30 @@ int markWindowControls(QImage &image, const QRect &frame, const QJsonArray &elem
             painter.drawText(badge, Qt::AlignCenter, tag);
             used += badge;
             ++count;
+            if (drawnMarks && marksBytes < maxMarksBytes) {
+                bool ok = false;
+                const int markNum = tag.startsWith(QLatin1Char('#')) ? tag.mid(1).toInt(&ok) : 0;
+                if (ok && markNum > 0) {
+                    QString name = row.value("name").toString().simplified();
+                    if (name.size() > 60) name = name.left(60);
+                    QJsonObject entry{
+                        {"mark", markNum},
+                        {"element", tag},
+                        {"role", row.value("role").toString()},
+                        {"name", name},
+                        {"center", QJsonArray{box.center().x(), box.center().y()}},
+                        {"actions", actions},
+                    };
+                    const QString automationId = row.value("automation_id").toString();
+                    if (!automationId.isEmpty() && automationId.size() <= 64)
+                        entry.insert("automation_id", automationId);
+                    const int entryBytes = QJsonDocument(entry).toJson(QJsonDocument::Compact).size() + 1;
+                    if (marksBytes + entryBytes <= maxMarksBytes) {
+                        drawnMarks->append(entry);
+                        marksBytes += entryBytes;
+                    }
+                }
+            }
             break;
         }
     }

@@ -33,7 +33,8 @@ bool browserSnapshotForText(yiuk::browser::BrowserClient *browser, const QString
     QString code, message;
     if (!browser->snapshot(sessionId, query, cancelled, snapshot, &code, &message)) return false;
     const bool found = snapshot->value(QStringLiteral("count")).toInt() > 0;
-    browser->discardSnapshot(sessionId, snapshot->value(QStringLiteral("snapshot_id")).toString());
+    if (!found)
+        browser->discardSnapshot(sessionId, snapshot->value(QStringLiteral("snapshot_id")).toString());
     return found;
 }
 

@@ -23,11 +23,20 @@ func newServer(core *agenttools.Core, specs []agenttools.ToolSpec, hideRoutingDe
 			if hideRoutingDetails && toolName == agenttools.FindOnScreen {
 				response.Data = hideFindRoutingDetails(response.Data)
 			}
-			content, err := json.Marshal(response)
-			if err != nil {
-				return nil, fmt.Errorf("encode tool response: %w", err)
+			var textOut string
+			if hideRoutingDetails {
+				if compact, ok := agenttools.CompactResponseText(response); ok {
+					textOut = compact
+				}
 			}
-			contents := []mcp.Content{&mcp.TextContent{Text: string(content)}}
+			if textOut == "" {
+				content, err := json.Marshal(response)
+				if err != nil {
+					return nil, fmt.Errorf("encode tool response: %w", err)
+				}
+				textOut = string(content)
+			}
+			contents := []mcp.Content{&mcp.TextContent{Text: textOut}}
 			for _, image := range response.Images {
 				contents = append(contents, &mcp.ImageContent{MIMEType: image.MIMEType, Data: image.Data})
 			}

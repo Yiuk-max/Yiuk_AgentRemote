@@ -19,7 +19,7 @@ type ToolSurface struct {
 }
 
 // ExpectedToolSurface 是当前 46 个工具及其关键字段的期望值。
-// 新增/删除工具、或给关键工具加/改参数时，必须同步本表与 docs/mcp-tools.md。
+// 新增/删除工具、或给关键工具加/改参数时，必须同步本表与 docs/README.md。
 var ExpectedToolSurface = []ToolSurface{
 	// 设备与会话
 	{Name: "list_devices"},

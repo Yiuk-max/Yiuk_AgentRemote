@@ -70,7 +70,7 @@ set_target_properties(yiuk-browser PROPERTIES FOLDER "libs")
 # 找不到就关闭图像模板匹配（编译期 YIUK_HAS_OPENCV 区分，运行时返回 UNSUPPORTED_OPERATION），
 # 不让"没有 OpenCV"变成构建失败。
 # Windows.Media.Ocr 的 ABI 手写接口在 -O2/-O3 下会被 MinGW 反优化成 __cxa_pure_virtual
-# （运行时 0xC0000005），见 docs/local-dev.md §6.6 与 spike/vision/src/probe_winrt_ocr.cpp。
+# （运行时 0xC0000005），见 docs/README.md 与 spike/vision/src/probe_winrt_ocr.cpp。
 set_source_files_properties(src/vision/ocrlocator.cpp PROPERTIES COMPILE_OPTIONS "-fno-devirtualize")
 # 同上：textlocator 也直接调 UIA COM 接口（InvokePattern），同样禁用虚调用反优化。
 set_source_files_properties(src/vision/textlocator.cpp src/vision/windowcontrols.cpp PROPERTIES COMPILE_OPTIONS "-fno-devirtualize")

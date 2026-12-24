@@ -20,8 +20,9 @@ var mouseButtonFlags = map[string][2]int{
 // clickInput 是 click 的入参；单独命名是因为原生分支需要把它整份传给结果构造函数。
 type clickInput struct {
 	SessionID    string `json:"session_id"`
-	X            int    `json:"x"`
-	Y            int    `json:"y"`
+	X            *int   `json:"x"`
+	Y            *int   `json:"y"`
+	Mark         int    `json:"mark"`
 	Button       string `json:"button"`
 	Double       bool   `json:"double"`
 	ScreenshotID string `json:"screenshot_id"`
@@ -30,6 +31,8 @@ type clickInput struct {
 	// 前台断言（todo 38）：不传 = 不校验，保持旧行为。
 	ExpectWindowTitle      string `json:"expect_window_title"`
 	ExpectForegroundChange bool   `json:"expect_foreground_change"`
+	resolvedX              int
+	resolvedY              int
 }
 
 func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -52,17 +55,47 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 	if err := c.requireFreshScreenshot(input.SessionID, input.ScreenshotID); err != nil {
 		return nil, err
 	}
-	screenX, screenY, _, err := c.screenPoint(input.SessionID, input.X, input.Y)
+	latest, hasLatest := c.desktop.latest(input.SessionID)
+	hasXY := input.X != nil || input.Y != nil
+	if input.Mark > 0 {
+		if hasXY {
+			return nil, &Error{Code: "INVALID_ARGUMENT", Message: "give either mark or x,y coordinates, not both"}
+		}
+		if !hasLatest {
+			return nil, &Error{Code: "SCREENSHOT_REQUIRED", Message: "call screenshot(marks=true) first before clicking by mark"}
+		}
+		var found *screenMark
+		for i := range latest.Marks {
+			m := &latest.Marks[i]
+			if m.Mark == input.Mark && len(m.Center) == 2 {
+				found = m
+				break
+			}
+		}
+		if found == nil {
+			return nil, &Error{
+				Code:    "MARK_NOT_FOUND",
+				Message: "mark #" + strconv.Itoa(input.Mark) + " is not in the latest screenshot",
+				Hint:    "call screenshot(marks=true) and pick a mark number from marks_compact",
+			}
+		}
+		input.resolvedX, input.resolvedY = found.Center[0], found.Center[1]
+	} else {
+		if input.X == nil || input.Y == nil {
+			return nil, &Error{Code: "INVALID_ARGUMENT", Message: "provide either mark or both x and y"}
+		}
+		input.resolvedX, input.resolvedY = *input.X, *input.Y
+	}
+	screenX, screenY, _, err := c.screenPoint(input.SessionID, input.resolvedX, input.resolvedY)
 	if err != nil {
 		return nil, err
 	}
-	latest, _ := c.desktop.latest(input.SessionID)
 
 	// 新客户端优先走原生点击：坐标换算、SendInput、点击后的局部变化采样都在设备内部完成，
 	// 不再为一次点击启动 PowerShell。设备没有该能力时才退回脚本路径。
 	arguments := map[string]any{
-		"x":             input.X,
-		"y":             input.Y,
+		"x":             input.resolvedX,
+		"y":             input.resolvedY,
 		"screenshot_id": latest.ID,
 		"button":        input.Button,
 		"double":        input.Double,
@@ -118,8 +151,8 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 	}
 	result := map[string]any{
 		"session_id":       input.SessionID,
-		"x":                input.X,
-		"y":                input.Y,
+		"x":                input.resolvedX,
+		"y":                input.resolvedY,
 		"screen_x":         screenX,
 		"screen_y":         screenY,
 		"button":           input.Button,
@@ -127,6 +160,9 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 		"screenshot_id":    latest.ID,
 		"foreground_title": clicked.Foreground,
 		"input_source":     "script",
+	}
+	if input.Mark > 0 {
+		result["clicked_mark"] = input.Mark
 	}
 	if input.DetectChange {
 		// 判据两条：明显变色的像素占比，或整体平均差。文字/按钮状态变化

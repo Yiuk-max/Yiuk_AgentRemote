@@ -739,6 +739,8 @@ void MainWindow::setupNativeOperations() {
                 data.insert(QStringLiteral("marked_count"), outcome.marks.value(QStringLiteral("marked_count")));
                 data.insert(QStringLiteral("uia_available"), outcome.marks.value(QStringLiteral("uia_available")));
                 data.insert(QStringLiteral("mark_source"), outcome.marks.value(QStringLiteral("mark_source")));
+                if (outcome.marks.contains(QStringLiteral("marks_list")))
+                    data.insert(QStringLiteral("marks_list"), outcome.marks.value(QStringLiteral("marks_list")));
             }
             // 只有落盘后才有 path；没有 path 时调用方不能下载图片，只能用几何。
             if (!outcome.filePath.isEmpty()) data.insert(QStringLiteral("path"), outcome.filePath);

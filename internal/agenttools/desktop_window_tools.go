@@ -181,6 +181,9 @@ func (c *Core) inspectWindow(ctx context.Context, raw json.RawMessage) (any, []I
 	if err != nil {
 		return nil, nil, err
 	}
+	if compact := formatCompactSnapshot(data); compact != "" {
+		data["compact"] = compact
+	}
 	path, _ := data["path"].(string)
 	if path == "" {
 		return data, nil, nil
@@ -249,10 +252,12 @@ func (c *Core) windowControls(ctx context.Context, raw json.RawMessage, operatio
 		for _, rawStep := range steps {
 			step, _ := rawStep.(map[string]any)
 			element, _ := step["element"].(string)
-			if element == "" || seen[element] {
-				return nil, &Error{Code: "INVALID_ARGUMENT", Message: "use each element only once per sequence"}
+			if element != "" {
+				if seen[element] {
+					return nil, &Error{Code: "INVALID_ARGUMENT", Message: "use each element only once per sequence"}
+				}
+				seen[element] = true
 			}
-			seen[element] = true
 		}
 	}
 	reply, err := c.invokeNative(ctx, session, operation, args, timeout)
@@ -268,6 +273,14 @@ func (c *Core) windowControls(ctx context.Context, raw json.RawMessage, operatio
 			Hint: "客户端返回的窗口或控件信息不匹配；请检查版本并重新读取窗口，不要重复提交动作"}
 	}
 	data["session_id"] = session
+	if operation == nativeWindowStepsOperation {
+		if obs, ok := data["observation"].(map[string]any); ok {
+			if compact := formatCompactDiff(obs); compact != "" {
+				obs["compact"] = formatCompactSnapshot(obs)
+				data["observation_compact"] = compact
+			}
+		}
+	}
 	return data, nil
 }
 
@@ -290,7 +303,16 @@ func validControlResult(operation string, args, data map[string]any) bool {
 		for i, step := range steps {
 			row, _ := results[i].(map[string]any)
 			target, _ := step.(map[string]any)
-			if row["element"] != target["element"] || row["action"] != target["action"] || row["delivered"] != true {
+			if row["action"] != target["action"] {
+				return false
+			}
+			if row["skipped"] == true && target["optional"] == true {
+				continue
+			}
+			if target["element"] != nil && row["element"] != target["element"] {
+				return false
+			}
+			if row["delivered"] != true {
 				return false
 			}
 		}

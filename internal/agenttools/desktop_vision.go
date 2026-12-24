@@ -110,14 +110,21 @@ func (c *Core) findOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		if !elementsOK || !validBrowserSnapshotResult(map[string]any{}, browserRoute.Snapshot) {
 			return nil, &Error{Code: "NATIVE_RESULT_INVALID", Message: "device returned a malformed browser route result"}
 		}
+		compact := formatCompactSnapshot(browserRoute.Snapshot)
+		browserRoute.Snapshot["compact"] = compact
 		return map[string]any{
-			"__browser_match":  true,
 			"session_id":       input.SessionID,
+			"browser_snapshot": browserRoute.Snapshot,
+			"snapshot_id":      browserRoute.Snapshot["snapshot_id"],
+			"target_id":        browserRoute.Snapshot["target_id"],
+			"coordinate_space": "browser",
+			"compact":          compact,
 			"count":            len(elements),
 			"timed_out":        timedOut,
 			"attempts":         attempts,
 			"waited_ms":        int(time.Since(started).Milliseconds()),
 			"wait_until_found": input.WaitUntilFound,
+			"hint":             fmt.Sprintf("use browser_act with snapshot_id=%v and the chosen element (#N)", browserRoute.Snapshot["snapshot_id"]),
 		}, nil
 	}
 

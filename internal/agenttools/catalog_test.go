@@ -65,20 +65,20 @@ func TestToolProfiles(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s profile: %v", profile, err)
 		}
-		if len(tools) != 29 {
-			t.Fatalf("%s profile: got %d tools, want 29", profile, len(tools))
+		if len(tools) != 33 {
+			t.Fatalf("%s profile: got %d tools, want 33", profile, len(tools))
 		}
 		seen := map[string]bool{}
 		for _, spec := range tools {
 			seen[spec.Name] = true
 		}
-		for _, name := range []string{Screenshot, InspectWindow, WaitForChange, FindImage,
-			ReadColor, ReadProgress, BrowserAct, AskUser} {
+		for _, name := range []string{Screenshot, InspectWindow, ActOnElement, ClickTarget, SaveTemplate,
+			WaitFor, WaitForChange, FindImage, ReadColor, ReadProgress, BrowserAct, AskUser} {
 			if !seen[name] {
 				t.Fatalf("%s profile missing %s", profile, name)
 			}
 		}
-		for _, name := range []string{TakeScreenshot, MoveMouse, SaveTemplate, BrowserTargets, WaitFor} {
+		for _, name := range []string{TakeScreenshot, MoveMouse, BrowserTargets} {
 			if seen[name] {
 				t.Fatalf("%s profile unexpectedly exposes %s", profile, name)
 			}

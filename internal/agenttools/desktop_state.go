@@ -27,6 +27,7 @@ type screenGeometry struct {
 type screenshotRef struct {
 	ID       string
 	Geometry screenGeometry
+	Marks    []screenMark
 }
 
 // 坐标空间契约（T-25）：所有视觉/坐标类工具的结果都带这三个字段，
@@ -142,6 +143,18 @@ func (s *desktopState) latest(sessionID string) (screenshotRef, bool) {
 		return screenshotRef{}, false
 	}
 	return history[0], true
+}
+
+func (s *desktopState) setMarks(sessionID, id string, marks []screenMark) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	history := s.recent[sessionID]
+	for i := range history {
+		if history[i].ID == id {
+			history[i].Marks = append([]screenMark(nil), marks...)
+			return
+		}
+	}
 }
 
 // countInHistory 返回该会话保留的截图条数（测试与诊断用）。

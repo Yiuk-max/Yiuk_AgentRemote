@@ -17,15 +17,15 @@ import (
 // 就等于允许谁在这个密码的有效期内建立会话；没有密码的申请转成审批请求，
 // 由所有者在客户端上点批准。这里没有“设备侧开关”之类的第二道闸，
 // 限制风险靠的是密码 TTL、活动面板可见性和所有者随时终止。
-//
-// TODO(薄弱点 #7，见 docs/key-architecture.md §4)：这里只挡了“设备请求自己”，
-// 没挡“设备连接当 operator 去请求别的设备”。
 func (s *Service) handleRequestSession(caller *Caller, message protocol.Message) error {
 	if err := s.requireIDs("device_id", message.DeviceID); err != nil {
 		return err
 	}
-	if caller.Role == RoleDevice && caller.DeviceID == message.DeviceID {
-		return newProtocolError("SELF_SESSION", "a device cannot request a session to itself")
+	if caller.Role == RoleDevice {
+		if caller.DeviceID == message.DeviceID {
+			return newProtocolError("SELF_SESSION", "a device cannot request a session to itself")
+		}
+		return newProtocolError("NOT_OPERATOR", "a device connection cannot request sessions to other devices")
 	}
 	if strings.TrimSpace(message.Purpose) == "" || len(message.Purpose) > s.config.PurposeMaxLen {
 		return newProtocolError("INVALID_ARGUMENT", "purpose is required and bounded")

@@ -198,7 +198,8 @@ int test(HWND win) {
     CHECK(!sendWheel() && code == "INVALID_ARGUMENT" && wheelY == 0);
     scroll["x"] = 300;
     CHECK(sendWheel() && result["delivered"].toBool() && wheelY == -240);
-    CHECK(!sendWheel() && code == "STALE_ELEMENT" && wheelY == -240);
+    // scroll 不消费快照：同一 snapshot_id 可以再次滚动（见 catalog.Scroll 契约）。
+    CHECK(sendWheel() && result["delivered"].toBool() && wheelY == -480);
     args["annotate"] = false;
     CHECK(service.captureWindow("a", args, &cancel, &result, &code, &msg));
     const auto rawPath = result["path"].toString();
@@ -227,7 +228,10 @@ int test(HWND win) {
     auto state = request;
     state["action"] = "minimize";
     CHECK(manage(state) && result["verified"].toBool());
-    CHECK(!inspect(request) && code == "WINDOW_UNAVAILABLE");
+    // 最小化窗口仍可读取 UIA；只有请求窗口图时才报 WINDOW_MINIMIZED。
+    CHECK(inspect(request));
+    QImage minimizedImage;
+    CHECK(!ui.capture("a", request, &cancel, &result, &minimizedImage, &code, &msg) && code == "WINDOW_MINIMIZED");
     state["action"] = "restore";
     CHECK(manage(state) && result["verified"].toBool());
     CHECK(inspect(request));

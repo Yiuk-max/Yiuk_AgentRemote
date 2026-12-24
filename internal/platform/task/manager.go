@@ -141,25 +141,33 @@ func (m *Manager) Start(sessionID, requestID string, timeout time.Duration) (*Ta
 // AppendOutput 会记录一个输出块，同时执行每个任务的字节额度
 // 超出部分的数据会被丢弃，任务会被标记为截断
 func (m *Manager) AppendOutput(sessionID, requestID, stream, data string) (*Task, error) {
+	t, _, _, err := m.AppendOutputDetailed(sessionID, requestID, stream, data)
+	return t, err
+}
+
+// AppendOutputDetailed 额外返回本次是否实际写入了新分块，以及是否首次进入截断状态，
+// 避免截断后调用方重复下发上一帧（薄弱点 #8）。
+func (m *Manager) AppendOutputDetailed(sessionID, requestID, stream, data string) (*Task, bool, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	commandTask, ok := m.tasks[requestID]
 	if !ok || commandTask.SessionID != sessionID {
-		return nil, ErrNotFound
+		return nil, false, false, ErrNotFound
 	}
 	if commandTask.Status.Terminal() {
-		return commandTask.clone(), ErrTerminal
+		return commandTask.clone(), false, false, ErrTerminal
 	}
 	if stream != StreamStdout && stream != StreamStderr {
-		return nil, errors.New("invalid output stream")
+		return nil, false, false, errors.New("invalid output stream")
 	}
 	if data == "" {
-		return commandTask.clone(), nil
+		return commandTask.clone(), false, false, nil
 	}
+	wasTruncated := commandTask.Truncated
 	remainingOutputBytes := m.maxOutputBytes - commandTask.OutputBytes
 	if remainingOutputBytes <= 0 {
 		commandTask.Truncated = true
-		return commandTask.clone(), nil
+		return commandTask.clone(), false, !wasTruncated, nil
 	}
 	if len(data) > remainingOutputBytes {
 		data = data[:remainingOutputBytes]
@@ -167,7 +175,7 @@ func (m *Manager) AppendOutput(sessionID, requestID, stream, data string) (*Task
 	}
 	commandTask.OutputBytes += len(data)
 	commandTask.Chunks = append(commandTask.Chunks, Chunk{Stream: stream, Sequence: uint64(len(commandTask.Chunks) + 1), Data: data})
-	return commandTask.clone(), nil
+	return commandTask.clone(), true, !wasTruncated && commandTask.Truncated, nil
 }
 
 // Finish 记录了任务的终端状态。终端任务会原样返
@@ -286,14 +294,18 @@ type ResultView struct {
 	NextCursor int
 }
 
-// ResultFromCursor 返回游标开始处的输出块及任务快照。
+// DefaultResultPageBytes 是单次 ResultFromCursor 的默认字节预算（为 256 KiB 协议帧留出 JSON 转义余量）。
+const DefaultResultPageBytes = 128 << 10
+
+// ResultFromCursor 返回游标开始处的有界输出块切片及任务快照。
 // 游标是块索引，不是字节偏移量。
-//
-// TODO(薄弱点 #3，见 docs/key-architecture.md §4)：这里返回 cursor 之后的**全部**分块，
-// 而单任务输出预算 2 MiB 远大于单帧上限 256 KiB。输出超过约 256 KiB 时
-// get_command_result 编码失败→写循环退出→操作者连接被关。需要按字节切页，
-// 并在 Encode 失败时降级为错误帧而不是退出写循环。
 func (m *Manager) ResultFromCursor(sessionID, requestID string, cursor int) (*ResultView, error) {
+	return m.ResultFromCursorBudget(sessionID, requestID, cursor, DefaultResultPageBytes)
+}
+
+// ResultFromCursorBudget 按字节预算切页返回游标开始处的输出块（薄弱点 #3）。
+// 只要仍有未读分块就至少返回一个分块，保证分页单调前进。
+func (m *Manager) ResultFromCursorBudget(sessionID, requestID string, cursor, maxBytes int) (*ResultView, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	commandTask, ok := m.tasks[requestID]
@@ -306,8 +318,21 @@ func (m *Manager) ResultFromCursor(sessionID, requestID string, cursor int) (*Re
 	if cursor > len(commandTask.Chunks) {
 		cursor = len(commandTask.Chunks)
 	}
-	chunks := append([]Chunk(nil), commandTask.Chunks[cursor:]...)
-	return &ResultView{Task: commandTask.clone(), Chunks: chunks, NextCursor: len(commandTask.Chunks)}, nil
+	if maxBytes <= 0 {
+		maxBytes = DefaultResultPageBytes
+	}
+	end := cursor
+	used := 0
+	for end < len(commandTask.Chunks) {
+		size := len(commandTask.Chunks[end].Data)
+		if end > cursor && used+size > maxBytes {
+			break
+		}
+		used += size
+		end++
+	}
+	chunks := append([]Chunk(nil), commandTask.Chunks[cursor:end]...)
+	return &ResultView{Task: commandTask.clone(), Chunks: chunks, NextCursor: end}, nil
 }
 
 // minReapAge 是「输出字节超上限」时允许淘汰的最短终态年龄。

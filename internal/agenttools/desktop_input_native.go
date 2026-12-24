@@ -47,8 +47,8 @@ func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX,
 	}
 	result := map[string]any{
 		"session_id":       input.SessionID,
-		"x":                input.X,
-		"y":                input.Y,
+		"x":                input.resolvedX,
+		"y":                input.resolvedY,
 		"screen_x":         screenX,
 		"screen_y":         screenY,
 		"button":           input.Button,
@@ -56,6 +56,9 @@ func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX,
 		"screenshot_id":    screenshotID,
 		"foreground_title": clicked.Foreground,
 		"input_source":     "native",
+	}
+	if input.Mark > 0 {
+		result["clicked_mark"] = input.Mark
 	}
 	if input.DetectChange {
 		// 判据与脚本路径、客户端采样保持一致：强变化像素占比，或整体平均差。

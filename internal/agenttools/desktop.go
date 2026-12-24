@@ -72,13 +72,11 @@ func findOnScreenWithPixelFallback(core *Core, ctx context.Context, raw json.Raw
 		return nil, nil, err
 	}
 	result, ok := data.(map[string]any)
-	if !ok || (result["__pixel_fallback"] != true && result["__browser_match"] != true) {
+	if !ok || result["__pixel_fallback"] != true {
 		return data, nil, nil
 	}
-	browserMatch := result["__browser_match"] == true
 	delete(result, "__pixel_fallback")
 	delete(result, "__pixel_only")
-	delete(result, "__browser_match")
 	var input struct {
 		SessionID string `json:"session_id"`
 	}
@@ -90,12 +88,7 @@ func findOnScreenWithPixelFallback(core *Core, ctx context.Context, raw json.Raw
 		"marks":      false,
 	}))
 	if shotErr != nil {
-		if browserMatch {
-			result["target_found"] = true
-			result["hint"] = "The target was found. Call screenshot to inspect the current screen and use its screenshot_id with click or drag coordinates."
-		} else {
-			result["hint"] = "No matching control was found. Call screenshot to inspect the current screen and use its screenshot_id with click or drag."
-		}
+		result["hint"] = "No matching control was found. Call screenshot to inspect the current screen and use its screenshot_id with click or drag."
 		return result, nil, nil
 	}
 	if shot, ok := screenshot.(map[string]any); ok {
@@ -103,14 +96,9 @@ func findOnScreenWithPixelFallback(core *Core, ctx context.Context, raw json.Raw
 			result[key] = value
 		}
 	}
-	if browserMatch {
-		result["target_found"] = true
-		result["hint"] = "The target was found. Use the attached screenshot to identify its location, then pass the screenshot_id with click or drag coordinates."
-	} else {
-		result["matches"] = []map[string]any{}
-		result["count"] = 0
-		result["hint"] = "Use the attached screenshot to identify the target, then pass its screenshot_id with click or drag coordinates."
-	}
+	result["matches"] = []map[string]any{}
+	result["count"] = 0
+	result["hint"] = "Use the attached screenshot to identify the target, then pass its screenshot_id with click or drag coordinates."
 	return result, images, nil
 }
 

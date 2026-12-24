@@ -108,21 +108,22 @@ func TestMCPComputerUseProfileListsHighLevelTools(t *testing.T) {
 		}
 		names = append(names, tool.Name)
 	}
-	if len(names) != 29 {
-		t.Fatalf("computer-use profile got %d tools, want 29: %v", len(names), names)
+	if len(names) != 33 {
+		t.Fatalf("computer-use profile got %d tools, want 33: %v", len(names), names)
 	}
 	seen := map[string]bool{}
 	for _, name := range names {
 		seen[name] = true
 	}
 	if !seen[agenttools.Screenshot] || !seen[agenttools.WaitUntilStable] ||
-		!seen[agenttools.FindImage] || !seen[agenttools.ReadColor] ||
+		!seen[agenttools.FindImage] || !seen[agenttools.SaveTemplate] ||
+		!seen[agenttools.ActOnElement] || !seen[agenttools.ClickTarget] ||
+		!seen[agenttools.WaitFor] || !seen[agenttools.ReadColor] ||
 		!seen[agenttools.ReadProgress] ||
 		!seen[agenttools.BrowserAct] {
 		t.Fatalf("computer-use profile missing high-level tools: %v", names)
 	}
-	for _, hidden := range []string{agenttools.TakeScreenshot, agenttools.MoveMouse,
-		agenttools.SaveTemplate, agenttools.BrowserTargets, agenttools.WaitFor} {
+	for _, hidden := range []string{agenttools.TakeScreenshot, agenttools.MoveMouse, agenttools.BrowserTargets} {
 		if seen[hidden] {
 			t.Fatalf("computer-use profile unexpectedly exposes %s", hidden)
 		}

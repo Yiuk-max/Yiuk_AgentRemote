@@ -10,6 +10,7 @@ namespace yiuk::vision {
 // window, including the non-client area, not the DWM extended frame or the client area.
 QRect windowFrame(quintptr handle);
 QImage renderWindow(quintptr handle, const QRect &frame, int maxWidth);
-int markWindowControls(QImage &image, const QRect &frame, const QJsonArray &elements);
+int markWindowControls(QImage &image, const QRect &frame, const QJsonArray &elements,
+                       QJsonArray *drawnMarks = nullptr);
 
 }  // namespace yiuk::vision

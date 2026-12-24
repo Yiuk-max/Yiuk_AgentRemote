@@ -1,6 +1,6 @@
 ﻿; Yiuk Device Assist —— Windows x64 安装包脚本（Inno Setup 6.x / 7.x）
 ;
-; 前置：先按 docs/development.md 第 5 节生成绿色目录
+; 前置：先按 docs/README.md 第 3 节生成绿色目录
 ;       Release\YiukDeviceAssist-<version>-win64
 ;
 ; 编译：ISCC.exe qt-client\installer\YiukDeviceAssist.iss

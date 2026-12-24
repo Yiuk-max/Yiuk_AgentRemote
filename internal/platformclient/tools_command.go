@@ -144,19 +144,47 @@ func (c *Client) handleRunCommand(ctx context.Context, arguments json.RawMessage
 	return result, nil
 }
 
-// waitForCommandResult 定期查询命令结果，直到任务结束或达到等待时限。
+// waitForCommandResult 定期查询命令结果，直到任务结束或达到等待时限；
+// 终态若存在分页游标则继续拉取剩余分块（薄弱点 #3）。
 func (c *Client) waitForCommandResult(ctx context.Context, sessionID, requestID string, timeout time.Duration) (map[string]any, error) {
 	deadline := time.Now().Add(timeout)
+	cursor := 0
+	var collectedChunks []protocol.OutputChunk
 	for {
-		result, err := c.fetchCommandResult(ctx, sessionID, requestID, 0)
+		result, err := c.fetchCommandResult(ctx, sessionID, requestID, cursor)
 		if err == nil {
-			if status, _ := result["status"].(string); status != protocol.TaskRunning && status != protocol.TaskQueued && status != "" {
+			prevCursor := cursor
+			if chunks, ok := result["chunks"].([]protocol.OutputChunk); ok && len(chunks) > 0 {
+				collectedChunks = append(collectedChunks, chunks...)
+			}
+			nextCursor := cursor
+			if nc, ok := result["next_cursor"].(int); ok {
+				nextCursor = nc
+			} else if nc, ok := result["next_cursor"].(float64); ok {
+				nextCursor = int(nc)
+			}
+			if nextCursor > cursor {
+				cursor = nextCursor
+			}
+			status, _ := result["status"].(string)
+			terminal := status != protocol.TaskRunning && status != protocol.TaskQueued && status != ""
+			if terminal && (cursor <= prevCursor || time.Now().After(deadline)) {
+				if len(collectedChunks) > 0 {
+					result["chunks"] = collectedChunks
+				}
 				return aggregateCommandOutput(result), nil
+			}
+			if terminal {
+				// 终态且本页拉到了新分块：立刻继续拉下一页，避免多余等待。
+				continue
 			}
 			if time.Now().After(deadline) {
 				result["status"] = protocol.TaskResultUnknown
 				result["result_known"] = false
 				result["message"] = "timed out waiting for command result"
+				if len(collectedChunks) > 0 {
+					result["chunks"] = collectedChunks
+				}
 				return aggregateCommandOutput(result), nil
 			}
 		} else if time.Now().After(deadline) {

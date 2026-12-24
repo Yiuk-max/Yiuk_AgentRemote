@@ -23,7 +23,16 @@ func (c *Core) browserTargets(ctx context.Context, raw json.RawMessage) (any, er
 }
 
 func (c *Core) browserSnapshot(ctx context.Context, raw json.RawMessage) (any, error) {
-	return c.browserNative(ctx, raw, nativeBrowserSnapshotOperation, validBrowserSnapshotResult)
+	data, err := c.browserNative(ctx, raw, nativeBrowserSnapshotOperation, validBrowserSnapshotResult)
+	if err != nil {
+		return nil, err
+	}
+	if m, ok := data.(map[string]any); ok {
+		if compact := formatCompactSnapshot(m); compact != "" {
+			m["compact"] = compact
+		}
+	}
+	return data, nil
 }
 
 func (c *Core) browserAct(ctx context.Context, raw json.RawMessage) (any, error) {

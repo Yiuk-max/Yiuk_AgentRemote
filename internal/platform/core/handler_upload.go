@@ -81,14 +81,18 @@ func (s *Service) handleFileUploadChunk(caller *Caller, message protocol.Message
 		}
 		return s.transferProtocolError(err)
 	}
-	s.send(sessionRecord.DeviceConnectionID, protocol.Message{
+	if !s.send(sessionRecord.DeviceConnectionID, protocol.Message{
 		Type:      protocol.TypeFileUploadChunk,
 		SessionID: sessionRecord.ID,
 		RequestID: message.RequestID,
 		Sequence:  message.Sequence,
 		Data:      message.Data,
 		EOF:       message.EOF,
-	})
+	}) {
+		s.uploads.Finish(sessionRecord.ID, message.RequestID, transfer.StatusResultUnknown, "", 0, false)
+		s.audit.Warn("file_upload_chunk_dropped", "session", audit.RedactID(sessionRecord.ID), "request", audit.RedactID(message.RequestID), "seq", message.Sequence)
+		return newProtocolError("DEVICE_UNAVAILABLE", "could not deliver file upload chunk to device")
+	}
 	return nil
 }
 

@@ -1,4 +1,5 @@
 #include "windowcontrols.h"
+#include "autodismiss.h"
 #include "windowimage.h"
 
 #include "failure.h"
@@ -366,10 +367,12 @@ bool WindowControls::markDesktop(QImage *image, const QRect &frame, const std::a
     MarkContext context{&elements, &seen, &number, &uiaAvailable, cancelled};
     EnumWindows(collectMarkWindow, reinterpret_cast<LPARAM>(&context));
     if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("标注已取消"));
-    const int marked = markWindowControls(*image, frame, elements);
+    QJsonArray drawn;
+    const int marked = markWindowControls(*image, frame, elements, &drawn);
     *data = {
         {"marks", true}, {"marked_count", marked}, {"uia_available", uiaAvailable},
         {"mark_source", uiaAvailable ? QStringLiteral("uia") : QStringLiteral("none")},
+        {"marks_list", drawn},
     };
     return true;
 }
@@ -544,8 +547,10 @@ bool WindowControls::executePlan(const QString &session, const QJsonObject &args
                                  QJsonObject *data, QString *code, QString *message, bool singleAction) {
     const auto id = args.value("snapshot_id").toString();
     const auto steps = args.value("steps").toArray();
-    if (!validKeys(args, {"snapshot_id", "steps", "observe"}) || !snapshotPattern.match(id).hasMatch() ||
+    const bool autoDismiss = args.value("auto_dismiss").toBool(false);
+    if (!validKeys(args, {"snapshot_id", "steps", "observe", "auto_dismiss"}) || !snapshotPattern.match(id).hasMatch() ||
         (args.contains("observe") && !args.value("observe").isBool()) ||
+        (args.contains("auto_dismiss") && !args.value("auto_dismiss").isBool()) ||
         steps.isEmpty() || steps.size() > 8)
         return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("请提供有效快照及 1 至 8 个步骤"));
     Snapshot snapshot;
@@ -554,29 +559,93 @@ bool WindowControls::executePlan(const QString &session, const QJsonObject &args
         snapshot = snapshots_.value(session);
     }
     if (snapshot.id != id || snapshot.expiry.hasExpired()) return stale(code, message);
-    // Validate the entire plan before the first action. All #N resolve against the same original
-    // snapshot, never by ordinal in a newly sorted list. No nested operations or arbitrary tool names.
+    // Validate the entire plan before the first action. Numeric #N resolve against the original
+    // snapshot; optional steps skip ONLY on NOT_FOUND/STALE_ELEMENT, never on ambiguity/permission.
     QSet<int> used;
+    const auto matchesSelector = [&](const QJsonObject &row, const QJsonObject &sel) {
+        const QString sName = normalizeText(sel.value("name").toString());
+        const QString sRole = normalizeText(sel.value("role").toString());
+        const QString sAid = sel.value("automation_id").toString();
+        const bool exact = sel.value("match").toString("contains") == QLatin1String("exact");
+        if (!sName.isEmpty()) {
+            const QString rName = normalizeText(row.value("name").toString());
+            if (exact ? (rName != sName) : !rName.contains(sName)) return false;
+        }
+        if (!sRole.isEmpty()) {
+            const QString rRole = normalizeText(row.value("role").toString());
+            if (exact ? (rRole != sRole) : !rRole.contains(sRole)) return false;
+        }
+        if (!sAid.isEmpty() && row.value("automation_id").toString() != sAid) return false;
+        return true;
+    };
+    const auto resolveSelectorRef = [&](const QJsonObject &sel, QString *outCode, QString *outMsg) -> int {
+        QVector<int> hits;
+        for (int idx = 0; idx < snapshot.rows.size(); ++idx) {
+            if (matchesSelector(snapshot.rows.at(idx), sel)) hits.append(idx + 1);
+        }
+        if (hits.isEmpty()) {
+            failWith(outCode, outMsg, "NOT_FOUND", QStringLiteral("未找到匹配 selector 的控件"));
+            return -1;
+        }
+        if (sel.contains("index")) {
+            const int want = sel.value("index").toInt(-1);
+            if (want < 0 || want >= hits.size()) {
+                failWith(outCode, outMsg, "NOT_FOUND", QStringLiteral("selector index 越界"));
+                return -1;
+            }
+            return hits.at(want);
+        }
+        if (hits.size() > 1) {
+            failWith(outCode, outMsg, "AMBIGUOUS_TARGET", QStringLiteral("多个控件匹配 selector，请补充 role/automation_id 或 index"));
+            return -2;
+        }
+        return hits.first();
+    };
     for (const auto &v : steps) {
         const auto step = v.toObject();
-        const QString element = step.value("element").toString(), action = step.value("action").toString();
-        const QString value = step.value("value").toString();
-        const int n = element.mid(1).toInt();
-        const bool write = action == "set_value";
-        if (!validKeys(step, {"element", "action", "value", "wait_for", "expect"}) || n < 1 || n > 100 ||
-            element != ref(n - 1) || used.contains(n) || (!write && action != "invoke") ||
+        const QString element = step.value("element").toString();
+        const QString rawAction = step.value("action").toString();
+        const QString action = rawAction == QLatin1String("click") ? QStringLiteral("invoke")
+                             : rawAction == QLatin1String("type")  ? QStringLiteral("set_value")
+                                                                   : rawAction;
+        const bool optional = step.value("optional").toBool(false);
+        const bool isRead = action == QLatin1String("read");
+        const bool isWait = action == QLatin1String("wait");
+        const bool isScroll = action == QLatin1String("scroll");
+        const bool write = action == QLatin1String("set_value");
+        const bool hasSelector = step.contains("selector");
+        if (!validKeys(step, {"element", "selector", "action", "value", "wait_for", "expect", "optional", "direction", "ticks", "timeout_ms", "submit"}) ||
+            (!write && action != QLatin1String("invoke") && !isRead && !isWait && !isScroll) ||
             (write ? !step.value("value").isString() : step.contains("value")) ||
-            value.toUcs4().size() > 4000 || value.contains(QChar::Null))
-            return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("控件动作无效或编号重复"));
-        for (const auto key : {"wait_for", "expect"}) {
-            const auto name = step.value(key).toString();
-            if (step.contains(key) && (normalizeText(name).isEmpty() || name.toUcs4().size() > 200))
-                return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("断言必须是有效的控件名称"));
+            step.value("value").toString().toUcs4().size() > 4000 || step.value("value").toString().contains(QChar::Null))
+            return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("控件动作无效或参数不匹配"));
+        if (!isRead && !isWait && !isScroll) {
+            int n = 0;
+            if (hasSelector && !element.isEmpty())
+                return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("element 与 selector 互斥"));
+            if (!hasSelector) {
+                n = element.mid(1).toInt();
+                if (n < 1 || n > 100 || element != ref(n - 1) || used.contains(n))
+                    return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("控件编号无效或重复"));
+                if (n > snapshot.rows.size()) {
+                    if (!optional) return stale(code, message);
+                } else if (!snapshot.rows.at(n - 1).value("actions").toArray().contains(action)) {
+                    return failWith(code, message, "UNSUPPORTED_ACTION", QStringLiteral("此控件不支持该操作"));
+                }
+                used.insert(n);
+            }
         }
-        if (n > snapshot.rows.size()) return stale(code, message);
-        if (!snapshot.rows.at(n - 1).value("actions").toArray().contains(action))
-            return failWith(code, message, "UNSUPPORTED_ACTION", QStringLiteral("此控件不支持该操作"));
-        used.insert(n);
+        for (const auto key : {"wait_for", "expect"}) {
+            if (!step.contains(key)) continue;
+            const auto val = step.value(key);
+            if (val.isString()) {
+                const auto name = val.toString();
+                if (normalizeText(name).isEmpty() || name.toUcs4().size() > 200)
+                    return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("断言必须是有效的控件名称"));
+            } else if (!val.isObject()) {
+                return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("断言必须是控件名字符串或条件对象"));
+            }
+        }
     }
     const QDeadlineTimer deadline(20000);
     const auto active = [&]() {
@@ -587,45 +656,150 @@ bool WindowControls::executePlan(const QString &session, const QJsonObject &args
         if (current == snapshots_.cend() || current->id != id || current->expiry.hasExpired()) return stale(code, message);
         return true;
     };
-    const auto waitForName = [&](const QString &name) {
-        if (name.isEmpty()) return true;
-        const QString wanted = normalizeText(name);
+    QJsonArray autoDismissed;
+    int dismissBudget = 3;
+    const auto checkExpectation = [&](const QJsonValue &cond, int timeoutMs) {
+        if (cond.isUndefined() || cond.isNull()) return true;
+        if (cond.isString() && cond.toString().isEmpty()) return true;
         const auto window = reinterpret_cast<HWND>(snapshot.handle.toULongLong());
-        const QDeadlineTimer until(1500);
+        const QDeadlineTimer until(qBound(100, timeoutMs > 0 ? timeoutMs : 1500, 10000));
         do {
             if (!active()) return false;
             if (windowOwner(window, snapshot.pid, true) != snapshot.processStart) return stale(code, message);
             Controls current;
             if (!current.load(window)) return failWith(code, message, "UIA_UNAVAILABLE", QStringLiteral("无法读取断言目标窗口"));
+            QJsonArray liveRows;
             for (int j = 0; j < qMin(current.length, maxNodes); ++j) {
                 ComPtr<IUIAutomationElement> item;
-                if (SUCCEEDED(current.array->GetElement(j, item.out())) && item &&
-                    normalizeText(describe(item.get(), nullptr, 1.0, IsIconic(window)).value("name").toString()) == wanted) return active();
+                if (SUCCEEDED(current.array->GetElement(j, item.out())) && item)
+                    liveRows.append(describe(item.get(), nullptr, 1.0, IsIconic(window)));
+            }
+            bool matched = false;
+            if (cond.isString()) {
+                const QString wanted = normalizeText(cond.toString());
+                for (const auto &r : liveRows) {
+                    if (normalizeText(r.toObject().value("name").toString()) == wanted) { matched = true; break; }
+                }
+            } else {
+                const auto obj = cond.toObject();
+                matched = true;
+                if (obj.contains("title")) {
+                    wchar_t buf[512] = {};
+                    GetWindowTextW(window, buf, 511);
+                    if (!QString::fromWCharArray(buf).contains(obj.value("title").toString(), Qt::CaseInsensitive))
+                        matched = false;
+                }
+                if (matched && obj.contains("exists")) {
+                    const QString wanted = normalizeText(obj.value("exists").toString());
+                    bool found = false;
+                    for (const auto &r : liveRows)
+                        if (normalizeText(r.toObject().value("name").toString()) == wanted) { found = true; break; }
+                    matched = found;
+                }
+                if (matched && obj.contains("gone")) {
+                    const QString wanted = normalizeText(obj.value("gone").toString());
+                    for (const auto &r : liveRows)
+                        if (normalizeText(r.toObject().value("name").toString()) == wanted) { matched = false; break; }
+                }
+            }
+            if (matched) return active();
+            // P1.4: 可选白名单弹窗自动关闭（唯一、非敏感、invoke-only，且最多 3 次）。
+            if (autoDismiss && dismissBudget > 0 && !IsIconic(window)) {
+                QString label;
+                const int dIdx = findUniqueSafeDismissIndex(liveRows, &label);
+                if (dIdx >= 0 && dIdx < current.length) {
+                    ComPtr<IUIAutomationElement> dItem;
+                    ComPtr<IUIAutomationInvokePattern> dInvoke;
+                    if (SUCCEEDED(current.array->GetElement(dIdx, dItem.out())) && dItem &&
+                        SUCCEEDED(dItem->GetCurrentPatternAs(UIA_InvokePatternId, __uuidof(IUIAutomationInvokePattern),
+                                                             reinterpret_cast<void **>(dInvoke.out()))) && dInvoke) {
+                        if (SUCCEEDED(dInvoke->Invoke())) {
+                            --dismissBudget;
+                            autoDismissed.append(label);
+                        }
+                    }
+                }
             }
             if (!until.hasExpired()) QThread::msleep(100);
         } while (!until.hasExpired());
-        return failWith(code, message, "CONDITION_NOT_MET", QStringLiteral("可见控件名称未满足断言"));
+        return failWith(code, message, "CONDITION_NOT_MET", QStringLiteral("可见控件名称或条件未满足断言"));
     };
     QJsonArray results;
     for (int i = 0; i < steps.size(); ++i) {
-        const auto step = steps.at(i).toObject();
+        auto step = steps.at(i).toObject();
+        const QString rawAction = step.value("action").toString();
+        const QString action = rawAction == QLatin1String("click") ? QStringLiteral("invoke")
+                             : rawAction == QLatin1String("type")  ? QStringLiteral("set_value")
+                                                                   : rawAction;
+        const bool optional = step.value("optional").toBool(false);
+        const int waitMs = step.value("timeout_ms").toInt(0);
         const auto stop = [&](const char *phase) {
-            *data = {{"snapshot_id", id}, {"completed", i}, {"failed_step", i + 1}, {"phase", phase}, {"results", results}};
+            QJsonObject env{{"snapshot_id", id}, {"completed", i}, {"failed_step", i + 1}, {"phase", phase}, {"results", results}};
+            if (!autoDismissed.isEmpty()) env.insert("auto_dismissed", autoDismissed);
+            *data = env;
             return false;
         };
-        if (!active() || !waitForName(step.value("wait_for").toString())) return stop("wait_for");
-        if (!consume(session, id, {step.value("element").toString()}, cancelled, code, message))
+        if (!active() || !checkExpectation(step.value("wait_for"), waitMs)) return stop("wait_for");
+        if (action == QLatin1String("read")) {
+            results.append(QJsonObject{{"action", "read"}, {"delivered", true}, {"verified", true}});
+            continue;
+        }
+        if (action == QLatin1String("wait")) {
+            if (!checkExpectation(step.value("expect"), waitMs)) return stop("expect");
+            results.append(QJsonObject{{"action", "wait"}, {"delivered", true}, {"verified", true}});
+            continue;
+        }
+        if (action == QLatin1String("scroll")) {
+            QJsonObject sArgs{{"snapshot_id", id}, {"direction", step.value("direction").toString("down")}};
+            if (step.contains("ticks")) sArgs.insert("ticks", step.value("ticks").toInt(3));
+            QJsonObject sOut;
+            if (!scroll(session, sArgs, cancelled, &sOut, code, message)) return stop("action");
+            results.append(sOut);
+            if (!checkExpectation(step.value("expect"), waitMs)) return stop("expect");
+            continue;
+        }
+        if (step.contains("selector")) {
+            QString sCode, sMsg;
+            const int resolved = resolveSelectorRef(step.value("selector").toObject(), &sCode, &sMsg);
+            if (resolved < 0) {
+                if (resolved == -1 && optional) {
+                    results.append(QJsonObject{{"action", rawAction}, {"skipped", true}, {"reason", sCode}, {"delivered", false}, {"verified", false}});
+                    continue;
+                }
+                if (code) *code = sCode;
+                if (message) *message = sMsg;
+                return stop("resolve");
+            }
+            step.insert("element", ref(resolved - 1));
+            step.insert("action", action);
+        } else {
+            step.insert("action", action);
+        }
+        if (!consume(session, id, {step.value("element").toString()}, cancelled, code, message)) {
+            if (optional && code && (*code == QLatin1String("STALE_ELEMENT") || *code == QLatin1String("NOT_FOUND"))) {
+                results.append(QJsonObject{{"element", step.value("element")}, {"action", rawAction}, {"skipped", true}, {"reason", *code}, {"delivered", false}, {"verified", false}});
+                continue;
+            }
             return stop("consume");
+        }
         QJsonObject report;
-        if (!deliver(snapshot, step, active, cancelled, &report, code, message)) return stop("action");
+        if (!deliver(snapshot, step, active, cancelled, &report, code, message)) {
+            if (optional && code && (*code == QLatin1String("STALE_ELEMENT") || *code == QLatin1String("NOT_FOUND"))) {
+                results.append(QJsonObject{{"element", step.value("element")}, {"action", rawAction}, {"skipped", true}, {"reason", *code}, {"delivered", false}, {"verified", false}});
+                continue;
+            }
+            return stop("action");
+        }
+        if (rawAction != action) report.insert("action", rawAction);
         results.append(report);
-        if (step.value("action") == "set_value" && !report.value("verified").toBool() && !singleAction) {
+        if (action == "set_value" && !report.value("verified").toBool() && !singleAction) {
             failWith(code, message, "VALUE_UNVERIFIED", QStringLiteral("已提交但没有确认写入值，后续步骤已停止"));
             return stop("readback");
         }
-        if (!waitForName(step.value("expect").toString())) return stop("expect");
+        if (!checkExpectation(step.value("expect"), waitMs)) return stop("expect");
     }
     *data = {{"snapshot_id", id}, {"completed", steps.size()}, {"results", results}};
+    if (!autoDismissed.isEmpty()) data->insert("auto_dismissed", autoDismissed);
     if (args.value("observe").toBool()) {
         // A failed post-read must never disguise completed actions as a retryable failure.
         QJsonObject query{{"handle", snapshot.handle}, {"pid", qint64(snapshot.pid)},

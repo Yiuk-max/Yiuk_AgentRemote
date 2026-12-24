@@ -1,6 +1,5 @@
 #include "failure.h"
 #include "visionservice.h"
-
 #include "ocrlocator.h"
 
 #include "apppaths.h"
@@ -19,6 +18,7 @@
 #include <QImage>
 #include <QThread>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QtMath>
 #include <QSaveFile>
@@ -455,6 +455,54 @@ bool VisionService::captureLocked(const QString &sessionId, const CaptureOptions
                                   shot.geometry.screenWidth, shot.geometry.screenHeight);
         if (!controls_.markDesktop(&image, physicalFrame, cancelled, &marks, code, message))
             return false;
+        // P1.3: UIA 树稀疏时（如自绘窗口/游戏/部分 Qt 控件），对同一帧运行 OCR 并统一追加 #N 编号。
+        int uiaCount = marks.value(QStringLiteral("marked_count")).toInt();
+        if (uiaCount < 3 && !cancelledNow(cancelled)) {
+            OcrOutcome ocr;
+            QString ocrCode, ocrMsg;
+            if (recognizeText(image, QString(), cancelled, &ocr, &ocrCode, &ocrMsg) && !ocr.lines.isEmpty()) {
+                QJsonArray list = marks.value(QStringLiteral("marks_list")).toArray();
+                int nextNum = list.size() + 1;
+                for (const auto &entryVal : list) {
+                    const int m = entryVal.toObject().value(QStringLiteral("mark")).toInt();
+                    if (m >= nextNum) nextNum = m + 1;
+                }
+                int bytes = 2;
+                for (const auto &v : list)
+                    bytes += QJsonDocument(v.toObject()).toJson(QJsonDocument::Compact).size() + 1;
+                int ocrAdded = 0;
+                constexpr int maxMarksBytes = 20 * 1024;
+                for (const auto &line : ocr.lines) {
+                    QString text = line.text.simplified();
+                    if (text.isEmpty()) continue;
+                    QRect box;
+                    for (const auto &w : line.words) box = box.isNull() ? w.rect : box.united(w.rect);
+                    if (box.isEmpty()) continue;
+                    if (text.size() > 50) text = text.left(50);
+                    QJsonObject item{
+                        {QStringLiteral("mark"), nextNum},
+                        {QStringLiteral("element"), QStringLiteral("#%1").arg(nextNum)},
+                        {QStringLiteral("role"), QStringLiteral("ocr_text")},
+                        {QStringLiteral("name"), text},
+                        {QStringLiteral("center"), QJsonArray{box.center().x(), box.center().y()}},
+                        {QStringLiteral("actions"), QJsonArray{QStringLiteral("click")}},
+                        {QStringLiteral("source"), QStringLiteral("ocr")},
+                    };
+                    const int itemBytes = QJsonDocument(item).toJson(QJsonDocument::Compact).size() + 1;
+                    if (bytes + itemBytes > maxMarksBytes) break;
+                    list.append(item);
+                    bytes += itemBytes;
+                    ++nextNum;
+                    ++ocrAdded;
+                }
+                if (ocrAdded > 0) {
+                    marks.insert(QStringLiteral("marks_list"), list);
+                    marks.insert(QStringLiteral("marked_count"), uiaCount + ocrAdded);
+                    marks.insert(QStringLiteral("mark_source"),
+                                 uiaCount > 0 ? QStringLiteral("uia+ocr") : QStringLiteral("ocr"));
+                }
+            }
+        }
         if (outcome) outcome->marks = marks;
     }
 

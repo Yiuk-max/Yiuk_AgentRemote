@@ -103,7 +103,7 @@ func TestToolSurfaceMatchesContract(t *testing.T) {
 	for _, name := range names {
 		lines = append(lines, fmt.Sprintf("%s 缺少入参字段: %s", name, strings.Join(report.MissingFields[name], ", ")))
 	}
-	t.Fatalf("MCP 工具面与契约不一致（docs/mcp-tools.md / internal/mcpadapter/surface.go）:\n  %s",
+	t.Fatalf("MCP 工具面与契约不一致（docs/README.md / internal/mcpadapter/surface.go）:\n  %s",
 		strings.Join(lines, "\n  "))
 }
 

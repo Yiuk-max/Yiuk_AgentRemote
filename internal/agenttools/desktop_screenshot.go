@@ -46,6 +46,7 @@ type nativeCapture struct {
 	MarkedCount  int
 	UIAAvailable bool
 	MarkSource   string
+	MarksList    []screenMark
 }
 
 // UnmarshalJSON 兼容两种坐标键名：客户端原生信封用 screen_left / screen_top，
@@ -53,21 +54,22 @@ type nativeCapture struct {
 // 否则负的虚拟桌面原点会在原生路径上被静默丢掉。
 func (n *nativeCapture) UnmarshalJSON(data []byte) error {
 	var wire struct {
-		ScreenshotID string `json:"screenshot_id"`
-		Path         string `json:"path"`
-		Format       string `json:"format"`
-		Marks        bool   `json:"marks"`
-		MarkedCount  int    `json:"marked_count"`
-		UIAAvailable bool   `json:"uia_available"`
-		MarkSource   string `json:"mark_source"`
-		ScreenLeft   *int   `json:"screen_left"`
-		Left         *int   `json:"left"`
-		ScreenTop    *int   `json:"screen_top"`
-		Top          *int   `json:"top"`
-		ScreenWidth  int    `json:"screen_width"`
-		ScreenHeight int    `json:"screen_height"`
-		Width        int    `json:"width"`
-		Height       int    `json:"height"`
+		ScreenshotID string       `json:"screenshot_id"`
+		Path         string       `json:"path"`
+		Format       string       `json:"format"`
+		Marks        bool         `json:"marks"`
+		MarkedCount  int          `json:"marked_count"`
+		UIAAvailable bool         `json:"uia_available"`
+		MarkSource   string       `json:"mark_source"`
+		MarksList    []screenMark `json:"marks_list"`
+		ScreenLeft   *int         `json:"screen_left"`
+		Left         *int         `json:"left"`
+		ScreenTop    *int         `json:"screen_top"`
+		Top          *int         `json:"top"`
+		ScreenWidth  int          `json:"screen_width"`
+		ScreenHeight int          `json:"screen_height"`
+		Width        int          `json:"width"`
+		Height       int          `json:"height"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
@@ -79,6 +81,7 @@ func (n *nativeCapture) UnmarshalJSON(data []byte) error {
 	n.MarkedCount = wire.MarkedCount
 	n.UIAAvailable = wire.UIAAvailable
 	n.MarkSource = wire.MarkSource
+	n.MarksList = wire.MarksList
 	n.Geometry = screenGeometry{
 		ScreenWidth:  wire.ScreenWidth,
 		ScreenHeight: wire.ScreenHeight,
@@ -267,6 +270,11 @@ func (c *Core) screenshot(ctx context.Context, raw json.RawMessage) (any, []Imag
 		result["mark_source"] = shot.MarkSource
 		if !marks {
 			result["mark_source"] = "none"
+		} else if len(shot.MarksList) > 0 {
+			c.desktop.setMarks(input.SessionID, shot.ScreenshotID, shot.MarksList)
+			result["marks_list"] = shot.MarksList
+			result["marks_compact"] = formatCompactMarks(shot.MarksList)
+			result["hint"] = fmt.Sprintf("click with screenshot_id=%s and mark=N (or x,y coordinates)", shot.ScreenshotID)
 		}
 	}
 	return result, images, nil
