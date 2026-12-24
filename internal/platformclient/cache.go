@@ -87,6 +87,15 @@ func (c *Client) cacheMessage(message protocol.Message) {
 			c.cachedSessions[message.Session.SessionID] = *message.Session
 			c.cacheMu.Unlock()
 		}
+		// 设备批准后平台会把所有者当前临时密码单独发给操作者；
+		// 即使这次批准是异步通知（没有对应的等待请求），也要把新密码记下来。
+		if message.TemporaryPassword != "" {
+			deviceID := message.DeviceID
+			if deviceID == "" && message.Session != nil {
+				deviceID = message.Session.DeviceID
+			}
+			c.storeTemporaryPassword(deviceID, message.TemporaryPassword)
+		}
 	case protocol.TypeCommandOutput:
 		c.cacheCommandOutput(message)
 	case protocol.TypeCommandResult:

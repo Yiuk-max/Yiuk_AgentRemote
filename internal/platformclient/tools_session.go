@@ -17,6 +17,9 @@ type sessionRequestOptions struct {
 	Purpose           string
 	TemporaryPassword string
 	WaitForApproval   time.Duration
+	// PasswordFromStore 表示 TemporaryPassword 是自动从本地缓存填入的。
+	// 这类密码被服务端拒绝（设备已轮换密码）时，清除缓存并改走无密码审批流程。
+	PasswordFromStore bool
 }
 
 // handleRequestConnection 解析工具参数，并按指定等待时长请求远程会话。
@@ -44,20 +47,36 @@ func (c *Client) handleRequestConnection(ctx context.Context, arguments json.Raw
 }
 
 // requestSession 向平台请求创建会话，并在需要时等待设备所有者审批。
-// 直连模式下的设备会立即批准会话。
+// 建连时若调用方没显式提供临时密码，会自动带上本地为该设备保存的上次密码；
+// 服务端返回的新临时密码会写回本地，供下一次建连使用。
 func (c *Client) requestSession(ctx context.Context, input sessionRequestOptions) (map[string]any, error) {
-	// 不提供临时密码时平台会创建审批请求（status=pending_approval），由设备所有者批准；
-	// 提供当前临时密码则直接进入 direct 会话。两种流程都由服务端决定，这里不再本地拦截。
-	response, err := c.sendRequest(ctx, protocol.Message{
-		Type: protocol.TypeRequestSession, DeviceID: input.DeviceID, Purpose: input.Purpose,
-		TemporaryPassword: input.TemporaryPassword,
-	}, func(message protocol.Message) bool {
-		return message.Type == protocol.TypeSessionCreated
-	})
+	// 自动补全上次保存的临时密码：匹配则直接批准，不匹配会在下面回退到审批流程。
+	if input.TemporaryPassword == "" {
+		if saved := c.storedTemporaryPassword(input.DeviceID); saved != "" {
+			input.TemporaryPassword = saved
+			input.PasswordFromStore = true
+		}
+	}
+
+	response, err := c.sendSessionRequest(ctx, input)
+	if err != nil && input.PasswordFromStore && isStaleTemporaryPasswordError(err) {
+		// 设备端已轮换密码：旧缓存作废，清掉后按无密码申请，交由设备所有者批准。
+		c.forgetTemporaryPassword(input.DeviceID)
+		input.TemporaryPassword = ""
+		input.PasswordFromStore = false
+		response, err = c.sendSessionRequest(ctx, input)
+	}
 	if err != nil {
 		return nil, err
 	}
 	result := sessionToolResult(response)
+
+	// 显式/自动提供的密码被接受后也保存下来，确保缓存始终是最新的可用密码。
+	if input.TemporaryPassword != "" {
+		c.storeTemporaryPassword(input.DeviceID, input.TemporaryPassword)
+	}
+	c.rememberTemporaryPasswordFromResult(result)
+
 	sessionID := sessionIDFromResult(result)
 	status, _ := result["status"].(string)
 	if status == protocol.StatusPendingApproval || status == protocol.StatusRequested {
@@ -71,9 +90,21 @@ func (c *Client) requestSession(ctx context.Context, input sessionRequestOptions
 			for key, value := range latest {
 				result[key] = value
 			}
+			// 审批通过后服务端会交回所有者当前临时密码，及时落盘。
+			c.rememberTemporaryPasswordFromResult(result)
 		}
 	}
 	return result, nil
+}
+
+// sendSessionRequest 发送一次 request_session 请求并等待平台创建会话的直接响应。
+func (c *Client) sendSessionRequest(ctx context.Context, input sessionRequestOptions) (protocol.Message, error) {
+	return c.sendRequest(ctx, protocol.Message{
+		Type: protocol.TypeRequestSession, DeviceID: input.DeviceID, Purpose: input.Purpose,
+		TemporaryPassword: input.TemporaryPassword,
+	}, func(message protocol.Message) bool {
+		return message.Type == protocol.TypeSessionCreated
+	})
 }
 
 // waitForSessionDecision 等审批落定；返回 true 表示等待超时或取消。
@@ -210,7 +241,10 @@ func (c *Client) fetchSessionStatus(ctx context.Context, sessionID string) (map[
 	if err != nil {
 		return nil, err
 	}
-	return sessionToolResult(response), nil
+	result := sessionToolResult(response)
+	// 审批通过后轮询状态会拿到服务端交回的新临时密码，落盘供下次自动复用。
+	c.rememberTemporaryPasswordFromResult(result)
+	return result, nil
 }
 
 // handleCloseSession 解析工具参数并请求关闭会话。

@@ -49,6 +49,9 @@ type Client struct {
 	cachedCommands  map[string]*commandResultCache
 	cachedDownloads map[string]*downloadCache
 	cachedDevices   []protocol.DeviceInfo
+
+	// credentials 按设备码记忆最近一次已知的临时密码；nil 表示未启用持久化记忆。
+	credentials *credentialStore
 }
 
 // Close 关闭操作端连接

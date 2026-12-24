@@ -48,6 +48,9 @@ type Config struct {
 	// OperatorIdentity is a local bearer recovery credential. It is persisted
 	// separately from the shared platform password and never written to logs.
 	OperatorIdentity string `json:"-"`
+	// CredentialStorePath 是自动记忆设备临时密码的本地文件路径，只由 MCP 进程设置，
+	// 不参与配置文件 JSON 反序列化。为空表示不启用密码记忆（测试里的内存配置）。
+	CredentialStorePath string `json:"-"`
 }
 
 // ConfigPath 返回当前用户的平台客户端配置文件路径
@@ -75,6 +78,8 @@ func NewFromUserConfig() (*Client, error) {
 		return nil, fmt.Errorf("load operator recovery identity: %w", err)
 	}
 	config.OperatorIdentity = identity
+	// 设备临时密码缓存与 platform-client.json 放在同一目录，跟随绿色版/用户目录规则。
+	config.CredentialStorePath = filepath.Join(filepath.Dir(path), credentialFileName)
 	return New(config)
 }
 
@@ -169,6 +174,9 @@ func New(config Config) (*Client, error) {
 		cachedSessions:  make(map[string]protocol.SessionInfo),
 		cachedCommands:  make(map[string]*commandResultCache),
 		cachedDownloads: make(map[string]*downloadCache),
+	}
+	if config.CredentialStorePath != "" {
+		client.credentials = newCredentialStore(config.CredentialStorePath)
 	}
 	client.toolHandlers = client.newToolHandlers()
 	return client, nil
