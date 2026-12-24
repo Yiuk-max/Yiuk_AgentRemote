@@ -68,6 +68,10 @@ func nativeBackendWithImage(t *testing.T) *nativeBackend {
 	if err := os.WriteFile(imagePath, []byte("png-bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// 截图后的 screen.release 在后台限流执行（共享槽位只有 4 个）。
+	// 每个测试结束前等它收敛，避免上一个测试遗留的后台 release 占满槽位，
+	// 让后续测试的异步 release 被直接丢弃而出现偶发失败。
+	t.Cleanup(screenshotReleaseWait.Wait)
 	return &nativeBackend{imagePath: imagePath}
 }
 
