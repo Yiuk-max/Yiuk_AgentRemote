@@ -1,0 +1,49 @@
+# AgentRemote 本机模式平台配置（仅限本机回环使用）
+#
+# 与生产配置 configs/platform.yaml 隔离：仅监听 127.0.0.1:29564、明文传输、
+# 对不带临时密码的 request_connection 自动批准（跳过设备端审批弹窗）。
+# 非回环监听地址开启 auto_approve 会被 config.Validate 拒绝启动。
+
+platform:
+  listen: "127.0.0.1:29564"
+  allow_insecure: true
+  auto_approve: true
+  player_password: "Yiuk29564"
+
+  max_connections: 1024
+  max_devices: 1024
+  max_sessions: 2048
+  max_sessions_per_device: 8
+  max_tasks_per_session: 2
+
+  session_timeout_sec: 600
+  approval_timeout_sec: 120
+  temp_password_ttl_sec: 600
+  temporary_password_min_sec: 60
+  temporary_password_max_sec: 86400
+  heartbeat_timeout_sec: 45
+  handshake_timeout_sec: 10
+  max_output_bytes: 2097152
+  max_download_bytes: 33554432
+  max_upload_bytes: 33554432
+  max_frame_bytes: 262144
+  auth_rate_per_min: 30
+  register_rate_per_min: 30
+  offline_device_keep_sec: 86400
+  unused_device_release_sec: 600
+
+  log_file: "platform.local.log"
+
+  core_grpc_listen: "127.0.0.1:25670"
+  core_grpc_addr: "127.0.0.1:25670"
+  gateway_grpc_listen: "127.0.0.1:25671"
+  gateway_grpc_addr: "127.0.0.1:25671"
+
+  redis_addr: "127.0.0.1:6379"
+  redis_password: ""
+  redis_db: 0
+  route_ttl_sec: 30
+  gateway_id: "gw-local"
+
+  terminal_record_retain_sec: 900
+  terminal_output_retain_bytes: 67108864

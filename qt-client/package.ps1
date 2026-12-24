@@ -15,7 +15,8 @@ $name = "YiukDeviceAssist-$version-win64"
 $out = [IO.Path]::GetFullPath((Join-Path $OutputRoot $name))
 $zip = "$out.zip"
 if ((Test-Path $out) -or (Test-Path $zip)) { throw "Output already exists: $out (use another OutputRoot)" }
-$executables = 'yiuk-device-assist.exe', 'yiuk-activity-panel.exe', 'yiuk-mcp.exe'
+$executables = 'yiuk-device-assist.exe', 'yiuk-activity-panel.exe', 'yiuk-mcp.exe',
+               'dev-redis.exe', 'platform-core.exe', 'platform-gateway.exe'
 foreach ($exe in $executables) {
     if (-not (Test-Path "$BuildDir\$exe")) { throw "Missing build output: $exe" }
 }
@@ -37,6 +38,10 @@ foreach ($file in @('Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Network.d
 # Only fresh executables and deployed runtimes are copied; never package a used data directory.
 if (Test-Path "$out\data") { throw 'Refusing to package runtime data' }
 Copy-Item "$PSScriptRoot\resources\delivery-readme.txt" "$out\README.txt"
+Copy-Item "$PSScriptRoot\resources\AGENT_GUIDE.md" "$out\AGENT_GUIDE.md"
+New-Item -ItemType Directory -Path "$out\configs" -Force | Out-Null
+Copy-Item "$PSScriptRoot\..\configs\platform.local.yaml" "$out\configs\platform.local.yaml"
+Copy-Item "$PSScriptRoot\..\scripts\start-local-platform.ps1" "$out\start-local-platform.ps1"
 Copy-Item "$PSScriptRoot\resources\third-party" "$out\licenses" -Recurse
 $head = git -C $PSScriptRoot rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw 'Cannot determine source revision' }

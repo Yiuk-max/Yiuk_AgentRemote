@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(YiukDeviceAssist VERSION 0.2.9 LANGUAGES CXX)
+project(YiukDeviceAssist VERSION 0.2.10 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -201,29 +201,41 @@ target_link_libraries(yiuk-device-assist PRIVATE Qt6::Widgets Qt6::Network Qt6::
 # 将 CMake 项目版本提供给界面，确保支持报告始终注明当前运行的客户端版本
 target_compile_definitions(yiuk-device-assist PRIVATE YIUK_CLIENT_VERSION="${PROJECT_VERSION}")
 
-# 将 Agent MCP 适配器与 Qt 客户端一起打包，用户无需安装 Go 或另行下载代码仓库
+# 将 Agent MCP 适配器及本机模式完整后端与 Qt 客户端一起打包，用户无需安装 Go 或另行下载代码仓库
 find_program(YIUK_GO_EXECUTABLE go)
 if(YIUK_GO_EXECUTABLE)
-    set(YIUK_MCP_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/yiuk-mcp.exe")
     file(GLOB_RECURSE YIUK_GO_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/../cmd/**/*.go"
         "${CMAKE_CURRENT_SOURCE_DIR}/../internal/**/*.go"
         "${CMAKE_CURRENT_SOURCE_DIR}/../go.mod"
         "${CMAKE_CURRENT_SOURCE_DIR}/../go.sum"
     )
-    add_custom_command(
-        OUTPUT "${YIUK_MCP_OUTPUT}"
-        COMMAND "${YIUK_GO_EXECUTABLE}" build -o "${YIUK_MCP_OUTPUT}" ./cmd/yiuk-mcp
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
-        DEPENDS ${YIUK_GO_SOURCES}
-        COMMENT "Building bundled yiuk-mcp.exe"
-        VERBATIM
-    )
-    add_custom_target(yiuk-mcp ALL DEPENDS "${YIUK_MCP_OUTPUT}")
-    add_dependencies(yiuk-device-assist yiuk-mcp)
-    set_target_properties(yiuk-mcp PROPERTIES FOLDER "bundled")
+    function(yiuk_add_go_binary target_name pkg_path exe_name)
+        set(out_path "${CMAKE_CURRENT_BINARY_DIR}/${exe_name}")
+        add_custom_command(
+            OUTPUT "${out_path}"
+            COMMAND "${YIUK_GO_EXECUTABLE}" build -o "${out_path}" "${pkg_path}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
+            DEPENDS ${YIUK_GO_SOURCES}
+            COMMENT "Building bundled ${exe_name}"
+            VERBATIM
+        )
+        add_custom_target(${target_name} ALL DEPENDS "${out_path}")
+        add_dependencies(yiuk-device-assist ${target_name})
+        set_target_properties(${target_name} PROPERTIES FOLDER "bundled")
+    endfunction()
+
+    yiuk_add_go_binary(yiuk-mcp "./cmd/yiuk-mcp" "yiuk-mcp.exe")
+    yiuk_add_go_binary(yiuk-dev-redis "./cmd/dev-redis" "dev-redis.exe")
+    yiuk_add_go_binary(yiuk-platform-core "./cmd/platform-core" "platform-core.exe")
+    yiuk_add_go_binary(yiuk-platform-gateway "./cmd/platform-gateway" "platform-gateway.exe")
+
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/../configs/platform.local.yaml"
+        "${CMAKE_CURRENT_BINARY_DIR}/configs/platform.local.yaml" COPYONLY)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/resources/AGENT_GUIDE.md"
+        "${CMAKE_CURRENT_BINARY_DIR}/AGENT_GUIDE.md" COPYONLY)
 else()
-    message(WARNING "Go was not found; yiuk-mcp.exe will not be bundled")
+    message(WARNING "Go was not found; yiuk-mcp.exe and local backend binaries will not be bundled")
 endif()
 
 # 可选的无界面互操作测试程序，用于验证与 Go 平台服务端之间的协议

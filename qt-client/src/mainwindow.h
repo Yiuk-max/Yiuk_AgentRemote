@@ -52,6 +52,7 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QPointer>
+#include <QProcess>
 #include <QScrollArea>
 #include <QSaveFile>
 #include <QTimer>
@@ -119,6 +120,9 @@ private:
     QLineEdit *platformAddress = nullptr;
     QCheckBox *platformTls = nullptr;
     QPushButton *platformConnectButton = nullptr;
+    QLabel *platformModeLabel = nullptr;
+    QPushButton *platformModeButton = nullptr;
+    QList<QProcess *> localPlatformProcesses;
     QVBoxLayout *appRoutingRulesLayout = nullptr;
     QWidget *appRoutingEmptyState = nullptr;
     QLabel *appRoutingCountLabel = nullptr;
@@ -213,6 +217,11 @@ private:
     void initializePlatformClient();
     void updatePlatformState(const QString &state);
     void refreshPlatformUi();
+    bool isLocalMode() const;
+    void refreshPlatformModeUi();
+    void switchPlatformMode(bool localMode);
+    bool ensureLocalPlatformRunning();
+    void stopLocalPlatformProcesses();
     void lookupDeviceBeforeConnecting(const QString &deviceId);
     void promptAndRequestConnection(const QString &deviceId);
     void onDeviceListReceived(const QJsonArray &devices, const QString &correlationId);

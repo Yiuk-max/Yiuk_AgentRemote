@@ -33,11 +33,11 @@ Agent: execute_command(session_id, "pnputil /add-driver ...")
 Agent: get_command_result(session_id, request_id)
 ```
 
-也可以把平台和 Agent 一起部署到服务器，接微信机器人用手机发消息遥控。对方装好客户端发来设备码，服务器上的 Agent 自动申请连接、执行并把结果发回去。
+也可以把平台和 Agent 一起部署到服务器，接微信机器人用手机发消息遥控。对方装好客户端发来设备码，服务器上的 Agent 自动申请连接、执行并把结果发回去
 
 ## 能力
 
-MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面；设置 `YIUK_TOOL_PROFILE=full` 可恢复完整工具面。完整说明见 [项目文档](docs/README.md)。
+MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面；设置 `YIUK_TOOL_PROFILE=full` 可恢复完整工具面。完整说明见 [项目文档](docs/README.md)
 
 **授权与会话**
 
@@ -54,23 +54,23 @@ MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面；�
 **桌面与交互**
 
 * `take_screenshot` / `click` / `move_mouse` / `press_keys` / `type_text`：全屏截图缩放、坐标换算、Unicode 输入或剪贴板投递；截图返回 `screenshot_id`，`click` 绑定时效性与变化检测。抓屏与鼠标操作优先走客户端原生通道，旧客户端自动回退脚本
-* `screenshot`：模型专用统一截图入口，固定最长边 1280 px、可选 ROI、默认 UIA Set-of-Marks 编号，返回新的 `screenshot_id` 和精确坐标映射；不回退旧脚本。
-* `wait_for_change` / `wait_until_stable`：按截图坐标区域做设备端帧差等待；前者等界面反应，后者等连续三帧稳定，超时是正常结果，不自动重试写操作。
-* `find_image`：按模板名称查找固定界面或游戏元素，设备端内部做 ROI、多尺度和 NMS，模型只传名称与可选区域。
-* `read_color` / `read_progress`：读取单像素 RGB/hex 或 ROI 的进度条填充比例，适合血条、状态灯和进度条。
+* `screenshot`：模型专用统一截图入口，固定最长边 1280 px、可选 ROI、默认 UIA Set-of-Marks 编号，返回新的 `screenshot_id` 和精确坐标映射；不回退旧脚本
+* `wait_for_change` / `wait_until_stable`：按截图坐标区域做设备端帧差等待；前者等界面反应，后者等连续三帧稳定，超时是正常结果，不自动重试写操作
+* `find_image`：按模板名称查找固定界面或游戏元素，设备端内部做 ROI、多尺度和 NMS，模型只传名称与可选区域
+* `read_color` / `read_progress`：读取单像素 RGB/hex 或 ROI 的进度条填充比例，适合血条、状态灯和进度条
 * `drag`：按住左键沿确定性路径拖动，用于移动窗口、滑块、进度条与拖拽排序；只在确认抬起后才报成功
 * `find_on_screen`：优先用本地 UIA 按文本找控件（读取 Name/ControlType/AutomationId/包围盒/IsEnabled/IsOffscreen，支持「搜索按钮」「Search button」这类口语后缀），OpenCV 灰度模板找图标，UIA 没命中时还能用 Windows OCR 兜底（`source=auto|uia|ocr`）；返回截图坐标与 `screenshot_id`，可直接交给 `click` / `drag`；`wait_until_found` 让它等到目标出现（超时是正常结果，带 `timed_out`）
 * `save_template`：把最近一帧截图里的一块像素存成模板（`template_id`），之后 `find_on_screen` / `click_target` 直接引用，不用每次上传图片
 * `click_target`：在设备端一笔事务里完成「定位 → 选择 → 点击」；优先本地 UIA（命中按钮时直接用 `InvokePattern` 激活，不移动鼠标），不支持再回退点包围盒中心；图像/模板走 OpenCV。默认 `pick=unique`，歧义或未命中时**一次鼠标按下都不发**，并带回候选与得分供 Agent 换参数。可等目标出现，等待期间每轮释放设备锁
-* `inspect_window` / `act_on_element`：按 `handle` 和 `pid` 读取可见窗口的 UIA 控件树，返回扁平 `elements`、`parent/children/path`、嵌套 `tree` 和可分页的 `offset/next_offset`；支持按名称、角色、AutomationId 精确或包含匹配。按 `snapshot_id` 和 `#N` 调用按钮或设置可写控件值，可用 `since` 比较前后控件变化，失效引用不会回退到鼠标点击。
-* P2 框架兼容：`list_windows` / `window_at` / `inspect_window` 返回 `framework`、`uia_coordinate_space`、`compatibility` 与 `pixel_fallback`；Qt UIA 逻辑坐标按窗口 DPI 换算为物理像素，Electron/CEF/Chromium 标记可用 CDP，未知或自绘窗口明确走像素兜底。
-* `browser_open` / `browser_targets` / `browser_snapshot` / `browser_act`：在设备端受控打开或连接 Chrome/Edge/Chromium，使用 CDP读取页面 Accessibility 树、按语义筛选、按 `snapshot_id + #N` 点击/写值/发送按键或导航。浏览器状态与快照按会话隔离，写操作单次消费。
-* `inspect_window(screenshot=true)` 返回单窗口 PNG，默认标注可操作的 `#N`。`scroll` 定向滚动，`window_action` 调整窗口位置/大小或切换最小化、最大化和还原状态。
+* `inspect_window` / `act_on_element`：按 `handle` 和 `pid` 读取可见窗口的 UIA 控件树，返回扁平 `elements`、`parent/children/path`、嵌套 `tree` 和可分页的 `offset/next_offset`；支持按名称、角色、AutomationId 精确或包含匹配。按 `snapshot_id` 和 `#N` 调用按钮或设置可写控件值，可用 `since` 比较前后控件变化，失效引用不会回退到鼠标点击
+* 兼容：`list_windows` / `window_at` / `inspect_window` 返回 `framework`、`uia_coordinate_space`、`compatibility` 与 `pixel_fallback`；Qt UIA 逻辑坐标按窗口 DPI 换算为物理像素，Electron/CEF/Chromium 标记可用 CDP，未知或自绘窗口明确走像素兜底
+* `browser_open` / `browser_targets` / `browser_snapshot` / `browser_act`：在设备端受控打开或连接 Chrome/Edge/Chromium，使用 CDP读取页面 Accessibility 树、按语义筛选、按 `snapshot_id + #N` 点击/写值/发送按键或导航。浏览器状态与快照按会话隔离，写操作单次消费
+* `inspect_window(screenshot=true)` 返回单窗口 PNG，默认标注可操作的 `#N`。`scroll` 定向滚动，`window_action` 调整窗口位置/大小或切换最小化、最大化和还原状态
 * `run_steps`：一次提交同一窗口快照下的 1–8 个控件操作，支持前后条件及 `observe` 回读；首次失败即停，不回滚、不自动重试。
 * `list_windows` / `window_at`：枚举顶层窗口，或按截图坐标查窗口，返回句柄、标题、类名、进程名与物理屏幕坐标矩形；只读且幂等，旧客户端返回 `UNSUPPORTED_CLIENT`
 * `wait` / `wait_for`：本地等待与设备侧条件等待
 * `ask_user` / `get_user_reply`：在已授权会话中弹窗询问设备用户，提供单选项并始终允许自由输入，明确区分回复、取消、超时和断线
-* 设备可给 `device_id` 或 `device_name`（平台重启后 id 会变，名字更稳）
+* 设备可给 `device_id` 或 `device_name`（平台重启后 id 会变）
 
 **只读活动面板**
 
@@ -78,7 +78,6 @@ MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面；�
 
 ## 安全边界
 
-* 所有操作必须关联有效会话，拒绝、过期或已关闭的会话一律拦截
 * 命令以**当前登录用户权限**执行，不做提权
 * 临时密码、命令正文和完整输出不落服务端日志；设备端凭证通过 Windows DPAPI 加密保存
 * 服务端状态全内存维护，重启后连接、密码、会话与任务全部清空
@@ -88,9 +87,9 @@ MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面；�
 
 客户端设置页只需填写服务器地址：默认 `103.185.248.64:29564`，也可以直接粘贴网站 URL（自动归一化为 host:port，没写端口默认 `29564`）；玩家密码已内置，不再需要填写，设置页的「恢复默认」可一键恢复默认地址与 TLS 开关。
 
-客户端是单实例的：已经打开（包括最小化或收在托盘）时再次启动，不会启动第二份，而是恢复并唤起已有主窗口。
+客户端是单实例
 
-设备端只有 Windows（绿色目录，无安装器）。操作者侧是标准 MCP stdio，任一宿主都能接：
+设备端只有 Windows，操作者侧是标准 MCP stdio，任一宿主都能接：
 
 ```json
 {
@@ -110,3 +109,5 @@ MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面；�
 ## 参与
 
 欢迎 PR / Issue。缺的主要是 **macOS / Linux 客户端**：协议已跨平台，缺设备端实现。
+
+技术参考   DSH-go 项目 和 dsh computer-use 插件

@@ -6,6 +6,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -30,6 +31,8 @@ type Config struct {
 	TLSKey  string `yaml:"tls_key"`  //私钥文件
 	// 是否允许明文传输TCP.测试可以明文方便调试。生产环境应使用TLS。
 	AllowInsecure bool `yaml:"allow_insecure"`
+	// 本地模式：不带临时密码的 request_connection 也按已验证处理（仅限回环监听地址）。
+	AutoApprove bool `yaml:"auto_approve"`
 
 	// 配置键沿用 player_password（已部署的 configs 不能因为改名而失效）。
 	OperatorPassword string `yaml:"player_password"`
@@ -191,6 +194,15 @@ func (c Config) Validate() error {
 	}
 	if (c.TLSCert == "") != (c.TLSKey == "") {
 		return errors.New("tls_cert and tls_key must be set together")
+	}
+	if c.AutoApprove {
+		host, _, err := net.SplitHostPort(strings.TrimSpace(c.Listen))
+		if err != nil {
+			return fmt.Errorf("auto_approve requires an explicit loopback listen address: %w", err)
+		}
+		if host != "127.0.0.1" && !strings.EqualFold(host, "localhost") && host != "::1" {
+			return errors.New("auto_approve is only allowed when listen host is 127.0.0.1, localhost, or ::1")
+		}
 	}
 	if invalidPassword(c.OperatorPassword) {
 		return errors.New("player_password must be a non-example secret")

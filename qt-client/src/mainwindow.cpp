@@ -156,6 +156,7 @@ MainWindow::MainWindow() {
     setupSystemTray();
     startLocalBridge();
     initializePlatformClient();
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { stopLocalPlatformProcesses(); });
 }
 
 

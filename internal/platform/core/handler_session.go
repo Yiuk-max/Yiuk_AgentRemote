@@ -43,6 +43,8 @@ func (s *Service) handleRequestSession(caller *Caller, message protocol.Message)
 			return s.deviceProtocolError(err)
 		}
 		passwordVerified = true
+	} else if s.config.AutoApprove {
+		passwordVerified = true
 	}
 	deviceConnectionID, ok := s.devices.OnlineConnection(info.ID)
 	// 设备表里的在线连接可能是崩溃前残留的：直接问接入层这条连接还在不在。

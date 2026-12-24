@@ -76,6 +76,7 @@ void MainWindow::loadPlatformConfig() {
     if (platformAddress) platformAddress->setText(platformConfig.address);
     if (platformTls) platformTls->setChecked(platformConfig.tls);
     if (passwordValue) passwordValue->setText(passwordVisible ? formatTemporaryPassword(temporaryPassword) : "********");
+    refreshPlatformModeUi();
     writeMcpPlatformClientConfig(platformConfig);
 }
 
@@ -131,17 +132,21 @@ QString MainWindow::mcpExecutablePath() const {
 QString MainWindow::mcpSetupPromptText() const {
     const QString sourceExe = QDir::toNativeSeparators(mcpExecutablePath());
     const QString clientConfig = QDir::toNativeSeparators(yiukConfigPath("platform-client.json"));
+    const QString agentGuide = QDir::toNativeSeparators(
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("AGENT_GUIDE.md")));
     return QStringLiteral(
         "请帮我把 Yiuk AgentRemote 的 MCP Server 接入当前 Agent。\n\n"
         "MCP Server 可执行文件：\n%1\n\n"
+        "AI 使用文档（建议先阅读）：\n%3\n\n"
         "请按以下步骤操作：\n"
-        "1. 检查该文件存在，并将 yiuk-mcp.exe 复制到你管理的本地工具目录；不要移动或覆盖原文件。\n"
-        "2. 按当前 Agent 的 MCP 配置格式注册一个名为 agentremote 的 stdio MCP Server，command 指向复制后的 yiuk-mcp.exe，args 为空。不要假设 MCP 配置格式或路径对所有 Agent 通用；先识别当前 Agent 并使用它自己的注册方式。\n"
-        "3. 本机平台连接配置由 Yiuk 客户端维护，位置为：\n%2\n"
-        "   其中包含平台地址与 TLS 设置；玩家密码由客户端内置，不需要填写。MCP Server 会从该配置文件读取连接信息。\n"
-        "4. 检查 MCP 配置语法并告知我如何重启/重新加载当前 Agent 以启用工具。不要擅自修改平台地址、凭据或 TLS 安全选项。\n\n"
-        "可用工具包括 list_devices、get_device_status、request_connection、run_command、execute_command、get_command_result、download_file、upload_file、cancel_command、close_session、ask_user、get_user_reply、press_keys、move_mouse、wait、wait_for、list_dir 和 stat_path。远程操作前先确认目标设备与任务；没有有效临时密码时，连接请求需要目标设备所有者批准。"
-    ).arg(sourceExe, clientConfig);
+        "1. 检查 yiuk-mcp.exe 存在；如需复制到你管理的本地工具目录请保持复制而非移动，不要覆盖或删除原文件。\n"
+        "2. 按当前 Agent 的 MCP 配置格式注册一个名为 agentremote 的 stdio MCP Server，command 指向 yiuk-mcp.exe，args 为空。不要假设 MCP 配置格式或路径对所有 Agent 通用；先识别当前 Agent 并使用它自己的注册方式。\n"
+        "3. 平台连接配置由 Yiuk 客户端自动维护，位置为：\n%2\n"
+        "   其中包含平台地址、TLS/明文（allow_plaintext）设置；玩家密码由客户端与 MCP 内置，不需要填写。客户端切换「远程模式」或「本地模式（127.0.0.1:29564，自动批准会话、跳过审批弹窗）」时会自动更新该文件。\n"
+        "4. 阅读 %3 了解完整工具用法与约束，检查 MCP 配置语法并告知我如何重启/重新加载当前 Agent 以启用工具。不要擅自修改平台地址、凭据或 TLS 安全选项。\n\n"
+        "核心能力覆盖：设备与会话（list_devices、get_device_status、request_connection、get_session_status、close_session、takeover_session）、命令与文件（run_command、execute_command、get_command_result、cancel_command、download_file、upload_file、list_dir、stat_path）、窗口与桌面控制（list_windows、inspect_window、act_on_element、run_steps、take_screenshot、click、type_text、press_keys、find_on_screen、click_target）、浏览器 CDP（browser_open、browser_targets、browser_snapshot、browser_act）以及人工协同（ask_user、get_user_reply）。\n"
+        "远程模式下无有效临时密码需等待设备所有者批准；本地模式下不带密码的 request_connection 会自动批准，但 ask_user 仍会向人提问。"
+    ).arg(sourceExe, clientConfig, agentGuide);
 }
 
 
@@ -310,9 +315,11 @@ void MainWindow::initializePlatformClient() {
     });
     loadPlatformConfig();
     if (!platform->config().address.isEmpty()) {
-        showStatusMessage("正在连接平台…", 3000);
-        // 等窗口首帧渲染后再连接，避免启动时 TLS 握手与证书弹框抢在界面出现前
-        QTimer::singleShot(0, this, [this] {
+        const bool startedLocal = isLocalMode() && ensureLocalPlatformRunning();
+        showStatusMessage(isLocalMode() ? "正在连接本地平台…" : "正在连接平台…", 3000);
+        // 等窗口首帧渲染后再连接，避免启动时 TLS 握手与证书弹框抢在界面出现前；
+        // 若刚拉起本地后端进程，留出 350ms 让网关监听就绪。
+        QTimer::singleShot(startedLocal ? 350 : 0, this, [this] {
             if (platform && platform->state() == "disconnected") platform->connectToPlatform();
         });
     }
@@ -395,5 +402,151 @@ void MainWindow::refreshPlatformUi() {
     }
     if (deviceState) deviceState->setText(connected ? "设备：平台在线" : "设备：未注册");
     if (platformConnectButton) platformConnectButton->setText(connected || connecting ? "断开平台" : "连接平台");
+    refreshPlatformModeUi();
     refreshDevicesPage();
+}
+
+bool MainWindow::isLocalMode() const {
+    if (!platform) return false;
+    const PlatformClient::Config cfg = platform->config();
+    const QString addr = PlatformClient::normalizeAddress(cfg.address);
+    return !cfg.tls &&
+           (addr == QLatin1String("127.0.0.1:29564") ||
+            addr.compare(QLatin1String("localhost:29564"), Qt::CaseInsensitive) == 0 ||
+            addr == QLatin1String("[::1]:29564"));
+}
+
+void MainWindow::refreshPlatformModeUi() {
+    const bool local = isLocalMode();
+    if (platformModeLabel) {
+        platformModeLabel->setText(local
+            ? QStringLiteral("本地模式（127.0.0.1:29564 · 自动批准会话）")
+            : QStringLiteral("远程模式（TLS · 需临时密码或人工批准）"));
+    }
+    if (platformModeButton) {
+        platformModeButton->setText(local ? QStringLiteral("切换到远程模式") : QStringLiteral("切换到本地模式"));
+    }
+}
+
+void MainWindow::switchPlatformMode(bool localMode) {
+    if (!platform) return;
+    QSettings settings;
+    PlatformClient::Config cfg = platform->config();
+    const QString currentAddr = PlatformClient::normalizeAddress(cfg.address);
+
+    QString targetAddress;
+    bool targetTls = true;
+    if (localMode) {
+        if (!isLocalMode() && !currentAddr.isEmpty()) {
+            settings.setValue(QStringLiteral("platform/lastRemoteAddress"), currentAddr);
+            settings.setValue(QStringLiteral("platform/lastRemoteTls"), cfg.tls);
+        }
+        targetAddress = QStringLiteral("127.0.0.1:29564");
+        targetTls = false;
+    } else {
+        const QString savedRemote = PlatformClient::normalizeAddress(
+            settings.value(QStringLiteral("platform/lastRemoteAddress")).toString());
+        targetAddress = (!savedRemote.isEmpty() && savedRemote != QLatin1String("127.0.0.1:29564"))
+            ? savedRemote
+            : PlatformClient::defaultAddress();
+        targetTls = settings.value(QStringLiteral("platform/lastRemoteTls"), true).toBool();
+    }
+
+    if (platformAddress) {
+        const QSignalBlocker block(platformAddress);
+        platformAddress->setText(targetAddress);
+    }
+    if (platformTls) {
+        const QSignalBlocker block(platformTls);
+        platformTls->setChecked(targetTls);
+    }
+    if (PlatformClient::normalizeAddress(cfg.address) != targetAddress) {
+        cfg.pinnedFingerprint.clear();
+    }
+    cfg.address = targetAddress;
+    cfg.tls = targetTls;
+    cfg.playerPassword = PlatformClient::defaultPlayerPassword();
+    platform->setConfig(cfg);
+    savePlatformConfig();
+    refreshPlatformModeUi();
+
+    if (platform->isConnected() || platform->state() == QLatin1String("connecting") ||
+        platform->state() == QLatin1String("authenticating")) {
+        platform->disconnectFromPlatform();
+    }
+
+    if (localMode) {
+        const bool started = ensureLocalPlatformRunning();
+        showStatusMessage(started ? QStringLiteral("已切换到本地模式并启动本机平台…")
+                                  : QStringLiteral("已切换到本地模式（127.0.0.1:29564）"),
+                          4000);
+        QTimer::singleShot(started ? 450 : 50, this, [this] {
+            if (platform) platform->connectToPlatform();
+        });
+    } else {
+        stopLocalPlatformProcesses();
+        showStatusMessage(QStringLiteral("已切换到远程模式，正在连接平台…"), 3000);
+        QTimer::singleShot(50, this, [this] {
+            if (platform) platform->connectToPlatform();
+        });
+    }
+}
+
+bool MainWindow::ensureLocalPlatformRunning() {
+    for (QProcess *proc : std::as_const(localPlatformProcesses)) {
+        if (proc && proc->state() != QProcess::NotRunning) return false;
+    }
+    stopLocalPlatformProcesses();
+
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString redisExe = QDir(appDir).filePath(QStringLiteral("dev-redis.exe"));
+    const QString coreExe = QDir(appDir).filePath(QStringLiteral("platform-core.exe"));
+    const QString gatewayExe = QDir(appDir).filePath(QStringLiteral("platform-gateway.exe"));
+    const QString configPath = QDir(appDir).filePath(QStringLiteral("configs/platform.local.yaml"));
+    if (!QFileInfo::exists(redisExe) || !QFileInfo::exists(coreExe) ||
+        !QFileInfo::exists(gatewayExe) || !QFileInfo::exists(configPath)) {
+        return false;
+    }
+
+    const QString workDir = yiukConfigRoot();
+    QDir().mkpath(workDir);
+
+    auto startProc = [this, &workDir](const QString &exe, const QStringList &args) -> bool {
+        auto *proc = new QProcess(this);
+        proc->setWorkingDirectory(workDir);
+        proc->setProcessChannelMode(QProcess::MergedChannels);
+        proc->start(exe, args);
+        if (!proc->waitForStarted(2000)) {
+            proc->deleteLater();
+            return false;
+        }
+        localPlatformProcesses.append(proc);
+        return true;
+    };
+
+    if (!startProc(redisExe, {})) {
+        stopLocalPlatformProcesses();
+        return false;
+    }
+    if (!startProc(coreExe, {QStringLiteral("-config"), configPath})) {
+        stopLocalPlatformProcesses();
+        return false;
+    }
+    if (!startProc(gatewayExe, {QStringLiteral("-config"), configPath})) {
+        stopLocalPlatformProcesses();
+        return false;
+    }
+    return true;
+}
+
+void MainWindow::stopLocalPlatformProcesses() {
+    for (QProcess *proc : std::as_const(localPlatformProcesses)) {
+        if (!proc) continue;
+        if (proc->state() != QProcess::NotRunning) {
+            proc->terminate();
+            if (!proc->waitForFinished(1000)) proc->kill();
+        }
+        proc->deleteLater();
+    }
+    localPlatformProcesses.clear();
 }

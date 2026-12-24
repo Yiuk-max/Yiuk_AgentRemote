@@ -72,6 +72,17 @@ pwsh -File qt-client/package.ps1 -BuildDir qt-client/build-qt -QtBin D:/QT/6.11.
 - 视觉/OCR 基准：`spike/vision/README.md`。
 - 客户端默认服务器 `103.185.248.64:29564`（内置玩家密码，设置页支持一键恢复默认）。
 
+### 本机模式启动（跳过会话审批）
+使用 `configs/platform.local.yaml` 在本机拉起纯内存平台（监听 `127.0.0.1:29564`、明文、内置玩家密码 `Yiuk29564`、`auto_approve: true`）：
+```powershell
+pwsh -File scripts/start-local-platform.ps1
+# 或手动依次启动三个进程：
+go run ./cmd/dev-redis
+go run ./cmd/platform-core -config configs/platform.local.yaml
+go run ./cmd/platform-gateway -config configs/platform.local.yaml
+```
+客户端可在设置页点击切换为「本地模式」（自动切到 `127.0.0.1:29564` 并关闭 TLS；打包版若附带后端可执行文件会自动拉起本机三进程）。重启后连接、会话、路由均清空，与内存平台一致；`ask_user` 仍会弹窗询问人工。
+
 ## 4. 第三方组件摘要
 
 发布包包含 `yiuk-device-assist.exe`、`yiuk-activity-panel.exe`、`yiuk-mcp.exe`、Qt 6.11.1 动态库（LGPL-3.0）、MinGW-w64 运行库（GPL-3.0 + GCC Runtime Library Exception）、静态链接的 OpenCV 4.12.0 core/imgproc/zlib（Apache-2.0）、纯 Go 依赖（BSD-3-Clause / Apache-2.0，含 `santhosh-tekuri/jsonschema`、`modelcontextprotocol/go-sdk`）。许可文本存放在 `qt-client/resources/third-party/`，打包脚本自动复制。

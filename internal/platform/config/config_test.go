@@ -108,3 +108,27 @@ func TestOperatorPasswordLengthFloor(t *testing.T) {
 		t.Fatalf("8-character password should be accepted with a warning: %v", err)
 	}
 }
+
+func TestAutoApproveRequiresLoopbackListenHost(t *testing.T) {
+	for _, listen := range []string{"127.0.0.1:29564", "localhost:29564", "LOCALHOST:29564", "[::1]:29564"} {
+		cfg := Default()
+		cfg.Listen = listen
+		cfg.AllowInsecure = true
+		cfg.AutoApprove = true
+		cfg.OperatorPassword = "Yiuk29564"
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("listen=%q: expected auto_approve to be accepted, got %v", listen, err)
+		}
+	}
+
+	for _, listen := range []string{":29564", "0.0.0.0:29564", "[::]:29564", "10.0.0.1:29564", "example.com:29564", "127.0.0.1"} {
+		cfg := Default()
+		cfg.Listen = listen
+		cfg.AllowInsecure = true
+		cfg.AutoApprove = true
+		cfg.OperatorPassword = "Yiuk29564"
+		if err := cfg.Validate(); err == nil {
+			t.Fatalf("listen=%q: expected auto_approve to be rejected", listen)
+		}
+	}
+}

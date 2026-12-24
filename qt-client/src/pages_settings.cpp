@@ -101,6 +101,18 @@ QWidget *MainWindow::createSettingsPage() {
     QFrame *platformSection = platformParts.first;
     QVBoxLayout *platformLayout = platformParts.second;
     addSectionHeader(platformLayout, "平台服务", "");
+
+    auto *modeControl = new QWidget;
+    auto *modeRow = new QHBoxLayout(modeControl);
+    modeRow->setContentsMargins(0, 0, 0, 0);
+    modeRow->setSpacing(10);
+    platformModeLabel = makeLabel(QString(), QStringLiteral("font-size: 13px; font-weight: 600; color: #263446;"));
+    platformModeButton = makeButton(QStringLiteral("切换到本地模式"));
+    platformModeButton->setMinimumHeight(34);
+    modeRow->addWidget(platformModeLabel, 1);
+    modeRow->addWidget(platformModeButton);
+    addFormRow(platformLayout, "运行模式", modeControl);
+
     platformAddress = new QLineEdit;
     platformAddress->setObjectName("settingsField");
     platformAddress->setMinimumHeight(32);
@@ -263,6 +275,9 @@ QWidget *MainWindow::createSettingsPage() {
         // 无条件刷新：无论走哪个分支都重算一遍界面文案，杜绝“点了没反应”。
         refreshPlatformUi();
     });
+    connect(platformModeButton, &QPushButton::clicked, this, [this] {
+        switchPlatformMode(!isLocalMode());
+    });
     connect(platformAddress, &QLineEdit::editingFinished, this, [this] {
         if (platformAddress) {
             const QString address = PlatformClient::normalizeAddress(platformAddress->text());
@@ -280,9 +295,14 @@ QWidget *MainWindow::createSettingsPage() {
             }
         }
         savePlatformConfig();
+        refreshPlatformModeUi();
     });
-    connect(platformTls, &QCheckBox::toggled, this, [this] { savePlatformConfig(); });
+    connect(platformTls, &QCheckBox::toggled, this, [this] {
+        savePlatformConfig();
+        refreshPlatformModeUi();
+    });
     connect(resetDefaults, &QPushButton::clicked, this, [this] {
+        stopLocalPlatformProcesses();
         const QString address = PlatformClient::defaultAddress();
         if (platformAddress) {
             const QSignalBlocker block(platformAddress);
@@ -301,6 +321,7 @@ QWidget *MainWindow::createSettingsPage() {
             platform->setConfig(cfg);
         }
         savePlatformConfig();
+        refreshPlatformModeUi();
         showStatusMessage("已恢复默认设置", 2500);
     });
     connect(clearHistory, &QPushButton::clicked, this, [this] {
