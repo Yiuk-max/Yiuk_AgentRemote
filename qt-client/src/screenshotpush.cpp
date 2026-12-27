@@ -56,8 +56,6 @@ void MainWindow::setupScreenshotPush() {
                     if (it != pushStates.end() && (frameId.isEmpty() || it->lastFrameId == frameId)) {
                         it->lastFrameId.clear();
                         it->lastUnchangedAtMs = 0;
-                        it->hintedAtMs = 0;
-                        it->confirmedUnchanged = false;
                     }
                 });
     }
@@ -184,8 +182,6 @@ void MainWindow::onPushCaptureDone(const yiuk::vision::PushCaptureResult &result
             const QString frameId = yiuk::vision::SnapshotStore::newId();
             state.lastFrameId = frameId;
             state.lastUnchangedAtMs = now;
-            state.hintedAtMs = 0;
-            state.confirmedUnchanged = false;
             vision->registerPushFrame(sessionId, frameId, g, result.capturedAtMs, result.layoutVersion);
 
             if (platformSession) {
@@ -247,11 +243,6 @@ void MainWindow::onPushCaptureDone(const yiuk::vision::PushCaptureResult &result
                 if (localIt == localPushedFrames.end() || localIt->data.isEmpty()) continue;
                 localIt->verifiedAtMs = now;
                 localIt->meta.insert(QStringLiteral("verified_at"), static_cast<double>(now));
-                // 只有本机查询先触发了需求提示，下一次查询才允许返回 unchanged。
-                if (stateIt->hintedAtMs > 0 && now - stateIt->hintedAtMs <= 5000) {
-                    stateIt->confirmedUnchanged = true;
-                    stateIt->hintedAtMs = 0;
-                }
             }
         }
     }
@@ -270,16 +261,11 @@ QJsonObject MainWindow::localPushedScreenshotQuery(const QJsonObject &input) {
         return localToolErrorResult("PERMISSION_DENIED", "设备所有者尚未批准此会话");
     if (!session.value("permissions").toArray().contains(QJsonValue(QStringLiteral("read_file"))))
         return localToolErrorResult("PERMISSION_DENIED", "会话未获得 read_file 权限");
-    const quint64 after = static_cast<quint64>(input.value(QStringLiteral("after_sequence")).toDouble());
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     QJsonObject data;
     const auto it = localPushedFrames.constFind(sessionId);
     if (it == localPushedFrames.constEnd() || it->data.isEmpty()) {
         data.insert(QStringLiteral("status"), QStringLiteral("no_frame"));
-        data.insert(QStringLiteral("latest_sequence"), 0);
-        PushSessionState &state = pushStates[sessionId];
-        state.hintedAtMs = now;
-        state.confirmedUnchanged = false;
         notifyScreenshotPushDemand();
         return localToolSuccessResult(data);
     }
@@ -287,24 +273,10 @@ QJsonObject MainWindow::localPushedScreenshotQuery(const QJsonObject &input) {
     const qint64 age = qMax<qint64>(0, now - frame.verifiedAtMs);
     const bool stale = age > kPushStaleAfterMs;
     data.insert(QStringLiteral("status"), QStringLiteral("available"));
-    data.insert(QStringLiteral("latest_sequence"), static_cast<double>(frame.sequence));
     data.insert(QStringLiteral("age_ms"), static_cast<double>(age));
     data.insert(QStringLiteral("stale"), stale);
     data.insert(QStringLiteral("screenshot"), frame.meta);
-    if (after > 0 && frame.sequence <= after) {
-        PushSessionState &state = pushStates[sessionId];
-        if (state.confirmedUnchanged) {
-            state.confirmedUnchanged = false;
-            state.hintedAtMs = 0;
-            data.insert(QStringLiteral("status"), QStringLiteral("unchanged"));
-        } else {
-            // 必须先让设备再抓一帧确认；不能把操作前的旧帧直接当成当前画面。
-            state.hintedAtMs = now;
-            state.confirmedUnchanged = false;
-            data.insert(QStringLiteral("status"), QStringLiteral("no_new_frame"));
-            notifyScreenshotPushDemand();
-        }
-    }
+    if (stale) notifyScreenshotPushDemand();
     return localToolSuccessResult(data);
 }
 

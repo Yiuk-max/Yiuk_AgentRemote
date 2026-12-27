@@ -147,8 +147,6 @@ private:
         quint64 sequence = 0;
         QString lastFrameId;
         qint64 lastUnchangedAtMs = 0;
-        qint64 hintedAtMs = 0;
-        bool confirmedUnchanged = false;
     };
     QHash<QString, PushSessionState> pushStates;
     struct LocalPushedFrame {

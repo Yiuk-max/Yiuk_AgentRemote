@@ -54,7 +54,7 @@ func TestPushAssembleFetchAndStale(t *testing.T) {
 	meta := frameMeta("aaaaaaaaaaaa", 1, data)
 	pushFrame(t, m, "dev", "s1", meta, data, 4)
 
-	snap := m.Snapshot("s1", 0)
+	snap := m.Snapshot("s1")
 	if snap.Status != "available" || snap.Frame == nil || snap.Frame.FrameID != "aaaaaaaaaaaa" || snap.Stale {
 		t.Fatalf("snapshot = %#v", snap)
 	}
@@ -63,51 +63,32 @@ func TestPushAssembleFetchAndStale(t *testing.T) {
 		t.Fatalf("fetch = %#v %q %v", got, bytes, err)
 	}
 	clock.Advance(4 * time.Second)
-	snap = m.Snapshot("s1", 0)
+	snap = m.Snapshot("s1")
 	if !snap.Stale || snap.AgeMS < 4000 {
 		t.Fatalf("expected stale snapshot, got %#v", snap)
 	}
 }
 
-func TestUnchangedRefreshesVerificationAndAfterSequence(t *testing.T) {
+func TestUnchangedRefreshesVerification(t *testing.T) {
 	clock := &testClock{now: time.Unix(2000, 0)}
 	m := newTestManager(clock)
 	data := []byte("frame-one-data")
 	meta := frameMeta("bbbbbbbbbbbb", 7, data)
 	pushFrame(t, m, "dev", "s1", meta, data, 64)
 
-	// 没有需求提示与设备确认时，同一序号帧只是 no_new_frame（不能把操作前的旧帧当当前画面）。
-	if snap := m.Snapshot("s1", 7); snap.Status != "no_new_frame" {
-		t.Fatalf("same sequence without hint must be no_new_frame: %#v", snap)
-	}
 	if err := m.Unchanged("dev", "s1", "bbbbbbbbbbbb", 7); err != nil {
 		t.Fatalf("Unchanged: %v", err)
 	}
-	if snap := m.Snapshot("s1", 7); snap.Status != "no_new_frame" {
-		t.Fatalf("unchanged without prior hint must not confirm: %#v", snap)
-	}
-	if !m.AllowHint("s1") {
-		t.Fatal("hint should be allowed")
-	}
 	clock.Advance(2 * time.Second)
+	if snap := m.Snapshot("s1"); snap.Stale || snap.AgeMS != 2000 {
+		t.Fatalf("unchanged heartbeat should refresh verifiedAt: %#v", snap)
+	}
 	if err := m.Unchanged("other-conn", "s1", "bbbbbbbbbbbb", 7); err == nil {
 		t.Fatal("unchanged from another connection should fail")
 	}
-	if err := m.Unchanged("dev", "s1", "bbbbbbbbbbbb", 7); err != nil {
-		t.Fatalf("Unchanged after hint: %v", err)
-	}
-	clock.Advance(1 * time.Second)
-	snap := m.Snapshot("s1", 7)
-	if snap.Status != "unchanged" || snap.Stale || snap.AgeMS != 1000 {
-		t.Fatalf("confirmed unchanged heartbeat should refresh verifiedAt: %#v", snap)
-	}
-	// 一次确认只消费一次。
-	if snap := m.Snapshot("s1", 7); snap.Status != "no_new_frame" {
-		t.Fatalf("unchanged confirmation must be single-use: %#v", snap)
-	}
 	clock.Advance(4 * time.Second)
-	if snap := m.Snapshot("s1", 7); snap.Status != "no_new_frame" || !snap.Stale {
-		t.Fatalf("stale same-sequence frame should be no_new_frame: %#v", snap)
+	if snap := m.Snapshot("s1"); !snap.Stale || snap.AgeMS < 4000 {
+		t.Fatalf("expected stale snapshot, got %#v", snap)
 	}
 }
 
@@ -132,7 +113,7 @@ func TestChunkValidationAndChecksumFailure(t *testing.T) {
 	// 失败后可以重新 Begin 同一序号。
 	good := frameMeta("cccccccccccc", 1, data)
 	pushFrame(t, m, "dev", "s1", good, data, 64)
-	if snap := m.Snapshot("s1", 0); snap.Status != "available" {
+	if snap := m.Snapshot("s1"); snap.Status != "available" {
 		t.Fatalf("snapshot after retry = %#v", snap)
 	}
 }
@@ -148,7 +129,7 @@ func TestStaleSequenceAndForgetSession(t *testing.T) {
 		t.Fatalf("want stale sequence error, got %v", err)
 	}
 	m.ForgetSession("s1")
-	if snap := m.Snapshot("s1", 0); snap.Status != "no_frame" {
+	if snap := m.Snapshot("s1"); snap.Status != "no_frame" {
 		t.Fatalf("session frame not forgotten: %#v", snap)
 	}
 	if _, _, err := m.Fetch("s1"); !errors.Is(err, ErrNoFrame) {
@@ -190,10 +171,10 @@ func TestCacheBudgetEvictsOldestSession(t *testing.T) {
 		clock.Advance(100 * time.Millisecond)
 		pushFrame(t, m, "dev-"+session, session, frameMeta("aaaaaaaaaaaa", 1, payload), payload, 2<<10)
 	}
-	if snap := m.Snapshot("s1", 0); snap.Status != "no_frame" {
+	if snap := m.Snapshot("s1"); snap.Status != "no_frame" {
 		t.Fatalf("oldest frame should have been evicted: %#v", snap)
 	}
-	if snap := m.Snapshot("s2", 0); snap.Status != "available" {
+	if snap := m.Snapshot("s2"); snap.Status != "available" {
 		t.Fatalf("s2 should remain: %#v", snap)
 	}
 	frames, stored, staging := m.Stats()

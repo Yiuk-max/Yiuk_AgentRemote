@@ -14,8 +14,7 @@ import (
 	"agentremote/internal/agenttools"
 )
 
-// 本机模式的推送截图读取：Qt 本地桥在活动会话期间同样把最新帧缓存在内存，
-// 这组方法让 get_pushed_screenshot 在本地与远程模式下语义一致。
+// 本机模式推送截图读取：Qt 本地桥在内存缓存最新帧，与远程平台语义一致。
 
 type localPushedMeta struct {
 	FrameID      string `json:"frame_id"`
@@ -46,16 +45,15 @@ func (m localPushedMeta) agenttoolsMeta() agenttools.PushedScreenshotMeta {
 }
 
 type localPushedSnapshot struct {
-	Status         string           `json:"status"`
-	LatestSequence uint64           `json:"latest_sequence"`
-	AgeMS          int64            `json:"age_ms"`
-	Stale          bool             `json:"stale"`
-	Screenshot     *localPushedMeta `json:"screenshot"`
+	Status     string           `json:"status"`
+	AgeMS      int64            `json:"age_ms"`
+	Stale      bool             `json:"stale"`
+	Screenshot *localPushedMeta `json:"screenshot"`
 }
 
 // QueryPushedScreenshot 通过本地桥查询 Qt 内存中的最新帧元数据。
-func (c *Client) QueryPushedScreenshot(ctx context.Context, sessionID string, afterSequence uint64) (agenttools.PushedScreenshotSnapshot, error) {
-	input, err := json.Marshal(map[string]any{"session_id": sessionID, "after_sequence": afterSequence})
+func (c *Client) QueryPushedScreenshot(ctx context.Context, sessionID string) (agenttools.PushedScreenshotSnapshot, error) {
+	input, err := json.Marshal(map[string]any{"session_id": sessionID})
 	if err != nil {
 		return agenttools.PushedScreenshotSnapshot{}, &agenttools.Error{Code: "INTERNAL", Message: "could not encode local screenshot query"}
 	}
@@ -72,8 +70,7 @@ func (c *Client) QueryPushedScreenshot(ctx context.Context, sessionID string, af
 		return agenttools.PushedScreenshotSnapshot{}, &agenttools.Error{Code: "LOCAL_BRIDGE_ERROR", Message: "Qt bridge returned malformed pushed screenshot metadata"}
 	}
 	result := agenttools.PushedScreenshotSnapshot{
-		Status: snapshot.Status, LatestSequence: snapshot.LatestSequence,
-		AgeMS: snapshot.AgeMS, Stale: snapshot.Stale,
+		Status: snapshot.Status, AgeMS: snapshot.AgeMS, Stale: snapshot.Stale,
 	}
 	if snapshot.Screenshot != nil {
 		meta := snapshot.Screenshot.agenttoolsMeta()

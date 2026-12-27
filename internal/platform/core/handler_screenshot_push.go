@@ -38,8 +38,7 @@ func screenshotPushError(err error) (string, string) {
 	}
 }
 
-// authorizeDeviceScreenshotPush 校验设备连接是否有权向该会话推送截图：
-// 只允许设备角色、自己的会话连接、已批准/活动且未过期、且具备 read_file 权限。
+// authorizeDeviceScreenshotPush 校验设备只能给自己名下已批准/活动且可读的会话推送。
 func (s *Service) authorizeDeviceScreenshotPush(caller *Caller, sessionID string) (*session.Session, error) {
 	if caller.Role != RoleDevice {
 		return nil, newProtocolError("NOT_DEVICE", "only a registered device can push screenshots")
@@ -205,21 +204,20 @@ func (s *Service) handleGetPushedScreenshot(caller *Caller, message protocol.Mes
 	if !live {
 		s.screenshots.ForgetSession(record.ID)
 	}
-	snap := s.screenshots.Snapshot(record.ID, message.AfterSequence)
+	snap := s.screenshots.Snapshot(record.ID)
 	response := protocol.Message{
-		Type:           protocol.TypePushedScreenshot,
-		SessionID:      record.ID,
-		Status:         snap.Status,
-		LatestSequence: snap.LatestSequence,
-		AgeMS:          snap.AgeMS,
-		Stale:          snap.Stale,
-		ServerTime:     time.Now().Unix(),
+		Type:       protocol.TypePushedScreenshot,
+		SessionID:  record.ID,
+		Status:     snap.Status,
+		AgeMS:      snap.AgeMS,
+		Stale:      snap.Stale,
+		ServerTime: time.Now().Unix(),
 	}
 	if snap.Frame != nil {
 		meta := *snap.Frame
 		response.Screenshot = &meta
 	}
-	if live && (snap.Status == "no_new_frame" || snap.Status == "no_frame" || snap.Stale) {
+	if live && (snap.Status == "no_frame" || snap.Stale) {
 		s.sendScreenPushHint(record)
 	}
 	return s.sendResponse(caller, message, response)

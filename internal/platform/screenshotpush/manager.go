@@ -1,8 +1,4 @@
-// Package screenshotpush 保存设备主动推送的最新一张截图（仅内存、不含历史）。
-//
-// 设备按 screen_frame_begin / screen_frame_chunk 分块上传一帧，收齐并通过
-// 大小与 SHA-256 校验后才原子替换该会话的最新帧；操作者从本管理器查询元数据
-// 与读取字节，不再访问设备。所有状态都是临时的，会话结束或设备断线即清理。
+// Package screenshotpush 在内存中保存每个会话最新一张推送截图（分块上传，校验后原子替换）。系统只在会话存活期间保留这份临时状态，会话结束或设备断线即清理。
 package screenshotpush
 
 import (
@@ -48,11 +44,10 @@ type Options struct {
 
 // Snapshot 是一次元数据查询的结果。
 type Snapshot struct {
-	Status         string // available / no_new_frame / no_frame
-	LatestSequence uint64
-	Frame          *protocol.ScreenshotFrame // nil 表示当前没有帧
-	AgeMS          int64
-	Stale          bool
+	Status string // available / no_frame
+	Frame  *protocol.ScreenshotFrame
+	AgeMS  int64
+	Stale  bool
 }
 
 type entry struct {
@@ -85,8 +80,6 @@ type Manager struct {
 	staging      map[string]*pending // key: 设备连接 ID（每个连接只允许一个未完成帧）
 	buckets      map[string]*bucket
 	hints        map[string]time.Time
-	hintedAt     map[string]time.Time
-	confirmed    map[string]bool
 	storedBytes  int
 	stagingBytes int
 	maxChunks    uint64
@@ -123,8 +116,6 @@ func New(opts Options) *Manager {
 		staging:   make(map[string]*pending),
 		buckets:   make(map[string]*bucket),
 		hints:     make(map[string]time.Time),
-		hintedAt:  make(map[string]time.Time),
-		confirmed: make(map[string]bool),
 		maxChunks: uint64(opts.MaxFrameBytes/opts.ChunkBytes) + 1,
 	}
 }
@@ -307,8 +298,6 @@ func (m *Manager) commitLocked(p *pending, now time.Time) {
 	meta.ReceivedAt = now.Unix()
 	meta.VerifiedAt = now.Unix()
 	m.frames[sessionID] = &entry{meta: meta, data: p.data, connectionID: p.connectionID, verifiedAt: now}
-	delete(m.confirmed, sessionID)
-	delete(m.hintedAt, sessionID)
 	m.storedBytes += len(p.data)
 	// 提交后可能仍超出全局预算：淘汰最久未验证的其他会话帧。
 	for m.storedBytes > m.opts.CacheBytes && len(m.frames) > 1 {
@@ -374,23 +363,11 @@ func (m *Manager) Unchanged(connectionID, sessionID, frameID string, sequence ui
 	}
 	e.meta.VerifiedAt = now.Unix()
 	e.verifiedAt = now
-	// 只有设备在收到平台需求提示之后确认“未变化”，才允许等待中的查询返回 unchanged。
-	// 否则一个刚推送不久的旧帧会被误当成操作后的当前画面。
-	if hinted, ok := m.hintedAt[sessionID]; ok && now.Sub(hinted) <= 5*time.Second {
-		m.confirmed[sessionID] = true
-	}
 	return nil
 }
 
-// FinalizeStaging 丢弃某设备连接上未完成的半帧（断线/被替换时调用）。
-func (m *Manager) FinalizeStaging(connectionID string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.dropStagingLocked(connectionID)
-}
-
 // Snapshot 返回该会话最新帧的元数据与查询状态。
-func (m *Manager) Snapshot(sessionID string, afterSequence uint64) Snapshot {
+func (m *Manager) Snapshot(sessionID string) Snapshot {
 	now := m.now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -403,25 +380,12 @@ func (m *Manager) Snapshot(sessionID string, afterSequence uint64) Snapshot {
 	if age < 0 {
 		age = 0
 	}
-	stale := age > m.opts.StaleAfter
-	snap := Snapshot{
-		Status:         "available",
-		LatestSequence: meta.Sequence,
-		Frame:          &meta,
-		AgeMS:          age.Milliseconds(),
-		Stale:          stale,
+	return Snapshot{
+		Status: "available",
+		Frame:  &meta,
+		AgeMS:  age.Milliseconds(),
+		Stale:  age > m.opts.StaleAfter,
 	}
-	if afterSequence > 0 && meta.Sequence <= afterSequence {
-		// 设备已在收到需求提示后确认当前帧未变化，才返回 unchanged；
-		// 每次确认只消费一次，下一次等待仍需要重新提示与确认。
-		if m.confirmed[sessionID] {
-			snap.Status = "unchanged"
-			delete(m.confirmed, sessionID)
-		} else {
-			snap.Status = "no_new_frame"
-		}
-	}
-	return snap
 }
 
 // Fetch 返回该会话最新帧的元数据与图像字节副本；无帧时返回 ErrNoFrame。
@@ -444,8 +408,6 @@ func (m *Manager) AllowHint(sessionID string) bool {
 		return false
 	}
 	m.hints[sessionID] = now
-	m.hintedAt[sessionID] = now
-	delete(m.confirmed, sessionID)
 	return true
 }
 
@@ -484,8 +446,6 @@ func (m *Manager) ForgetSession(sessionID string) {
 	}
 	delete(m.buckets, sessionID)
 	delete(m.hints, sessionID)
-	delete(m.hintedAt, sessionID)
-	delete(m.confirmed, sessionID)
 }
 
 // ForgetConnection 清理设备连接上未完成的半帧（连接断开时调用）。

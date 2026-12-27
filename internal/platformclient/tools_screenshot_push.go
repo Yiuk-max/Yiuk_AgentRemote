@@ -12,11 +12,7 @@ import (
 	"agentremote/internal/platform/protocol"
 )
 
-// 设备主动推流截图的平台客户端入口：
-//   QueryPushedScreenshot 查询平台内存缓存中的最新帧元数据；
-//   FetchPushedScreenshot 从平台内存缓存分块取回最新帧字节。
-//
-// 这两步都不访问设备（不触发 screen.capture，也不走 download_file）。
+// 平台客户端从平台内存缓存查询元数据并分块取回推送帧，不访问设备。
 
 func pushedScreenshotMetaFromProtocol(meta *protocol.ScreenshotFrame) *agenttools.PushedScreenshotMeta {
 	if meta == nil {
@@ -42,14 +38,13 @@ func pushedScreenshotMetaFromProtocol(meta *protocol.ScreenshotFrame) *agenttool
 }
 
 // QueryPushedScreenshot 查询会话最新推送帧的元数据。
-func (c *Client) QueryPushedScreenshot(ctx context.Context, sessionID string, afterSequence uint64) (agenttools.PushedScreenshotSnapshot, error) {
+func (c *Client) QueryPushedScreenshot(ctx context.Context, sessionID string) (agenttools.PushedScreenshotSnapshot, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return agenttools.PushedScreenshotSnapshot{}, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "session_id is required"}
 	}
 	response, err := c.sendRequest(ctx, protocol.Message{
-		Type:          protocol.TypeGetPushedScreenshot,
-		SessionID:     sessionID,
-		AfterSequence: afterSequence,
+		Type:      protocol.TypeGetPushedScreenshot,
+		SessionID: sessionID,
 	}, func(message protocol.Message) bool {
 		return message.Type == protocol.TypePushedScreenshot
 	})
@@ -64,11 +59,10 @@ func (c *Client) QueryPushedScreenshot(ctx context.Context, sessionID string, af
 		return agenttools.PushedScreenshotSnapshot{}, err
 	}
 	return agenttools.PushedScreenshotSnapshot{
-		Status:         response.Status,
-		LatestSequence: response.LatestSequence,
-		AgeMS:          response.AgeMS,
-		Stale:          response.Stale,
-		Frame:          pushedScreenshotMetaFromProtocol(response.Screenshot),
+		Status: response.Status,
+		AgeMS:  response.AgeMS,
+		Stale:  response.Stale,
+		Frame:  pushedScreenshotMetaFromProtocol(response.Screenshot),
 	}, nil
 }
 

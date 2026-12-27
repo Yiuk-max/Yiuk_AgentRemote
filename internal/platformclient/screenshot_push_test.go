@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"testing"
-	"time"
 
 	"agentremote/internal/agenttools"
 	"agentremote/internal/platform/protocol"
@@ -38,7 +37,7 @@ func TestPlatformClientReadsPushedScreenshotWithoutDownload(t *testing.T) {
 	ctx := context.Background()
 	var snapshot agenttools.PushedScreenshotSnapshot
 	for i := 0; i < 20; i++ {
-		got, err := backend.QueryPushedScreenshot(ctx, sessionID, 0)
+		got, err := backend.QueryPushedScreenshot(ctx, sessionID)
 		if err != nil {
 			t.Fatalf("QueryPushedScreenshot: %v", err)
 		}
@@ -60,40 +59,6 @@ func TestPlatformClientReadsPushedScreenshotWithoutDownload(t *testing.T) {
 		t.Fatalf("unexpected fetched frame: meta=%#v data=%q", meta2, fetched)
 	}
 
-	// after_sequence 查询先返回 no_new_frame，并触发平台向设备发 screen_push_hint。
-	waiting, err := backend.QueryPushedScreenshot(ctx, sessionID, 1)
-	if err != nil {
-		t.Fatalf("waiting QueryPushedScreenshot: %v", err)
-	}
-	if waiting.Status != "no_new_frame" {
-		t.Fatalf("waiting query status = %q, want no_new_frame", waiting.Status)
-	}
-	hint := device.recv(protocol.TypeScreenPushHint)
-	if hint.SessionID != sessionID || hint.HorizonMS <= 0 {
-		t.Fatalf("unexpected hint: %#v", hint)
-	}
-	// 设备确认画面未变化后，查询返回 unchanged。
-	device.send(protocol.Message{Type: protocol.TypeScreenFrameUnchanged, SessionID: sessionID,
-		FrameID: frameID, Sequence: 1, CapturedAt: 200})
-	time.Sleep(50 * time.Millisecond)
-	var confirmed agenttools.PushedScreenshotSnapshot
-	for i := 0; i < 20; i++ {
-		got, err := backend.QueryPushedScreenshot(ctx, sessionID, 1)
-		if err != nil {
-			t.Fatalf("confirm QueryPushedScreenshot: %v", err)
-		}
-		confirmed = got
-		if got.Status == "unchanged" {
-			break
-		}
-		// 每次等待查询都会重新触发提示；给设备一点处理时间后继续。
-		device.send(protocol.Message{Type: protocol.TypeScreenFrameUnchanged, SessionID: sessionID,
-			FrameID: frameID, Sequence: 1, CapturedAt: 201})
-		time.Sleep(25 * time.Millisecond)
-	}
-	if confirmed.Status != "unchanged" {
-		t.Fatalf("confirmed status = %q, want unchanged", confirmed.Status)
-	}
 }
 
 func TestPlatformClientScreenshotMarksFalseReturnsPushedImage(t *testing.T) {
@@ -128,7 +93,7 @@ func TestPlatformClientScreenshotMarksFalseReturnsPushedImage(t *testing.T) {
 		t.Fatalf("mime = %q", response.Images[0].MIMEType)
 	}
 	result := response.Data.(map[string]any)
-	if result["status"] != "updated" || result["screenshot_id"] != frameID {
+	if result["screenshot_id"] != frameID {
 		t.Fatalf("result = %#v", result)
 	}
 }

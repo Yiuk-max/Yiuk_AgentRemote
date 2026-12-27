@@ -179,42 +179,6 @@ func TestScreenshotPushEndToEnd(t *testing.T) {
 	if string(chunks) != string(data) {
 		t.Fatalf("fetched bytes mismatch: %q", chunks)
 	}
-	// 同一帧的 after_sequence 查询先返回 no_new_frame，并向设备发需求提示；
-	// 设备确认未变化后才返回 unchanged。
-	queryReply := func(correlation string) *protocol.Message {
-		msgs := sendOperatorFrame(t, svc, opCaller, link, protocol.Message{
-			Version: protocol.Version, Type: protocol.TypeGetPushedScreenshot,
-			SessionID: sessionID, CorrelationID: correlation, AfterSequence: 1,
-		})
-		for i := range msgs {
-			if msgs[i].Type == protocol.TypePushedScreenshot && msgs[i].CorrelationID == correlation {
-				return &msgs[i]
-			}
-		}
-		return nil
-	}
-	if first := queryReply("q2"); first == nil || first.Status != "no_new_frame" {
-		t.Fatalf("first after_sequence query should be no_new_frame: %#v", first)
-	}
-	// 设备应已收到 screen_push_hint。
-	var sawHint bool
-	for _, m := range link.messagesFor(deviceCaller.ConnectionID) {
-		if m.Type == protocol.TypeScreenPushHint && m.SessionID == sessionID {
-			sawHint = true
-		}
-	}
-	if !sawHint {
-		t.Fatal("waiting operator query should send screen_push_hint to device")
-	}
-	if replies := sendDeviceFrame(t, svc, deviceCaller, link, protocol.Message{
-		Version: protocol.Version, Type: protocol.TypeScreenFrameUnchanged,
-		SessionID: sessionID, FrameID: frameID, Sequence: 1,
-	}); len(replies) != 0 {
-		t.Fatalf("unchanged heartbeat should be accepted: %#v", replies)
-	}
-	if after := queryReply("q2b"); after == nil || after.Status != "unchanged" {
-		t.Fatalf("expected unchanged status after device confirmation, got %#v", after)
-	}
 	// 关闭会话后缓存立即清空。
 	sendOperatorFrame(t, svc, opCaller, link, protocol.Message{
 		Version: protocol.Version, Type: protocol.TypeCloseSession, SessionID: sessionID, CorrelationID: "c1",

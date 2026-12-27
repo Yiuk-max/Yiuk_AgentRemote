@@ -21,7 +21,7 @@ func (f *fakePushedBackend) Invoke(context.Context, Request) (any, error) {
 	return nil, &Error{Code: "UNSUPPORTED_CLIENT", Message: "no native channel"}
 }
 
-func (f *fakePushedBackend) QueryPushedScreenshot(context.Context, string, uint64) (PushedScreenshotSnapshot, error) {
+func (f *fakePushedBackend) QueryPushedScreenshot(context.Context, string) (PushedScreenshotSnapshot, error) {
 	f.queries++
 	if f.queryErr != nil {
 		return PushedScreenshotSnapshot{}, f.queryErr
@@ -33,7 +33,7 @@ func (f *fakePushedBackend) QueryPushedScreenshot(context.Context, string, uint6
 	if status == "no_frame" {
 		return PushedScreenshotSnapshot{Status: status}, nil
 	}
-	return PushedScreenshotSnapshot{Status: status, LatestSequence: 4, AgeMS: 120, Frame: f.frame}, nil
+	return PushedScreenshotSnapshot{Status: status, AgeMS: 120, Frame: f.frame}, nil
 }
 
 func (f *fakePushedBackend) FetchPushedScreenshot(context.Context, string) (PushedScreenshotMeta, []byte, error) {
