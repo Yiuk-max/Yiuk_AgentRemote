@@ -7,6 +7,7 @@
 #include "apphelpers.h"
 #include "glyph.h"
 #include "userquestion.h"
+#include "vision/screenshotpush.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -59,6 +60,8 @@
 
 #include <atomic>
 
+class QThreadPool;
+
 #ifndef YIUK_CLIENT_VERSION
 #define YIUK_CLIENT_VERSION "dev"
 #endif
@@ -75,6 +78,7 @@ class VisionService;
 class MainWindow final : public QMainWindow {
 public:
     MainWindow();
+    ~MainWindow() override;
     // 恢复并强制把主窗口带到前台（托盘/最小化/再次启动单实例唤起都走这里）。
     void showMainWindow();
 protected:
@@ -133,6 +137,30 @@ private:
     QHash<QString, QString> platformSessionByRequest;
     QHash<QString, QJsonObject> sessions;
     QHash<QString, QJsonObject> tasks;
+    // 截图推流：调度器 + 每会话序号/最近帧；本机模式把最新帧缓存在 Qt 内存。
+    yiuk::vision::PushScheduler pushScheduler;
+    QTimer *pushTimer = nullptr;
+    QThreadPool *pushPool = nullptr;
+    bool pushCaptureInFlight = false;
+    bool pushHadActiveSessions = false;
+    struct PushSessionState {
+        quint64 sequence = 0;
+        QString lastFrameId;
+        qint64 lastUnchangedAtMs = 0;
+        qint64 hintedAtMs = 0;
+        bool confirmedUnchanged = false;
+    };
+    QHash<QString, PushSessionState> pushStates;
+    struct LocalPushedFrame {
+        QJsonObject meta;
+        QByteArray data;
+        qint64 verifiedAtMs = 0;
+        quint64 sequence = 0;
+    };
+    QHash<QString, LocalPushedFrame> localPushedFrames;
+#ifdef Q_OS_WIN
+    quint64 lastPushInputTick = 0;
+#endif
     // 每条执行中的命令对应一个运行器；运行器负责管理 QProcess 和临时脚本文件
     QHash<QString, PowerShellRunner *> commandRunners;
     // 原生操作分发器：注册了哪些操作就上报哪些能力（见 platformlink.cpp 的注册 message）。
@@ -237,6 +265,14 @@ private:
     void onPlatformNativeRequested(const QString &sessionId, const QString &requestId, const QString &operation,
                                    const QJsonObject &arguments, int timeoutSeconds);
     void setupNativeOperations();
+    // 客户端主动推流截图：无需 UI 入口，随活动会话自动启停。
+    void setupScreenshotPush();
+    void tickScreenshotPush();
+    void onPushCaptureDone(const yiuk::vision::PushCaptureResult &result, bool ok);
+    void notifyScreenshotPushDemand();
+    void forgetScreenshotPushSession(const QString &sessionId);
+    QJsonObject localPushedScreenshotQuery(const QJsonObject &input);
+    QJsonObject localPushedScreenshotFetch(const QJsonObject &input);
     // 原生操作 vision.find：文本 / 图像定位，返回最近截图的坐标与 screenshot_id。
     QJsonObject runVisionFind(const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled);
     QJsonObject runVisionFindImage(const QString &sessionId, const QJsonObject &arguments,

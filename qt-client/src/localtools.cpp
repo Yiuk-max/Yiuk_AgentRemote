@@ -127,6 +127,7 @@ QJsonObject MainWindow::invokeLocalTool(const QString &tool, const QJsonObject &
         table.insert(QStringLiteral("upload_file"), &MainWindow::uploadLocalFile);
         table.insert(QStringLiteral("ask_user"), &MainWindow::askLocalUser);
         table.insert(QStringLiteral("get_user_reply"), &MainWindow::getLocalUserReply);
+        table.insert(QStringLiteral("get_pushed_screenshot"), &MainWindow::localPushedScreenshotQuery);
         return table;
     }();
 
@@ -392,10 +393,11 @@ void MainWindow::runLocalNative(const QJsonObject &request,
     auto connection = std::make_shared<QMetaObject::Connection>();
     *connection = connect(
         nativeOps, &NativeOperationDispatcher::finished, this,
-        [respond, connection, requestId](const QString &, const QString &finishedId, const QString &,
-                                         const QJsonObject &envelope) {
+        [this, respond, connection, requestId](const QString &, const QString &finishedId, const QString &,
+                                               const QJsonObject &envelope) {
             if (finishedId != requestId) return;
             QObject::disconnect(*connection);
+            if (envelope.value("ok").toBool()) notifyScreenshotPushDemand();
             respond(envelope);
         });
 

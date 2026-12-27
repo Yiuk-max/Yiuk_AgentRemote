@@ -19,6 +19,7 @@
 
 
 void MainWindow::refreshSessionViews() {
+    if (pushTimer && !pushTimer->isActive()) pushTimer->start();
     refreshPendingRequests();
     refreshActiveSessions();
     refreshSessionsPage();
@@ -1248,6 +1249,7 @@ void MainWindow::setupNativeOperations() {
 void MainWindow::sendNativeEnvelope(const QString &sessionId, const QString &requestId,
                                     const QJsonObject &envelope) {
     if (!platform || !platform->isConnected()) return;
+    if (envelope.value("ok").toBool()) notifyScreenshotPushDemand();
     const QByteArray payload = QJsonDocument(envelope).toJson(QJsonDocument::Compact);
     const QString text = QString::fromUtf8(payload);
     const quint64 sequence = nextPlatformOutputSequenceByRequest.value(requestId, 1);

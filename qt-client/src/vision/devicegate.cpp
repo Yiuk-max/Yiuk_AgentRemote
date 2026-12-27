@@ -17,6 +17,13 @@ bool DeviceGate::enter(const std::atomic_bool *cancelled, QString *error) {
     return true;
 }
 
+bool DeviceGate::tryEnter() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (busy_) return false;
+    busy_ = true;
+    return true;
+}
+
 void DeviceGate::leave() {
     std::lock_guard<std::mutex> lock(mutex_);
     busy_ = false;

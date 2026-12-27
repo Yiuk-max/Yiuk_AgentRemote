@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	baseauth "agentremote/internal/auth"
@@ -28,6 +29,7 @@ import (
 	"agentremote/internal/platform/device"
 	"agentremote/internal/platform/protocol"
 	"agentremote/internal/platform/question"
+	"agentremote/internal/platform/screenshotpush"
 	"agentremote/internal/platform/session"
 	"agentremote/internal/platform/task"
 	"agentremote/internal/platform/transfer"
@@ -41,17 +43,21 @@ type Service struct {
 	logger *slog.Logger
 	codec  protocol.Codec // JSON 协议帧编解码器
 
-	devices   *device.Manager
-	sessions  *session.Manager
-	questions *question.Manager
-	tasks     *task.Manager
-	downloads *transfer.Manager // 下载传输状态；不保存文件内容
-	uploads   *transfer.Manager // 上传管理器
-	auth      *auth.Authenticator
+	devices     *device.Manager
+	sessions    *session.Manager
+	questions   *question.Manager
+	tasks       *task.Manager
+	downloads   *transfer.Manager       // 下载传输状态；不保存文件内容
+	uploads     *transfer.Manager       // 上传管理器
+	screenshots *screenshotpush.Manager // 设备主动推流的最新截图（仅内存）
+	auth        *auth.Authenticator
 	// registrations 对设备注册做按 IP 限流。注册发生在认证之后，
 	// auth 的限流覆盖不到；而“密码不匹配就新建条目”使得刷设备槽的成本很低。
 	registrations *baseauth.Limiter
 	audit         *audit.Logger // 用于记录事件和警告的审计日志记录器
+
+	rejectMu sync.Mutex
+	rejectAt map[string]*rejectWindow
 
 	link Link // 出站帧的唯一出口，由接入层提供
 }
@@ -64,18 +70,26 @@ func New(serverConfig config.Config, logger *slog.Logger, link Link) *Service {
 		logger = slog.Default()
 	}
 	return &Service{
-		config:        serverConfig,
-		logger:        logger,
-		codec:         protocol.NewCodec(serverConfig.MaxFrameBytes),
-		devices:       device.NewManager(serverConfig.MaxDevices, serverConfig.TempPasswordTTL()),
-		sessions:      session.NewManager(serverConfig.MaxSessions, serverConfig.MaxSessionsPerDevice, serverConfig.SessionTimeout(), serverConfig.ApprovalTimeout()),
-		questions:     question.New(32),
-		tasks:         task.NewManager(serverConfig.MaxOutputBytes, serverConfig.MaxTasksPerSession),
-		downloads:     transfer.NewManager(serverConfig.MaxTasksPerSession),
-		uploads:       transfer.NewManager(serverConfig.MaxTasksPerSession),
+		config:    serverConfig,
+		logger:    logger,
+		codec:     protocol.NewCodec(serverConfig.MaxFrameBytes),
+		devices:   device.NewManager(serverConfig.MaxDevices, serverConfig.TempPasswordTTL()),
+		sessions:  session.NewManager(serverConfig.MaxSessions, serverConfig.MaxSessionsPerDevice, serverConfig.SessionTimeout(), serverConfig.ApprovalTimeout()),
+		questions: question.New(32),
+		tasks:     task.NewManager(serverConfig.MaxOutputBytes, serverConfig.MaxTasksPerSession),
+		downloads: transfer.NewManager(serverConfig.MaxTasksPerSession),
+		uploads:   transfer.NewManager(serverConfig.MaxTasksPerSession),
+		screenshots: screenshotpush.New(screenshotpush.Options{
+			MaxFPS:        serverConfig.ScreenshotPushMaxFPS,
+			MaxFrameBytes: serverConfig.ScreenshotPushMaxFrameBytes,
+			ChunkBytes:    serverConfig.ScreenshotPushChunkBytes,
+			CacheBytes:    serverConfig.ScreenshotPushCacheBytes,
+			StaleAfter:    serverConfig.ScreenshotPushStaleAfter(),
+		}),
 		auth:          auth.New(serverConfig.OperatorPassword, serverConfig.AuthRatePerMin),
 		registrations: baseauth.NewLimiter(serverConfig.RegisterRatePerMin, time.Minute),
 		audit:         audit.New(logger),
+		rejectAt:      make(map[string]*rejectWindow),
 		link:          link,
 	}
 }
@@ -132,6 +146,18 @@ func (s *Service) Detach(caller *Caller) {
 	if caller == nil {
 		return
 	}
+	if s.screenshots != nil {
+		s.screenshots.ForgetConnection(caller.ConnectionID)
+		// 操作者断线时立即清空其名下会话的截图缓存；可恢复会话仍然存活，
+		// 设备在重连前若继续推送只会重新填充最新一帧，不保留旧帧。
+		if caller.Role == RoleOperator {
+			for _, record := range s.sessions.List() {
+				if record.OperatorConnectionID == caller.ConnectionID {
+					s.screenshots.ForgetSession(record.ID)
+				}
+			}
+		}
+	}
 	if caller.Role == RoleAnonymous {
 		// 认证前就断开的连接，通常是 TLS 握手或端口配错，不是密码问题。
 		s.audit.Warn("connection_closed_unauthenticated", "remote", caller.RemoteAddr)
@@ -166,6 +192,9 @@ func (s *Service) interruptOperatorSessionsOnDisconnect(caller *Caller) {
 func (s *Service) finishDisconnectedOperatorSessions(interruptedSessions []*session.Session) {
 	for _, sessionRecord := range interruptedSessions {
 		s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)
+		if s.screenshots != nil {
+			s.screenshots.ForgetSession(sessionRecord.ID)
+		}
 		finishedTasks := s.tasks.FinishSession(sessionRecord.ID, task.StatusCancelled)
 		for _, resultMessage := range s.finishSessionTransfers(sessionRecord.ID, transfer.StatusCancelled) {
 			s.send(sessionRecord.OperatorConnectionID, resultMessage)
@@ -191,6 +220,9 @@ func (s *Service) finishDisconnectedOperatorSessions(interruptedSessions []*sess
 func (s *Service) terminateInterruptedSessions(interruptedSessions []*session.Session) {
 	for _, sessionRecord := range interruptedSessions {
 		s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)
+		if s.screenshots != nil {
+			s.screenshots.ForgetSession(sessionRecord.ID)
+		}
 		finishedTasks := s.tasks.FinishSession(sessionRecord.ID, task.StatusResultUnknown)
 		s.notifySessionStatus(sessionRecord)
 		for _, commandTask := range finishedTasks {

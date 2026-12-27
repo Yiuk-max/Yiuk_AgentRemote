@@ -17,6 +17,8 @@ namespace yiuk::vision {
 class DeviceGate {
 public:
     bool enter(const std::atomic_bool *cancelled, QString *error);
+    // 尝试立即获取，不等待：截图推流用它让路给 Agent 的抓屏/输入操作。
+    bool tryEnter();
     void leave();
 
     // 诊断/测试用：当前是否被占用。

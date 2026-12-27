@@ -89,13 +89,23 @@ func sanitizeCapabilities(raw []string) ([]string, error) {
 		if _, duplicate := seen[name]; duplicate {
 			continue
 		}
-		if _, known := nativeOperations[name]; !known {
+		if _, known := nativeOperations[name]; !known && name != protocol.CapabilityScreenPush {
 			continue
 		}
 		seen[name] = struct{}{}
 		cleaned = append(cleaned, name)
 	}
 	return cleaned, nil
+}
+
+// supportsCapability 判断设备是否声明了某个非操作类能力（例如 screen.push）。
+func supportsCapability(capabilities []string, capability string) bool {
+	for _, value := range capabilities {
+		if value == capability {
+			return true
+		}
+	}
+	return false
 }
 
 // handleExecuteNative 处理一条原生操作请求。

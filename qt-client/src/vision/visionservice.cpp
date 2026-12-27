@@ -689,6 +689,15 @@ bool VisionService::readProgress(const QString &sessionId, const QRect &region, 
 
 bool VisionService::validateScreenshotId(const QString &sessionId, const QString &id, QString *code,
                                          QString *message) const {
+    // 推送帧只有几何、没有像素：像素类工具应明确要求重新 screenshot，而不是报“不是本会话的截图”。
+    if (!id.isEmpty() && pushGeometries_.contains(sessionId, id)) {
+        ScreenGeometry geometry;
+        if (pushGeometries_.find(sessionId, id, currentLayoutVersion(), &geometry))
+            return failWith(code, message, QStringLiteral("SCREENSHOT_REQUIRED"),
+                        QStringLiteral("推送帧不包含像素；请调用 screenshot 重新抓屏后再读像素或保存模板"));
+        return failWith(code, message, QStringLiteral("STALE_SCREENSHOT"),
+                    QStringLiteral("screenshot_id 已过期（桌面布局已变化），请重新截图后再操作"));
+    }
     SnapshotRef latest;
     if (!store_.latest(sessionId, &latest))
         return failWith(code, message, QStringLiteral("SCREENSHOT_REQUIRED"),
@@ -1620,6 +1629,9 @@ bool VisionService::saveTemplate(const QString &sessionId, const QString &screen
                     QStringLiteral("template_name 必须是 1..64 个字符且不能含路径分隔符"));
     if (region.width() <= 0 || region.height() <= 0)
         return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("region 必须有正面积"));
+    if (!screenshotId.isEmpty() && pushGeometries_.contains(sessionId, screenshotId))
+        return failWith(code, message, QStringLiteral("SCREENSHOT_REQUIRED"),
+                    QStringLiteral("推送帧不包含像素；请调用 screenshot 重新抓屏后再裁剪模板"));
 
     SnapshotRef ref;
     if (!store_.latest(sessionId, &ref))
@@ -1815,12 +1827,26 @@ int VisionService::pruneOrphanScreenshots(const QString &directory, qint64 older
 
 bool VisionService::toScreenPoint(const QString &sessionId, const QString &screenshotId, int x, int y,
                                   int *screenX, int *screenY, QString *code, QString *message) const {
-    if (!validateScreenshotId(sessionId, screenshotId, code, message)) return false;
-    SnapshotRef ref;
-    if (!store_.latest(sessionId, &ref))
-        return failWith(code, message, QStringLiteral("SCREENSHOT_REQUIRED"),
-                    QStringLiteral("该会话还没有截图；坐标必须以最近一次截图为基准"));
-    const ScreenGeometry &geometry = ref.geometry;
+    ScreenGeometry geometry;
+    bool resolved = false;
+    if (!screenshotId.isEmpty()) {
+        SnapshotRef ref;
+        if (store_.validate(sessionId, screenshotId, &ref) == SnapshotStore::Validation::Ok) {
+            geometry = ref.geometry;
+            resolved = true;
+        } else if (pushGeometries_.find(sessionId, screenshotId, currentLayoutVersion(), &geometry)) {
+            // 推流帧：只认最近窗口内、且桌面布局未变化的几何。
+            resolved = true;
+        }
+    }
+    if (!resolved) {
+        if (!validateScreenshotId(sessionId, screenshotId, code, message)) return false;
+        SnapshotRef latest;
+        if (!store_.latest(sessionId, &latest))
+            return failWith(code, message, QStringLiteral("SCREENSHOT_REQUIRED"),
+                        QStringLiteral("该会话还没有截图；坐标必须以最近一次截图为基准"));
+        geometry = latest.geometry;
+    }
     if (geometry.width <= 0 || geometry.height <= 0)
         return failWith(code, message, QStringLiteral("SCREENSHOT_FAILED"), QStringLiteral("快照缺少有效的输出尺寸"));
     if (x < 0 || y < 0 || x >= geometry.width || y >= geometry.height)
@@ -1836,16 +1862,108 @@ bool VisionService::toScreenPoint(const QString &sessionId, const QString &scree
     return true;
 }
 
+bool VisionService::capturePushFrame(int quality, bool forceEncode, PushCaptureResult *result) {
+    if (result == nullptr) return false;
+    *result = PushCaptureResult();
+
+    // 非阻塞尝试设备门：Agent 正在抓屏/输入时直接放弃本拍，推送永远让路。
+    // 布局检查与清空必须在持有设备门之后执行：布局版本与快照/模板状态都不是线程安全的，
+    // 普通 captureLocked 同样在这把门下读写它们。
+    if (!deviceGate_.tryEnter()) {
+        result->capturedAtMs = QDateTime::currentMSecsSinceEpoch();
+        return false;
+    }
+    struct GateGuard {
+        DeviceGate &gate;
+        ~GateGuard() { gate.leave(); }
+    } guard{deviceGate_};
+
+    const QString layout = currentLayoutVersion();
+    const bool layoutChanged = layout != layoutVersion_;
+    if (layoutChanged) {
+        if (!layoutVersion_.isEmpty()) {
+            controls_.forgetAll();
+            store_.forgetAll();
+            pushGeometries_.clearAll();
+            lastPushThumbnail_ = QImage();
+        }
+        layoutVersion_ = layout;
+    }
+    result->layoutVersion = layout;
+
+    ScreenCapture shot;
+    QString error;
+    if (!captureDesktop(&shot, &error)) {
+        result->capturedAtMs = QDateTime::currentMSecsSinceEpoch();
+        return false;
+    }
+    QImage image = scaleToLongestEdge(shot.image, 1280);
+    if (image.isNull()) {
+        result->capturedAtMs = QDateTime::currentMSecsSinceEpoch();
+        return false;
+    }
+    shot.geometry.width = image.width();
+    shot.geometry.height = image.height();
+
+    const QImage thumbnail = image.scaled(32, 18, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                                 .convertToFormat(QImage::Format_Grayscale8);
+    const bool changed = pushThumbnailChanged(lastPushThumbnail_, thumbnail);
+    lastPushThumbnail_ = thumbnail;
+    result->changed = changed;
+    result->geometry = shot.geometry;
+    result->capturedAtMs = QDateTime::currentMSecsSinceEpoch();
+
+    if (!changed && !forceEncode) {
+        result->encoded = false;
+        return true;
+    }
+
+    // JPEG 编码在内存完成，不落盘。超过平台单帧上限时逐级降质量，仍超则丢弃本帧。
+    constexpr int kMaxPushedFrameBytes = 1 << 20;
+    const int requested = qBound(30, quality, 100);
+    const int qualities[] = {requested, qMin(requested, 60), qMin(requested, 50)};
+    int usedQuality = requested;
+    for (int candidate : qualities) {
+        if (candidate <= 0) continue;
+        QByteArray encoded;
+        QBuffer buffer(&encoded);
+        if (!buffer.open(QIODevice::WriteOnly)) continue;
+        if (!image.save(&buffer, "JPEG", candidate)) continue;
+        buffer.close();
+        if (encoded.size() > kMaxPushedFrameBytes) continue;
+        result->imageData = encoded;
+        result->encoded = true;
+        result->quality = candidate;
+        return true;
+    }
+    return false;
+}
+
+void VisionService::registerPushFrame(const QString &sessionId, const QString &frameId,
+                                     const ScreenGeometry &geometry, qint64 takenAtMs,
+                                     const QString &layoutVersion) {
+    if (sessionId.isEmpty() || frameId.isEmpty()) return;
+    PushFrameGeometry frame;
+    frame.frameId = frameId;
+    frame.geometry = geometry;
+    frame.layoutVersion = layoutVersion.isEmpty() ? currentLayoutVersion() : layoutVersion;
+    frame.takenAtMs = takenAtMs;
+    pushGeometries_.remember(sessionId, frame);
+}
+
 void VisionService::forgetSession(const QString &sessionId) {
     controls_.forgetSession(sessionId);
     windowFiles_.forgetSession(sessionId);
     store_.forgetSession(sessionId);
+    pushGeometries_.forgetSession(sessionId);
 }
 
 void VisionService::forgetAll() {
     controls_.forgetAll();
     windowFiles_.forgetAll();
     store_.forgetAll();
+    pushGeometries_.clearAll();
+    lastPushThumbnail_ = QImage();
 }
 
 }  // namespace yiuk::vision

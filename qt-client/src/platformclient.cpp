@@ -583,6 +583,9 @@ void PlatformClient::dispatchPlatformMessage(const QJsonObject &message) {
     const QString type = message.value(QStringLiteral("type")).toString();
     if (type == QLatin1String("authenticated")) {
         connectionId_ = message.value(QStringLiteral("connection_id")).toString();
+        serverCapabilities_.clear();
+        for (const QJsonValue &capability : message.value(QStringLiteral("server_capabilities")).toArray())
+            serverCapabilities_.insert(capability.toString());
         authenticated_ = true;
         setState(QStringLiteral("authenticating"));
         sendProtocolMessage(QJsonObject{
@@ -601,6 +604,8 @@ void PlatformClient::dispatchPlatformMessage(const QJsonObject &message) {
     }
     if (type == QLatin1String("device_registered")) {
         registered_ = true;
+        for (const QJsonValue &capability : message.value(QStringLiteral("server_capabilities")).toArray())
+            serverCapabilities_.insert(capability.toString());
         // 服务端在“请求的设备码已被占用且密码不匹配”时会重新分配设备码。
         // 必须采纳回传值，否则心跳、会话和后续重连都会继续用旧码。
         const QString assignedDeviceId = message.value(QStringLiteral("device_id")).toString();
@@ -737,6 +742,19 @@ void PlatformClient::dispatchPlatformMessage(const QJsonObject &message) {
         emit closeRequested(message.value(QStringLiteral("session_id")).toString(),
                             message.value(QStringLiteral("code")).toString(),
                             message.value(QStringLiteral("message")).toString());
+        return;
+    }
+    if (type == QLatin1String("screen_push_hint")) {
+        emit screenPushHint(message.value(QStringLiteral("session_id")).toString(),
+                            static_cast<qint64>(message.value(QStringLiteral("horizon_ms")).toDouble()),
+                            message.value(QStringLiteral("reason")).toString());
+        return;
+    }
+    if (type == QLatin1String("screen_frame_rejected")) {
+        emit screenFrameRejected(message.value(QStringLiteral("session_id")).toString(),
+                                 message.value(QStringLiteral("frame_id")).toString(),
+                                 message.value(QStringLiteral("code")).toString(),
+                                 message.value(QStringLiteral("message")).toString());
         return;
     }
     if (type == QLatin1String("temporary_password_updated")) {
@@ -897,6 +915,58 @@ void PlatformClient::requestCommandCancel(const QString &sessionId, const QStrin
     sendProtocolMessage(QJsonObject{{QStringLiteral("type"), QStringLiteral("cancel_command")},
                      {QStringLiteral("session_id"), sessionId},
                      {QStringLiteral("request_id"), requestId}});
+}
+
+qint64 PlatformClient::pendingWriteBytes() const {
+    return socket_ ? socket_->bytesToWrite() : 0;
+}
+
+void PlatformClient::sendScreenFrameBegin(const QString &sessionId, const QString &frameId, quint64 sequence,
+                                          const QString &format, int width, int height,
+                                          int screenLeft, int screenTop, int screenWidth, int screenHeight,
+                                          qint64 sizeBytes, const QString &sha256, qint64 capturedAt) {
+    sendProtocolMessage(QJsonObject{
+        {QStringLiteral("type"), QStringLiteral("screen_frame_begin")},
+        {QStringLiteral("session_id"), sessionId},
+        {QStringLiteral("screenshot"), QJsonObject{
+            {QStringLiteral("frame_id"), frameId},
+            {QStringLiteral("sequence"), static_cast<double>(sequence)},
+            {QStringLiteral("format"), format},
+            {QStringLiteral("width"), width},
+            {QStringLiteral("height"), height},
+            {QStringLiteral("screen_left"), screenLeft},
+            {QStringLiteral("screen_top"), screenTop},
+            {QStringLiteral("screen_width"), screenWidth},
+            {QStringLiteral("screen_height"), screenHeight},
+            {QStringLiteral("scope"), QStringLiteral("desktop")},
+            {QStringLiteral("size_bytes"), static_cast<double>(sizeBytes)},
+            {QStringLiteral("sha256"), sha256},
+            {QStringLiteral("captured_at"), static_cast<double>(capturedAt)},
+        }},
+    });
+}
+
+void PlatformClient::sendScreenFrameChunk(const QString &sessionId, const QString &frameId, quint64 sequence,
+                                          const QString &base64Data, bool eof) {
+    sendProtocolMessage(QJsonObject{
+        {QStringLiteral("type"), QStringLiteral("screen_frame_chunk")},
+        {QStringLiteral("session_id"), sessionId},
+        {QStringLiteral("frame_id"), frameId},
+        {QStringLiteral("sequence"), static_cast<double>(sequence)},
+        {QStringLiteral("data"), base64Data},
+        {QStringLiteral("eof"), eof},
+    });
+}
+
+void PlatformClient::sendScreenFrameUnchanged(const QString &sessionId, const QString &frameId,
+                                              quint64 sequence, qint64 capturedAt) {
+    sendProtocolMessage(QJsonObject{
+        {QStringLiteral("type"), QStringLiteral("screen_frame_unchanged")},
+        {QStringLiteral("session_id"), sessionId},
+        {QStringLiteral("frame_id"), frameId},
+        {QStringLiteral("sequence"), static_cast<double>(sequence)},
+        {QStringLiteral("captured_at"), static_cast<double>(capturedAt)},
+    });
 }
 
 void PlatformClient::listDevices(const QString &correlationId) {

@@ -128,7 +128,8 @@ void LocalBridge::readAndDispatchRequest(QTcpSocket *socket) {
     const QString requestPath = QString::fromUtf8(requestLine[1]);
     const QString toolPrefix = QStringLiteral("/tool/");
     const bool nativeRequest = requestPath == QLatin1String("/native");
-    if (!nativeRequest && !requestPath.startsWith(toolPrefix)) {
+    const bool pushedFetchRequest = requestPath == QLatin1String("/pushed-screenshot/fetch");
+    if (!nativeRequest && !pushedFetchRequest && !requestPath.startsWith(toolPrefix)) {
         sendHttpResponse(socket, 404, {{"ok", false}, {"code", "NOT_FOUND"}, {"message", "unknown endpoint"}});
         return;
     }
@@ -163,6 +164,15 @@ void LocalBridge::readAndDispatchRequest(QTcpSocket *socket) {
     const QJsonDocument inputDocument = QJsonDocument::fromJson(body, &parseError);
     if (parseError.error != QJsonParseError::NoError || !inputDocument.isObject()) {
         sendHttpResponse(socket, 400, {{"ok", false}, {"code", "INVALID_ARGUMENT"}, {"message", "tool input must be a JSON object"}});
+        return;
+    }
+    if (pushedFetchRequest) {
+        if (!pushedScreenshotHandler_) {
+            sendHttpResponse(socket, 404, {{"ok", false}, {"code", "UNSUPPORTED_CLIENT"}, {"message", "local bridge does not serve pushed screenshots"}});
+            return;
+        }
+        const QJsonObject result = pushedScreenshotHandler_(inputDocument.object());
+        sendHttpResponse(socket, result.value("ok").toBool() ? 200 : 400, result);
         return;
     }
     const QJsonObject result = toolHandler_(requestPath.mid(toolPrefix.size()), inputDocument.object());

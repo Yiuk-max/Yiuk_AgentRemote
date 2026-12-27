@@ -48,6 +48,8 @@ type Client struct {
 	cachedSessions  map[string]protocol.SessionInfo
 	cachedCommands  map[string]*commandResultCache
 	cachedDownloads map[string]*downloadCache
+	cachedPushed    map[string]*pushedScreenshotCache
+	pushedFetches   map[string]struct{}
 	cachedDevices   []protocol.DeviceInfo
 
 	// credentials 按设备码记忆最近一次已知的临时密码；nil 表示未启用持久化记忆。

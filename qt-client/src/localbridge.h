@@ -22,6 +22,9 @@ public:
     explicit LocalBridge(ToolHandler toolHandler, QObject *parent = nullptr);
     // 不设置时 /native 返回 NOT_CONFIGURED，旧客户端行为不变。
     void setNativeHandler(NativeHandler handler);
+    // 本机模式推送截图取图（/pushed-screenshot/fetch）：从 Qt 内存返回最新帧。
+    using PushedScreenshotHandler = std::function<QJsonObject(const QJsonObject &)>;
+    void setPushedScreenshotHandler(PushedScreenshotHandler handler) { pushedScreenshotHandler_ = std::move(handler); }
     QString token() const;
     QString endpoint() const;
     bool start(QString *error = nullptr);
@@ -41,5 +44,6 @@ private:
 
     ToolHandler toolHandler_;
     NativeHandler nativeHandler_;
+    PushedScreenshotHandler pushedScreenshotHandler_;
     QString token_;
 };

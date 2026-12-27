@@ -174,6 +174,8 @@ func New(config Config) (*Client, error) {
 		cachedSessions:  make(map[string]protocol.SessionInfo),
 		cachedCommands:  make(map[string]*commandResultCache),
 		cachedDownloads: make(map[string]*downloadCache),
+		cachedPushed:    make(map[string]*pushedScreenshotCache),
+		pushedFetches:   make(map[string]struct{}),
 	}
 	if config.CredentialStorePath != "" {
 		client.credentials = newCredentialStore(config.CredentialStorePath)

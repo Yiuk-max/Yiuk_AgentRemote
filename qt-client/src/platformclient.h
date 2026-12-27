@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QSet>
 #include <QStringList>
 #include <QTimer>
 
@@ -70,6 +71,11 @@ public:
     QString state() const { return state_; }
     // 链路是否仍被认为存活：最近 linkStaleMs 内收到过平台帧。
     bool linkAlive() const;
+    // 待写出的字节数：截图推流据此做背压，避免慢网络下无限排队。
+    qint64 pendingWriteBytes() const;
+    // 平台在 authenticated / device_registered 中声明的能力（如 screen.push）。
+    bool serverSupports(const QString &capability) const { return serverCapabilities_.contains(capability); }
+    QStringList serverCapabilities() const { return serverCapabilities_.values(); }
     int reconnectAttempts() const { return reconnectAttempts_; }
     // 当前排程的重连延迟（秒）；无排程返回 0。
     int reconnectDelaySeconds() const;
@@ -93,6 +99,16 @@ public:
     void updateTemporaryPassword(const QString &password, int version, int ttlSeconds);
     void requestSessionClose(const QString &sessionId);
     void requestCommandCancel(const QString &sessionId, const QString &requestId);
+
+    // 设备端主动推流截图（分块，不落盘）。
+    void sendScreenFrameBegin(const QString &sessionId, const QString &frameId, quint64 sequence,
+                              const QString &format, int width, int height,
+                              int screenLeft, int screenTop, int screenWidth, int screenHeight,
+                              qint64 sizeBytes, const QString &sha256, qint64 capturedAt);
+    void sendScreenFrameChunk(const QString &sessionId, const QString &frameId, quint64 sequence,
+                              const QString &base64Data, bool eof);
+    void sendScreenFrameUnchanged(const QString &sessionId, const QString &frameId, quint64 sequence,
+                                  qint64 capturedAt);
 
     // 操作端操作
     void listDevices(const QString &correlationId);
@@ -138,6 +154,11 @@ signals:
     void closeRequested(const QString &sessionId, const QString &code, const QString &message);
     void temporaryPasswordUpdated(const QString &password, int version, qint64 expiresAt);
     void credentialsRenewed(const QString &password, int version);
+    // 平台提示需要新画面（Agent 正在等待取图），设备应立即抓取并短暂保持高频率。
+    void screenPushHint(const QString &sessionId, qint64 horizonMs, const QString &reason);
+    // 平台拒绝了某一帧（限流/过大/校验失败），设备据此降速降质量。
+    void screenFrameRejected(const QString &sessionId, const QString &frameId,
+                             const QString &code, const QString &message);
     void platformError(const QString &code, const QString &message);
     void connectionError(const QString &message);
     // 心跳看门狗判定超过 linkStaleMs 无入站帧时发射一次，链路已失效并转入重连。
@@ -203,4 +224,5 @@ private:
     bool certificateErrorsSeen_ = false;
     bool tlsErrorReported_ = false;
     int reconnectAttempts_ = 0;
+    QSet<QString> serverCapabilities_;
 };

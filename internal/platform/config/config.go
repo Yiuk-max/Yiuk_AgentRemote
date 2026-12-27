@@ -67,6 +67,13 @@ type Config struct {
 	ObserverSlowClientBuf  int    `yaml:"slow_client_buffer"`         // 慢客户端缓冲区大小
 	LogFile                string `yaml:"log_file"`                   // 日志文件路径
 
+	// 客户端主动推流截图（只保留最新一帧于内存）。
+	ScreenshotPushMaxFPS        int `yaml:"screenshot_push_max_fps"`         // 每会话最大接受帧率
+	ScreenshotPushMaxFrameBytes int `yaml:"screenshot_push_max_frame_bytes"` // 单帧编码后最大字节数
+	ScreenshotPushCacheBytes    int `yaml:"screenshot_push_cache_bytes"`     // 全局最新帧缓存+未完成帧预算
+	ScreenshotPushStaleAfterSec int `yaml:"screenshot_push_stale_after_sec"` // 超过该时间未收到帧/心跳标记 stale
+	ScreenshotPushChunkBytes    int `yaml:"screenshot_push_chunk_bytes"`     // 分块解码后大小上限
+
 	// 拆成两个进程后使用的内网 gRPC 地址（单进程模式不用）。
 	// 两个进程读同一份配置，各自只取自己那一侧的两项。
 	CoreGRPCListen    string `yaml:"core_grpc_listen"`    // core 进程：gRPC 监听，提供 Edge 服务
@@ -92,45 +99,50 @@ type Config struct {
 // 硬编码的配置默认值
 func Default() Config {
 	return Config{
-		Listen:                    ":25664",
-		MaxConnections:            1024,
-		MaxDevices:                1024,
-		MaxSessions:               2048,
-		MaxSessionsPerDevice:      8,
-		MaxTasksPerSession:        2,
-		SessionTimeoutSec:         600,
-		ApprovalTimeoutSec:        120,
-		TempPasswordTTLSec:        600,
-		HeartbeatTimeoutSec:       45,
-		HandshakeTimeoutSec:       10,
-		MaxOutputBytes:            2 << 20,  //2 MiB
-		MaxDownloadBytes:          32 << 20, //32 MiB
-		MaxUploadBytes:            32 << 20,
-		MaxFrameBytes:             256 << 10, //256 KiB
-		AuthRatePerMin:            30,
-		RegisterRatePerMin:        30,
-		UnusedDeviceReleaseSec:    600,
-		TemporaryPasswordMin:      60,
-		TemporaryPasswordMax:      24 * 3600, //24h
-		OfflineDeviceKeepSec:      24 * 3600,
-		CloseReasonMaxLen:         256,
-		PurposeMaxLen:             512,
-		CommandMaxLen:             32768,     //32 KiB
-		NativeArgumentMaxBytes:    128 << 10, //128 KiB
-		WorkingDirMaxLen:          4096,      //4 KiB
-		IdentifierMaxLen:          128,
-		ObserverSlowClientBuf:     64,
-		LogFile:                   "platform.log",
-		CoreGRPCListen:            ":25670",
-		CoreGRPCAddr:              "127.0.0.1:25670",
-		GatewayGRPCListen:         ":25671",
-		GatewayGRPCAddr:           "127.0.0.1:25671",
-		GatewayID:                 "gw-1",
-		RedisAddr:                 "127.0.0.1:6379",
-		RedisDB:                   0,
-		RouteTTLSec:               30,
-		TerminalRecordRetainSec:   900,      // 15 分钟，够 Agent 回来取结果
-		TerminalOutputRetainBytes: 64 << 20, // 常驻输出上限 64 MiB
+		Listen:                      ":25664",
+		MaxConnections:              1024,
+		MaxDevices:                  1024,
+		MaxSessions:                 2048,
+		MaxSessionsPerDevice:        8,
+		MaxTasksPerSession:          2,
+		SessionTimeoutSec:           600,
+		ApprovalTimeoutSec:          120,
+		TempPasswordTTLSec:          600,
+		HeartbeatTimeoutSec:         45,
+		HandshakeTimeoutSec:         10,
+		MaxOutputBytes:              2 << 20,  //2 MiB
+		MaxDownloadBytes:            32 << 20, //32 MiB
+		MaxUploadBytes:              32 << 20,
+		MaxFrameBytes:               256 << 10, //256 KiB
+		AuthRatePerMin:              30,
+		RegisterRatePerMin:          30,
+		UnusedDeviceReleaseSec:      600,
+		TemporaryPasswordMin:        60,
+		TemporaryPasswordMax:        24 * 3600, //24h
+		OfflineDeviceKeepSec:        24 * 3600,
+		CloseReasonMaxLen:           256,
+		PurposeMaxLen:               512,
+		CommandMaxLen:               32768,     //32 KiB
+		NativeArgumentMaxBytes:      128 << 10, //128 KiB
+		WorkingDirMaxLen:            4096,      //4 KiB
+		IdentifierMaxLen:            128,
+		ObserverSlowClientBuf:       64,
+		LogFile:                     "platform.log",
+		ScreenshotPushMaxFPS:        5,
+		ScreenshotPushMaxFrameBytes: 1 << 20,
+		ScreenshotPushCacheBytes:    128 << 20,
+		ScreenshotPushStaleAfterSec: 3,
+		ScreenshotPushChunkBytes:    64 << 10,
+		CoreGRPCListen:              ":25670",
+		CoreGRPCAddr:                "127.0.0.1:25670",
+		GatewayGRPCListen:           ":25671",
+		GatewayGRPCAddr:             "127.0.0.1:25671",
+		GatewayID:                   "gw-1",
+		RedisAddr:                   "127.0.0.1:6379",
+		RedisDB:                     0,
+		RouteTTLSec:                 30,
+		TerminalRecordRetainSec:     900,      // 15 分钟，够 Agent 回来取结果
+		TerminalOutputRetainBytes:   64 << 20, // 常驻输出上限 64 MiB
 	}
 }
 
@@ -275,6 +287,24 @@ func (c Config) Validate() error {
 	if c.ObserverSlowClientBuf < 1 {
 		return errors.New("slow_client_buffer must be positive")
 	}
+	if c.ScreenshotPushMaxFPS < 1 || c.ScreenshotPushMaxFPS > 30 {
+		return errors.New("screenshot_push_max_fps must be between 1 and 30")
+	}
+	if c.ScreenshotPushMaxFrameBytes < 64<<10 || c.ScreenshotPushMaxFrameBytes > 8<<20 {
+		return errors.New("screenshot_push_max_frame_bytes must be between 64 KiB and 8 MiB")
+	}
+	if c.ScreenshotPushCacheBytes < c.ScreenshotPushMaxFrameBytes || c.ScreenshotPushCacheBytes > 1<<30 {
+		return errors.New("screenshot_push_cache_bytes must be at least screenshot_push_max_frame_bytes and at most 1 GiB")
+	}
+	if c.ScreenshotPushStaleAfterSec < 1 || c.ScreenshotPushStaleAfterSec > 60 {
+		return errors.New("screenshot_push_stale_after_sec must be between 1 and 60")
+	}
+	if c.ScreenshotPushChunkBytes < 4<<10 || c.ScreenshotPushChunkBytes > c.ScreenshotPushMaxFrameBytes {
+		return errors.New("screenshot_push_chunk_bytes must be between 4 KiB and screenshot_push_max_frame_bytes")
+	}
+	if c.ScreenshotPushChunkBytes*2 > c.MaxFrameBytes {
+		return errors.New("screenshot_push_chunk_bytes is too large for max_frame_bytes after base64 encoding")
+	}
 	if strings.TrimSpace(c.GatewayID) == "" || len(c.GatewayID) > 64 {
 		return errors.New("gateway_id must be set and at most 64 characters")
 	}
@@ -330,6 +360,11 @@ func (c Config) MinTempPasswordTTL() time.Duration {
 // 终态任务/传输记录的保留时长
 func (c Config) TerminalRecordRetain() time.Duration {
 	return time.Duration(c.TerminalRecordRetainSec) * time.Second
+}
+
+// 截图推流缓存陈旧阈值。
+func (c Config) ScreenshotPushStaleAfter() time.Duration {
+	return time.Duration(c.ScreenshotPushStaleAfterSec) * time.Second
 }
 
 // 路由键的有效时间

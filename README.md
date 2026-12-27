@@ -37,7 +37,7 @@ Agent: get_command_result(session_id, request_id)
 
 ## 能力
 
-MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面；设置 `YIUK_TOOL_PROFILE=full` 可恢复完整工具面。完整说明见 [项目文档](docs/README.md)
+MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面（33 个）；设置 `YIUK_TOOL_PROFILE=full` 可恢复完整工具面。完整说明见 [项目文档](docs/README.md)
 
 **授权与会话**
 
@@ -54,7 +54,7 @@ MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面；�
 **桌面与交互**
 
 * `take_screenshot` / `click` / `move_mouse` / `press_keys` / `type_text`：全屏截图缩放、坐标换算、Unicode 输入或剪贴板投递；截图返回 `screenshot_id`，`click` 绑定时效性与变化检测。抓屏与鼠标操作优先走客户端原生通道，旧客户端自动回退脚本
-* `screenshot`：模型专用统一截图入口，固定最长边 1280 px、可选 ROI、默认 UIA Set-of-Marks 编号，返回新的 `screenshot_id` 和精确坐标映射；不回退旧脚本
+* `screenshot`：模型专用统一截图入口，固定最长边 1280 px、可选 ROI、默认 UIA Set-of-Marks 编号，返回新的 `screenshot_id` 和精确坐标映射；不回退旧脚本。`marks=false` 时优先直接使用平台推送缓存中的最新桌面帧（不触发设备抓屏或文件下载），无推送时回退设备实时抓屏；活动会话期间客户端自适应推流（空闲退避、变化/操作最高 5 fps、块级差分、拥塞降级），不新增任何工具或参数
 * `wait_for_change` / `wait_until_stable`：按截图坐标区域做设备端帧差等待；前者等界面反应，后者等连续三帧稳定，超时是正常结果，不自动重试写操作
 * `find_image`：按模板名称查找固定界面或游戏元素，设备端内部做 ROI、多尺度和 NMS，模型只传名称与可选区域
 * `read_color` / `read_progress`：读取单像素 RGB/hex 或 ROI 的进度条填充比例，适合血条、状态灯和进度条

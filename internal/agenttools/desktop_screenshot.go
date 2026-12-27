@@ -246,6 +246,17 @@ func (c *Core) screenshot(ctx context.Context, raw json.RawMessage) (any, []Imag
 	if input.Marks != nil {
 		marks = *input.Marks
 	}
+	// marks=false 且未要求 region 时，直接使用平台推送缓存里的最新帧：
+	// 不再让设备抓屏/落盘/分块下载；旧平台/旧设备/暂无帧会回退到下面的原生抓屏。
+	if !marks && len(input.Region) == 0 {
+		result, images, fallback, err := c.tryPushedScreenshot(ctx, input.SessionID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !fallback {
+			return result, images, nil
+		}
+	}
 	shot, ok, err := c.tryNativeScreenshot(ctx, input.SessionID, modelScreenshotMaxWidth,
 		"png", input.Region, 1.0, true, marks)
 	if err != nil {

@@ -139,6 +139,9 @@ func (s *Service) handleRejectSession(caller *Caller, message protocol.Message) 
 		return s.sessionProtocolError(err)
 	}
 	s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)
+	if s.screenshots != nil {
+		s.screenshots.ForgetSession(sessionRecord.ID)
+	}
 	s.notifySessionStatus(sessionRecord)
 	s.audit.Event("session_rejected", "session", audit.RedactID(sessionRecord.ID), "device", audit.RedactID(sessionRecord.DeviceID))
 	return s.sendResponse(caller, message, sessionMessage(protocol.TypeSessionStatus, sessionRecord, false))
@@ -208,6 +211,9 @@ func (s *Service) closeSessionRecord(sessionRecord *session.Session, reason stri
 		return nil, err
 	}
 	s.devices.RemoveSession(closedSession.DeviceID, closedSession.ID)
+	if s.screenshots != nil {
+		s.screenshots.ForgetSession(closedSession.ID)
+	}
 	finishedTasks := s.tasks.FinishSession(closedSession.ID, task.StatusCancelled)
 	cancelledTransfers := s.finishSessionTransfers(closedSession.ID, transfer.StatusCancelled)
 	// Ask the device to stop local processes when the operator closed the

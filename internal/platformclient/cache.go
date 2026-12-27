@@ -18,6 +18,13 @@ type commandResultCache struct {
 	chunks      []protocol.OutputChunk
 }
 
+// pushedScreenshotCache 暂存一次推送截图取图的分块（按分块序号排序）。
+type pushedScreenshotCache struct {
+	sessionID string
+	chunks    map[uint64][]byte
+	total     int64
+}
+
 // downloadCache 暂存一次文件下载的分块和平台返回的完整性信息。
 type downloadCache struct {
 	sessionID   string
@@ -104,6 +111,8 @@ func (c *Client) cacheMessage(message protocol.Message) {
 		c.cacheDownloadChunk(message)
 	case protocol.TypeFileDownloadResult:
 		c.cacheDownloadResult(message)
+	case protocol.TypePushedScreenshotChunk:
+		c.cachePushedScreenshotChunk(message)
 	case protocol.TypeDeviceList:
 		c.cacheMu.Lock()
 		c.cachedDevices = append([]protocol.DeviceInfo(nil), message.Devices...)
@@ -131,6 +140,44 @@ func (c *Client) cacheCommandOutput(message protocol.Message) {
 	} else if message.Data != "" {
 		commandCache.outputBytes += len(message.Data)
 	}
+}
+
+const (
+	maxPushedScreenshotChunks = 64
+	maxPushedScreenshotBytes  = 2 << 20
+)
+
+// cachePushedScreenshotChunk 解码并缓存一个平台推送截图分块。
+// 只接受当前正在等待结果的取图请求，避免超时/取消后迟到的分块重新创建缓存并无限增长。
+func (c *Client) cachePushedScreenshotChunk(message protocol.Message) {
+	if message.RequestID == "" {
+		return
+	}
+	data, err := base64.StdEncoding.DecodeString(message.Data)
+	if err != nil {
+		return
+	}
+	c.cacheMu.Lock()
+	defer c.cacheMu.Unlock()
+	if _, active := c.pushedFetches[message.RequestID]; !active {
+		return
+	}
+	if c.cachedPushed == nil {
+		c.cachedPushed = make(map[string]*pushedScreenshotCache)
+	}
+	cache := c.cachedPushed[message.RequestID]
+	if cache == nil {
+		cache = &pushedScreenshotCache{sessionID: message.SessionID, chunks: make(map[uint64][]byte)}
+		c.cachedPushed[message.RequestID] = cache
+	}
+	if _, exists := cache.chunks[message.Sequence]; exists {
+		return
+	}
+	if len(cache.chunks) >= maxPushedScreenshotChunks || cache.total+int64(len(data)) > maxPushedScreenshotBytes {
+		return
+	}
+	cache.chunks[message.Sequence] = append([]byte(nil), data...)
+	cache.total += int64(len(data))
 }
 
 // cacheDownloadChunk 解码并缓存一个下载文件分块。

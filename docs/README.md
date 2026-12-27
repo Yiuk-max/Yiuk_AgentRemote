@@ -20,26 +20,27 @@
 
 ### 资源上限与标识符
 - 默认上限（`internal/platform/config/config.go`）：`max_connections` 1024、`max_devices` 1024、`max_sessions` 2048、`max_sessions_per_device` 8、`max_tasks_per_session` 2、`session_timeout_sec` 600（活动滑动续期，绝对上限 24h）、`approval_timeout_sec` 120、`heartbeat_timeout_sec` 45、`max_output_bytes` 2 MiB、`max_download_bytes`/`max_upload_bytes` 32 MiB、`max_frame_bytes` 256 KiB、`native_argument_max_bytes` 128 KiB。
+- 截图推流上限（`internal/platform/config/config.go`）：`screenshot_push_max_fps` 5、`screenshot_push_max_frame_bytes` 1 MiB、`screenshot_push_cache_bytes` 128 MiB（全平台最新帧缓存 + 未完成半帧）、`screenshot_push_stale_after_sec` 3、`screenshot_push_chunk_bytes` 64 KiB（base64 后仍低于单帧上限）。平台每会话只保留最新一帧完整图像，所有会话终止/断线/过期/密码轮换路径立即清空。
 - Qt 原生结果信封上限 `32 KiB`（`qt-client/src/nativeops.h`），取消宽限 `2000 ms`；抓屏会话互斥 + `100 ms` 最小间隔，进程级 `devicegate` 互斥抓屏与输入；模板配额 100 个 / 32 MiB / 单个 4 MiB / 2048×2048；ROI 缓存 32 条 / TTL 10 s；仅最新快照保留像素（≈16 MB）。
 - 6 个 ID：`device_id`、`connection_id`、`session_id`、`request_id`、`correlation_id`、`password_version`。3 个凭据：`temporary_password`、`player_password`、`local-api token`（`local-api.json`）。
 - 绿色化数据目录：优先 `<exe>\data\`（`screenshots\`、`templates\`、`*.json` 等），不可写时回退 `%LOCALAPPDATA%\Yiuk\DeviceAssist`。
 
 ## 2. 已实现能力总览
 
-完整目录 **46 个工具**、**18 项原生操作**（`screen.capture` / `screen.release`、`input.{click,move,drag,keys,type}`、`vision.{find,click_target,save_template}`、`window.{list,at,inspect,act,capture,scroll,manage,steps}`、`browser.{open,targets,snapshot,act}`）。
+完整目录 **46 个工具**（默认 `computer-use` 精简面 33 个）、**18 项原生操作**（`screen.capture` / `screen.release`、`input.{click,move,drag,keys,type}`、`vision.{find,click_target,save_template}`、`window.{list,at,inspect,act,capture,scroll,manage,steps}`、`browser.{open,targets,snapshot,act}`）。
 
 | 分类 | 已实现能力 | 说明 |
 | --- | --- | --- |
 | **设备与会话** | `list_devices`、`get_device_status`、`request_connection`、`get_session_status`、`close_session`、`list_sessions`、`takeover_session`、`close_my_sessions` | 支持 `device_id`/`device_name`；MCP 断线保留 2 分钟恢复窗口（同 `operator-identity.json` 接管）；单实例客户端 + 平台自动退避重连（1/2/4/8/16/30s） |
 | **命令与文件** | `run_command`、`execute_command`、`get_command_result`、`cancel_command`、`download_file`、`upload_file`、`list_dir`、`stat_path` | PowerShell 分块回传；上传 SHA-256 校验 + `MoveFileExW` 原子覆盖；链接只标注不跟随 |
-| **截图与输入** | `screenshot`、`take_screenshot`、`click`、`move_mouse`、`drag`、`press_keys`、`type_text` | 抓屏/键鼠优先原生通道（旧端按需回退脚本，`drag` 仅原生）；内存直传免落盘 + 异步 `screen.release`；统一返回 `screenshot_id`/`scale`/`coordinate_space`；支持 `region` 裁剪缩放、前台窗口断言 `expect_window_title` 与焦点值回读校验 |
+| **截图与输入** | `screenshot`、`take_screenshot`、`click`、`move_mouse`、`drag`、`press_keys`、`type_text` | 抓屏/键鼠优先原生通道（旧端按需回退脚本，`drag` 仅原生）；内存直传免落盘 + 异步 `screen.release`；统一返回 `screenshot_id`/`scale`/`coordinate_space`；支持 `region` 裁剪缩放、前台窗口断言 `expect_window_title` 与焦点值回读校验。活动会话期间 Qt 客户端自适应推流整桌面截图（最长边 1280 JPEG，空闲指数退避不编码不上传、变化/需求窗口最高 5 fps、事件即时帧、块级差分与拥塞降级），平台内存只留最新一帧；`screenshot(marks=false)` 自动优先使用平台推送缓存中的最新桌面帧（不触发设备抓屏或文件下载，无推送/旧版本时回退实时抓屏），返回推送帧 `screenshot_id` 可用于 `click`/`drag`/`move_mouse`（设备保留最近 32 帧几何）；`marks=true` 或带 `region` 仍走设备实时抓屏，像素类工具仍要求 `screenshot` |
 | **窗口与控件树** | `list_windows`、`window_at`、`inspect_window`、`act_on_element`、`scroll`、`window_action`、`run_steps` | 顶层窗口过滤 + 框架识别（`qt`/`electron`/`cef`/`chromium`/`unknown`）+ Qt DPI 坐标换算；UIA 控件树/父子路径/分页/`since` diff；PrintWindow 窗口图；后台无焦点最小化/还原；1–8 步 `run_steps` 顺序执行与 `observe` 回读 |
 | **浏览器 CDP** | `browser_open`、`browser_targets`、`browser_snapshot`、`browser_act` | 本机回环 CDP，支持复用已登录 Edge `DevToolsActivePort`；AX 树 + DOM 补充节点（含弹窗与输入框实时值）；最小化页面操作/滚动不抢前台；会话隔离 |
 | **视觉与等待** | `find_on_screen`、`find_image`、`click_target`、`save_template`、`read_color`、`read_progress`、`wait`、`wait_for`、`wait_for_change`、`wait_until_stable` | UIA（支持口语后缀、Invoke 优先）→ Windows OCR → OpenCV（灰度/alpha 掩膜/边缘/多尺度/ROI 缓存）；`click_target` 歧义保护不乱点；软件交互规则（按 exe 配置自动/控件优先/OCR/截图坐标）；设备端帧差等待与像素/进度条读取 |
 | **人工协同** | `ask_user`、`get_user_reply` | 单选（≤6）或自由输入；区分 `pending`/`answered`/`cancelled`/`timed_out`/`result_unknown`，只有 `answered` 是明确答复；每设备 1 个待答、每会话保留 32 条 |
 | **活动面板** | `yiuk-activity-panel.exe` | 独立纯 Win32 半透明悬浮终端，按操作类型着色，不抢焦点 |
 
-工具面通过 `YIUK_TOOL_PROFILE` 控制：`computer-use` / `minimal`（默认精简面）与 `full`（完整 46 工具）。
+工具面通过 `YIUK_TOOL_PROFILE` 控制：`computer-use` / `minimal`（默认精简面 33 工具）与 `full`（完整 46 工具）。
 
 ## 3. 构建、测试与打包
 

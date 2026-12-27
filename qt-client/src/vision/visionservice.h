@@ -4,6 +4,7 @@
 #include "roicache.h"
 #include "sessionlimiter.h"
 #include "snapshotstore.h"
+#include "screenshotpush.h"
 #include "templatematcher.h"
 #include "textlocator.h"
 #include "windowcontrols.h"
@@ -239,6 +240,16 @@ public:
     bool capture(const QString &sessionId, const CaptureOptions &options, const std::atomic_bool *cancelled,
                  CaptureOutcome *outcome, QString *code, QString *message);
 
+    // 推流抓屏：整桌面、最长边 1280、内存 JPEG、不落盘、不进 SnapshotStore。
+    // 进程 DeviceGate 被 Agent 操作占用时立即返回 false（code=DEVICE_BUSY），不阻塞操作。
+    // 画面无有效变化且 forceEncode=false 时只做差分并返回 encoded=false。
+    bool capturePushFrame(int quality, bool forceEncode, PushCaptureResult *result);
+
+    // 为一次推流帧登记几何（不存像素），供后续 click / drag / move_mouse 使用。
+    void registerPushFrame(const QString &sessionId, const QString &frameId,
+                           const ScreenGeometry &geometry, qint64 takenAtMs,
+                           const QString &layoutVersion = QString());
+
     // 通用像素等待：region 是最近截图坐标；内部每轮重抓同一物理区域，
     // 只返回变化/稳定状态，不暴露 OpenCV 或阈值。
     bool waitForChange(const QString &sessionId, const QRect &region, int timeoutSeconds,
@@ -299,6 +310,9 @@ private:
     SnapshotStore windowFiles_;
     // 最近一次观察到的桌面布局；变化时清空所有快照。
     QString layoutVersion_;
+    // 推流帧几何表与上一帧的灰度缩略图（仅用于变化检测，不保存全图）。
+    PushFrameGeometryTable pushGeometries_;
+    QImage lastPushThumbnail_;
 };
 
 }  // namespace yiuk::vision

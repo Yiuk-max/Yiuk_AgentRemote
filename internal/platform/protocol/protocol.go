@@ -72,6 +72,18 @@ const (
 	TypeTakeoverSession = "takeover_session"
 	TypeCloseMySessions = "close_my_sessions"
 
+	// 客户端主动推流截图：设备 -> 平台分块帧，操作者从平台内存取图。
+	TypeScreenFrameBegin       = "screen_frame_begin"
+	TypeScreenFrameChunk       = "screen_frame_chunk"
+	TypeScreenFrameUnchanged   = "screen_frame_unchanged"
+	TypeScreenPushHint         = "screen_push_hint"
+	TypeScreenFrameRejected    = "screen_frame_rejected"
+	TypeGetPushedScreenshot    = "get_pushed_screenshot"
+	TypePushedScreenshot       = "pushed_screenshot"
+	TypeFetchPushedScreenshot  = "fetch_pushed_screenshot"
+	TypePushedScreenshotChunk  = "pushed_screenshot_chunk"
+	TypePushedScreenshotResult = "pushed_screenshot_result"
+
 	TypePing  = "ping"
 	TypePong  = "pong"
 	TypeError = "error"
@@ -110,6 +122,18 @@ const (
 	MaxCapabilityLen         = 64
 	MaxCapabilitiesPerDevice = 32
 )
+
+// 设备/平台能力名。设备在 register_device 的 capabilities 中上报 screen.push；
+// 平台在 authenticated / device_registered 响应的 server_capabilities 中声明。
+const (
+	CapabilityScreenPush = "screen.push"
+)
+
+// ServerCapabilities 返回当前平台支持的能力列表。旧客户端忽略该字段，
+// 新客户端据此判断是否启动截图推流。
+func ServerCapabilities() []string {
+	return []string{CapabilityScreenPush}
+}
 
 var ErrMessageTooLarge = errors.New("protocol message exceeds configured maximum")
 
@@ -193,6 +217,21 @@ type Message struct {
 	Code    string `json:"code,omitempty"`
 	Message string `json:"message,omitempty"`
 
+	// 截图推流：设备分块推送 screen_frame_begin/chunk/unchanged，
+	// 操作者从平台内存缓存查询与取图。Screenshot 承载单帧元数据。
+	Screenshot     *ScreenshotFrame `json:"screenshot,omitempty"`
+	FrameID        string           `json:"frame_id,omitempty"`
+	AfterSequence  uint64           `json:"after_sequence,omitempty"`
+	LatestSequence uint64           `json:"latest_sequence,omitempty"`
+	AgeMS          int64            `json:"age_ms,omitempty"`
+	Stale          bool             `json:"stale,omitempty"`
+	HorizonMS      int64            `json:"horizon_ms,omitempty"`
+	Reason         string           `json:"reason,omitempty"`
+	CapturedAt     int64            `json:"captured_at,omitempty"`
+
+	// 服务端能力列表：只在 authenticated / device_registered 响应中填充。
+	ServerCapabilities []string `json:"server_capabilities,omitempty"`
+
 	// 服务端时间与状态快照。
 	ServerTime int64 `json:"server_time,omitempty"`
 
@@ -207,6 +246,27 @@ type Message struct {
 	OutputBytes int           `json:"output_bytes,omitempty"`
 
 	ActiveSessions int `json:"active_sessions,omitempty"`
+}
+
+// ScreenshotFrame 是一张推送截图的元数据（不含像素字节）。
+// 设备在 screen_frame_begin / screen_frame_unchanged 中上报，
+// 平台在查询和取图结果中返回（附带 ReceivedAt / VerifiedAt / AgeMS / Stale）。
+type ScreenshotFrame struct {
+	FrameID      string `json:"frame_id"`
+	Sequence     uint64 `json:"sequence"`
+	Format       string `json:"format,omitempty"`
+	Width        int    `json:"width,omitempty"`
+	Height       int    `json:"height,omitempty"`
+	ScreenLeft   int    `json:"screen_left,omitempty"`
+	ScreenTop    int    `json:"screen_top,omitempty"`
+	ScreenWidth  int    `json:"screen_width,omitempty"`
+	ScreenHeight int    `json:"screen_height,omitempty"`
+	Scope        string `json:"scope,omitempty"`
+	SizeBytes    int64  `json:"size_bytes,omitempty"`
+	SHA256       string `json:"sha256,omitempty"`
+	CapturedAt   int64  `json:"captured_at,omitempty"`
+	ReceivedAt   int64  `json:"received_at,omitempty"`
+	VerifiedAt   int64  `json:"verified_at,omitempty"`
 }
 
 // DeviceInfo 不用加密保密

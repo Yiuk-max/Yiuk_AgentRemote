@@ -29,12 +29,13 @@
    - **桌面与窗口**：优先结构化操作（`list_windows` → `inspect_window` / `act_on_element` / `run_steps`），其次 `find_on_screen` / `click_target`，最后才用 `take_screenshot` / `screenshot` + `click` / `move_mouse` / `drag` / `press_keys` / `type_text`。
    - **浏览器（CDP）**：`browser_open`、`browser_targets`、`browser_snapshot`、`browser_act`（支持复用已登录 Edge 并可在最小化状态操作）。
    - **视觉与等待**：`find_image`、`save_template`、`read_color`、`read_progress`、`wait`、`wait_for`、`wait_for_change`、`wait_until_stable`。
+   - **实时画面**：活动会话期间设备端会自动把整桌面推送到平台内存（空闲退避，变化/操作时最高 5 fps）。调用现有 `screenshot(session_id, marks=false)` 即可直接拿到最新推送帧（无需先触发抓屏，返回的 `screenshot_id` 可直接交给 `click` / `drag` / `move_mouse`）；没有推送帧或旧版本会回退到设备实时抓屏。`marks=true`、ROI 裁剪、`read_color`、`read_progress` 或模板仍使用设备实时抓屏。
    - **人工协同**：`ask_user`（单选 ≤6 项或自由输入）、`get_user_reply`。仅当 `status == "answered"` 时视为明确答复。
 4. **结束会话**：任务完成后调用 `close_session`（或 `close_my_sessions`）。
 
 ## 3. 关键约束与避坑
 
 - **结果不确定不自动重放**：命令或输入返回 `result_unknown` 时，先用 `get_command_result`、截图或 `inspect_window` 观察现状，不要盲目重复提交。
-- **坐标基准**：`click` / `move_mouse` / `drag` 等坐标操作必须基于最近一次 `take_screenshot` / `screenshot` 返回的 `screenshot_id` 与坐标系；`inspect_window(screenshot=true)` 返回的编号窗口图仅用于按编号调用 `act_on_element`，不能直接当桌面点击坐标。
+- **坐标基准**：`click` / `move_mouse` / `drag` 等坐标操作必须基于最近一次 `take_screenshot` / `screenshot` 返回的 `screenshot_id` 与坐标系（推送帧只保留最近 32 帧几何，像素类工具需重新 `screenshot`）；`inspect_window(screenshot=true)` 返回的编号窗口图仅用于按编号调用 `act_on_element`，不能直接当桌面点击坐标。
 - **本地模式重启即清空**：本机平台（`dev-redis` + `platform-core` + `platform-gateway`）为纯内存状态，重启后连接、会话与路由均会清空，需要重新 `list_devices` 和 `request_connection`。
 - **UIPI 权限边界**：客户端以当前用户权限运行，无法向管理员权限窗口（如任务管理器、UAC 弹窗）注入键鼠输入。

@@ -35,6 +35,9 @@ func (s *Service) expireOperationsAndPruneDevices() {
 	expiredSessions := s.sessions.Expire()
 	for _, sessionRecord := range expiredSessions {
 		s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)
+		if s.screenshots != nil {
+			s.screenshots.ForgetSession(sessionRecord.ID)
+		}
 		// Expiry is also a device-side control event. Stop remote processes
 		// before finalizing the task records so every client gets a chance to
 		// terminate work that is still running locally.
@@ -55,6 +58,9 @@ func (s *Service) expireOperationsAndPruneDevices() {
 		}
 	}
 	s.expireUserQuestions()
+	if s.screenshots != nil {
+		s.screenshots.Reap()
+	}
 	s.questions.Reap(s.config.TerminalRecordRetain())
 	s.expireTransfers(s.uploads.Expire(), protocol.TypeCancelFileUpload, uploadResultMessage, "file_upload_timed_out")
 	s.expireTransfers(s.downloads.Expire(), protocol.TypeCancelFileDownload, downloadResultMessage, "file_download_timed_out")

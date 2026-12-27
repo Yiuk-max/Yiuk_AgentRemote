@@ -35,6 +35,8 @@ add_library(yiuk-vision STATIC
     src/vision/apppaths.h
     src/vision/visionservice.cpp
     src/vision/visionservice.h
+    src/vision/screenshotpush.cpp
+    src/vision/screenshotpush.h
     src/vision/requestparser.cpp
     src/vision/requestparser.h
     src/vision/failure.h
@@ -128,6 +130,7 @@ qt_add_executable(yiuk-device-assist WIN32
     src/platformlink.cpp
     src/platformevents.cpp
     src/platformevents_vision.cpp
+    src/screenshotpush.cpp
     src/sessionflow.cpp
     src/activity.cpp
     src/activitypanel.cpp
@@ -268,6 +271,11 @@ if(YIUK_BUILD_TESTS)
     set_target_properties(yiuk-vision-test PROPERTIES WIN32_EXECUTABLE FALSE)
     target_link_libraries(yiuk-vision-test PRIVATE yiuk-vision)
 
+    # 截图推流纯逻辑测试：调度器、几何表、缩略图差分（不需要平台/真机桌面）。
+    qt_add_executable(yiuk-screenshotpush-test tests/screenshotpush_test.cpp)
+    set_target_properties(yiuk-screenshotpush-test PROPERTIES WIN32_EXECUTABLE FALSE)
+    target_link_libraries(yiuk-screenshotpush-test PRIVATE yiuk-vision)
+
     # UIA fixture: no synthetic keyboard or mouse input, requires an unlocked Windows desktop.
     add_executable(yiuk-windowcontrols-test tests/windowcontrols_test.cpp)
     target_link_libraries(yiuk-windowcontrols-test PRIVATE yiuk-vision)
@@ -296,7 +304,7 @@ if(YIUK_BUILD_TESTS)
     # CTest：把不依赖"看着桌面"的测试接进来（CI 上 ctest 要能跑）。
     # click-target 会真的动鼠标：拿不到前台窗口时它返回 2，CTest 按 SKIP 计（红色只在真失败时）。
     enable_testing()
-    foreach(YIUK_CTEST_TARGET yiuk-vision-test yiuk-input-test yiuk-nativeops-test yiuk-localbridge-test yiuk-browser-test yiuk-framework-test yiuk-platform-link-test)
+    foreach(YIUK_CTEST_TARGET yiuk-vision-test yiuk-screenshotpush-test yiuk-input-test yiuk-nativeops-test yiuk-localbridge-test yiuk-browser-test yiuk-framework-test yiuk-platform-link-test)
         add_test(NAME ${YIUK_CTEST_TARGET} COMMAND ${YIUK_CTEST_TARGET})
     endforeach()
     add_test(NAME yiuk-windowcontrols-test COMMAND yiuk-windowcontrols-test)

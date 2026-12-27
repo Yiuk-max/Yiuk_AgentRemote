@@ -26,6 +26,7 @@ void MainWindow::expireSessionIfNeeded(const QString &sessionId) {
 void MainWindow::cancelSessionCommands(const QString &sessionId, const QString &status) {
     if (nativeOps) nativeOps->cancelSession(sessionId);
     if (vision) vision->forgetSession(sessionId);
+    forgetScreenshotPushSession(sessionId);
     if (browser) browser->forgetSession(sessionId);
     if (userQuestion) userQuestion->cancelSession(sessionId, status == "result_unknown" ? status : QStringLiteral("cancelled"));
     QStringList requestIds;

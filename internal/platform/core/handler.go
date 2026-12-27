@@ -176,6 +176,12 @@ func (s *Service) dispatch(caller *Caller, message protocol.Message) error {
 		return s.handleTakeoverSession(caller, message)
 	case protocol.TypeCloseMySessions:
 		return s.handleCloseMySessions(caller, message)
+	case protocol.TypeScreenFrameBegin, protocol.TypeScreenFrameChunk, protocol.TypeScreenFrameUnchanged:
+		return s.handleScreenFrame(caller, message)
+	case protocol.TypeGetPushedScreenshot:
+		return s.handleGetPushedScreenshot(caller, message)
+	case protocol.TypeFetchPushedScreenshot:
+		return s.handleFetchPushedScreenshot(caller, message)
 	default:
 		return newProtocolError("UNKNOWN_MESSAGE", "unsupported message type")
 	}
@@ -218,10 +224,11 @@ func (s *Service) handleAuthenticateOperator(caller *Caller, message protocol.Me
 	}
 	s.audit.Event("player_authenticated", "connection", audit.RedactID(caller.ConnectionID), "remote", caller.RemoteAddr)
 	return s.sendResponse(caller, message, protocol.Message{
-		Type:         protocol.TypeAuthenticated,
-		ConnectionID: caller.ConnectionID,
-		BusinessType: businessType,
-		ServerTime:   time.Now().Unix(),
+		Type:               protocol.TypeAuthenticated,
+		ConnectionID:       caller.ConnectionID,
+		BusinessType:       businessType,
+		ServerCapabilities: protocol.ServerCapabilities(),
+		ServerTime:         time.Now().Unix(),
 	})
 }
 
@@ -298,14 +305,15 @@ func (s *Service) handleRegisterDevice(caller *Caller, message protocol.Message)
 
 	deviceInfo := protocolDeviceInfo(info)
 	return s.sendResponse(caller, message, protocol.Message{
-		Type:              protocol.TypeDeviceRegistered,
-		DeviceID:          info.ID,
-		DeviceName:        info.Name,
-		PasswordVersion:   info.PasswordVersion,
-		ExpiresAt:         info.PasswordExpiresAt.Unix(),
-		TemporaryPassword: generatedPassword,
-		Device:            &deviceInfo,
-		ServerTime:        time.Now().Unix(),
+		Type:               protocol.TypeDeviceRegistered,
+		DeviceID:           info.ID,
+		DeviceName:         info.Name,
+		PasswordVersion:    info.PasswordVersion,
+		ExpiresAt:          info.PasswordExpiresAt.Unix(),
+		TemporaryPassword:  generatedPassword,
+		Device:             &deviceInfo,
+		ServerCapabilities: protocol.ServerCapabilities(),
+		ServerTime:         time.Now().Unix(),
 	})
 }
 

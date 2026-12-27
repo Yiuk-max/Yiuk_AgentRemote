@@ -12,6 +12,9 @@ void MainWindow::startLocalBridge() {
     bridge->setNativeHandler([this](const QJsonObject &request, LocalBridge::NativeResponder respond) {
         runLocalNative(request, respond);
     });
+    bridge->setPushedScreenshotHandler([this](const QJsonObject &input) {
+        return localPushedScreenshotFetch(input);
+    });
     QString error;
     if (!bridge->start(&error)) {
         serviceState->setText("● 本机 MCP 桥接启动失败");
@@ -52,6 +55,8 @@ void MainWindow::loadPlatformConfig() {
     platformConfig.allowInsecure = false;
     // 能力随每次保存配置刷新：客户端升级/降级后平台看到的是当前实现，而不是旧快照。
     platformConfig.capabilities = nativeOps ? nativeOps->capabilities() : QStringList{};
+    if (!platformConfig.capabilities.contains(QStringLiteral("screen.push")))
+        platformConfig.capabilities << QStringLiteral("screen.push");
     platformConfig.clientVersion = QStringLiteral(YIUK_CLIENT_VERSION);
     platformConfig.temporaryPassword = generateTemporaryPassword(32);
     const QString storedAddress = identity.value("address").toString();
@@ -103,6 +108,8 @@ void MainWindow::savePlatformConfig() {
     platformConfig.allowInsecure = false;
     // 能力随每次保存配置刷新：客户端升级/降级后平台看到的是当前实现，而不是旧快照。
     platformConfig.capabilities = nativeOps ? nativeOps->capabilities() : QStringList{};
+    if (!platformConfig.capabilities.contains(QStringLiteral("screen.push")))
+        platformConfig.capabilities << QStringLiteral("screen.push");
     platformConfig.clientVersion = QStringLiteral(YIUK_CLIENT_VERSION);
     platform->setConfig(platformConfig);
     // 设备码、临时密码和 password_version 在同一个文件里一次提交，
@@ -185,6 +192,7 @@ void MainWindow::initializePlatformClient() {
     // 原生分发器必须先于平台配置加载：注册时要把 capabilities 报给平台。
     setupNativeOperations();
     platform = new PlatformClient(this);
+    setupScreenshotPush();
     connect(platform, &PlatformClient::stateChanged, this, [this](const QString &state) {
         updatePlatformState(state);
         // 断线只取消平台投递的请求，不重放。本机 HTTP 桥共用分发器，仍可正常回包。
