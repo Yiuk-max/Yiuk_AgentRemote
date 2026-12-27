@@ -616,6 +616,7 @@ void MainWindow::onDeviceCodeAssigned(const QString &assignedId) {
     const QString formatted = formatDeviceCode(digits);
     if (formatted == deviceCode) return;
     deviceCode = formatted;
+    if (homeDeviceCodeValue) homeDeviceCodeValue->setText(formatted);
     saveDeviceCode(digits);
     refreshDevicesPage();
     QTimer::singleShot(0, this, [this, formatted] {

@@ -88,6 +88,7 @@ private:
     QString deviceCode = loadOrCreateDeviceCode();
     QString temporaryPassword = generateTemporaryPassword(32);
     int passwordVersion = 1;
+    QLabel *homeDeviceCodeValue = nullptr;
     QLabel *passwordValue = nullptr;
     QPushButton *togglePassword = nullptr;
     bool passwordVisible = false;

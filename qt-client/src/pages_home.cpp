@@ -23,8 +23,8 @@ QWidget *MainWindow::createHomePage() {
     deviceColumn->setSpacing(9);
     deviceColumn->addWidget(makeLabel("本机设备码", "color: #758297; font-size: 13px;"));
     auto *codeRow = new QHBoxLayout;
-    auto *code = makeLabel(deviceCode, "font-size: 27px; font-weight: 500; color: #172435;");
-    codeRow->addWidget(code);
+    homeDeviceCodeValue = makeLabel(deviceCode, "font-size: 27px; font-weight: 500; color: #172435;");
+    codeRow->addWidget(homeDeviceCodeValue);
     codeRow->addSpacing(5);
     auto *copyCode = iconButton(Glyph::Copy, "复制设备码");
     codeRow->addWidget(copyCode);
