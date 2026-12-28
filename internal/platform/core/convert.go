@@ -1,12 +1,21 @@
 package core
 
 import (
+	"strings"
 	"time"
 
 	"agentremote/internal/platform/device"
 	"agentremote/internal/platform/protocol"
 	"agentremote/internal/platform/session"
 )
+
+func sanitizeOptionalSummary(value string, maxBytes int) string {
+	trimmed := strings.TrimSpace(value)
+	if len(trimmed) > maxBytes {
+		return trimmed[:maxBytes]
+	}
+	return trimmed
+}
 
 func protocolDeviceInfo(info device.Info) protocol.DeviceInfo {
 	return protocol.DeviceInfo{
@@ -20,6 +29,9 @@ func protocolDeviceInfo(info device.Info) protocol.DeviceInfo {
 		ActiveSessions:    info.ActiveSessions,
 		ClientVersion:     info.ClientVersion,
 		Capabilities:      append([]string(nil), info.Capabilities...),
+		OSVersion:         info.OSVersion,
+		MemorySize:        info.MemorySize,
+		GPUModel:          info.GPUModel,
 	}
 }
 
@@ -33,8 +45,6 @@ func protocolSessionInfo(sessionRecord *session.Session) protocol.SessionInfo {
 		Status:         string(sessionRecord.Status),
 		CreatedAt:      unixTimestampOrZero(sessionRecord.CreatedAt),
 		ExpiresAt:      unixTimestampOrZero(sessionRecord.ExpiresAt),
-		ApprovedAt:     unixTimestampOrZero(sessionRecord.ApprovedAt),
-		ClosedAt:       unixTimestampOrZero(sessionRecord.ClosedAt),
 		CloseReason:    sessionRecord.CloseReason,
 	}
 	return info

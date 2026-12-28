@@ -74,7 +74,9 @@ func (s *Service) handleRequestSession(caller *Caller, message protocol.Message)
 	} else {
 		s.notifySessionStatus(sessionRecord)
 	}
-	return s.sendResponse(caller, message, sessionMessage(protocol.TypeSessionCreated, sessionRecord, false))
+	created := sessionMessage(protocol.TypeSessionCreated, sessionRecord, false)
+	s.attachSessionDeviceInfo(&created)
+	return s.sendResponse(caller, message, created)
 }
 
 func (s *Service) handleApproveSession(caller *Caller, message protocol.Message) error {
@@ -158,6 +160,7 @@ func (s *Service) handleGetSessionStatus(caller *Caller, message protocol.Messag
 	// 批准的临时密码只回传给操作者本人，用于断线后直接重连。
 	response := sessionMessage(protocol.TypeSessionStatus, sessionRecord,
 		caller.ConnectionID == sessionRecord.OperatorConnectionID)
+	s.attachSessionDeviceInfo(&response)
 	response.ActiveSessions = s.sessions.CountOpenByDevice(sessionRecord.DeviceID)
 	return s.sendResponse(caller, message, response)
 }
@@ -181,6 +184,7 @@ func (s *Service) handleOpenSessionChannel(caller *Caller, message protocol.Mess
 	// 操作者本人拿通道时顺带拿回批准的临时密码，断线后可以直接重连。
 	response := sessionMessage(protocol.TypeSessionStatus, sessionRecord,
 		caller.ConnectionID == sessionRecord.OperatorConnectionID)
+	s.attachSessionDeviceInfo(&response)
 	return s.sendResponse(caller, message, response)
 }
 

@@ -185,6 +185,9 @@ type Message struct {
 	Arguments     json.RawMessage `json:"arguments,omitempty"`
 	ClientVersion string          `json:"client_version,omitempty"`
 	Capabilities  []string        `json:"capabilities,omitempty"`
+	OSVersion     string          `json:"os_version,omitempty"`
+	MemorySize    string          `json:"memory_size,omitempty"`
+	GPUModel      string          `json:"gpu_model,omitempty"`
 
 	// 命令：cursor 用于分页拉取输出，必须单调递增。
 	Command          string `json:"command,omitempty"`
@@ -275,6 +278,9 @@ type DeviceInfo struct {
 	// 平台只透传与校验，不假定客户端一定实现了某个能力。
 	ClientVersion string   `json:"client_version,omitempty"`
 	Capabilities  []string `json:"capabilities,omitempty"`
+	OSVersion     string   `json:"os_version,omitempty"`
+	MemorySize    string   `json:"memory_size,omitempty"`
+	GPUModel      string   `json:"gpu_model,omitempty"`
 }
 
 // SessionInfo 不用加密保密
@@ -287,9 +293,10 @@ type SessionInfo struct {
 	Status         string `json:"status"`
 	CreatedAt      int64  `json:"created_at,omitempty"`
 	ExpiresAt      int64  `json:"expires_at,omitempty"`
-	ApprovedAt     int64  `json:"approved_at,omitempty"`
-	ClosedAt       int64  `json:"closed_at,omitempty"`
 	CloseReason    string `json:"close_reason,omitempty"`
+	OSVersion      string `json:"os_version,omitempty"`
+	MemorySize     string `json:"memory_size,omitempty"`
+	GPUModel       string `json:"gpu_model,omitempty"`
 }
 
 // OutputChunk 是一个有限的 stdout/stderr 块

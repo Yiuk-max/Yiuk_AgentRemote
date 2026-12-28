@@ -83,6 +83,20 @@ func (s *Service) notifySessionStatus(sessionRecord *session.Session) {
 	}
 }
 
+// attachSessionDeviceInfo 从设备快照补充系统版本、内存大小与显卡型号（允许缺失）。
+func (s *Service) attachSessionDeviceInfo(message *protocol.Message) {
+	if message == nil || message.Session == nil || s.devices == nil {
+		return
+	}
+	info, ok := s.devices.Get(message.Session.DeviceID)
+	if !ok {
+		return
+	}
+	message.Session.OSVersion = info.OSVersion
+	message.Session.MemorySize = info.MemorySize
+	message.Session.GPUModel = info.GPUModel
+}
+
 // notifyOperatorApproval 把设备批准时交出的临时密码单独发给操作者。
 //
 // 这是唯一携带该密码的出站消息：notifySessionStatus 永远不带，
@@ -92,6 +106,7 @@ func (s *Service) notifyOperatorApproval(sessionRecord *session.Session, passwor
 		return
 	}
 	message := sessionMessage(protocol.TypeSessionStatus, sessionRecord, false)
+	s.attachSessionDeviceInfo(&message)
 	message.TemporaryPassword = password
 	s.send(sessionRecord.OperatorConnectionID, message)
 }

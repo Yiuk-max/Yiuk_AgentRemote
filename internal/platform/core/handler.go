@@ -282,6 +282,9 @@ func (s *Service) handleRegisterDevice(caller *Caller, message protocol.Message)
 		TTL:             passwordTTL,
 		ClientVersion:   message.ClientVersion,
 		Capabilities:    capabilities,
+		OSVersion:       sanitizeOptionalSummary(message.OSVersion, 128),
+		MemorySize:      sanitizeOptionalSummary(message.MemorySize, 64),
+		GPUModel:        sanitizeOptionalSummary(message.GPUModel, 128),
 	})
 	if err != nil {
 		s.audit.Warn("device_registration_failed", "device", audit.RedactID(message.DeviceID), "code", auditErrorCode(err))

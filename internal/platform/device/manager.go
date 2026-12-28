@@ -45,6 +45,9 @@ type Info struct {
 	// 不据此放宽任何授权：所有操作仍然要求已批准的会话。
 	ClientVersion string
 	Capabilities  []string
+	OSVersion     string
+	MemorySize    string
+	GPUModel      string
 }
 
 // Registration describes a device registration request.
@@ -57,6 +60,9 @@ type Registration struct {
 	TTL             time.Duration
 	ClientVersion   string
 	Capabilities    []string
+	OSVersion       string
+	MemorySize      string
+	GPUModel        string
 }
 
 type device struct {
@@ -219,6 +225,9 @@ func (m *Manager) Register(registration Registration) (Info, string, error) {
 	// 否则旧连接遗留的能力会让平台误判它“支持”某个操作。
 	existing.info.ClientVersion = registration.ClientVersion
 	existing.info.Capabilities = cloneStrings(registration.Capabilities)
+	existing.info.OSVersion = registration.OSVersion
+	existing.info.MemorySize = registration.MemorySize
+	existing.info.GPUModel = registration.GPUModel
 	existing.info.Online = false
 	existing.info.CreatedAt = now
 	existing.passwordSalt = salt
@@ -266,6 +275,9 @@ func (m *Manager) createDevice(registration Registration, requestedID string, cr
 		CreatedAt:         createdAt,
 		ClientVersion:     registration.ClientVersion,
 		Capabilities:      cloneStrings(registration.Capabilities),
+		OSVersion:         registration.OSVersion,
+		MemorySize:        registration.MemorySize,
+		GPUModel:          registration.GPUModel,
 	}
 	record.passwordSalt = salt
 	record.passwordHash = passwordHash

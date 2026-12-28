@@ -85,7 +85,7 @@ func (c *Client) requestSession(ctx context.Context, input sessionRequestOptions
 	}
 	if (status == protocol.StatusPendingApproval || status == protocol.StatusRequested) && input.WaitForApproval > 0 {
 		if c.waitForSessionDecision(ctx, sessionID, input.WaitForApproval) {
-			result["wait_timed_out"] = true
+			result["timed_out"] = true
 		} else if latest, err := c.fetchSessionStatus(ctx, sessionID); err == nil {
 			for key, value := range latest {
 				result[key] = value

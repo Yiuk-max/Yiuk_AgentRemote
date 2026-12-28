@@ -278,20 +278,29 @@ func (c *Client) cachedFinalCommandResult(sessionID, requestID string, cursor in
 	}, true
 }
 
-// sessionToolResult 将协议会话消息转换为稳定的工具返回字段。
+// sessionToolResult 将协议会话消息转换为精简稳定的工具返回字段。
 func sessionToolResult(message protocol.Message) map[string]any {
 	var result map[string]any
 	if message.Session != nil {
 		result = map[string]any{
-			"session_id":      message.Session.SessionID,
-			"device_id":       message.Session.DeviceID,
-			"status":          message.Session.Status,
-			"purpose":         message.Session.Purpose,
-			"expires_at":      message.Session.ExpiresAt,
-			"created_at":      message.Session.CreatedAt,
-			"close_reason":    message.Session.CloseReason,
-			"operator":        message.Session.Operator,
-			"operator_device": message.Session.OperatorDevice,
+			"session_id": message.Session.SessionID,
+			"device_id":  message.Session.DeviceID,
+			"status":     message.Session.Status,
+		}
+		if message.Session.ExpiresAt != 0 {
+			result["expires_at"] = message.Session.ExpiresAt
+		}
+		if message.Session.CloseReason != "" {
+			result["close_reason"] = message.Session.CloseReason
+		}
+		if message.Session.OSVersion != "" {
+			result["os_version"] = message.Session.OSVersion
+		}
+		if message.Session.MemorySize != "" {
+			result["memory_size"] = message.Session.MemorySize
+		}
+		if message.Session.GPUModel != "" {
+			result["gpu_model"] = message.Session.GPUModel
 		}
 	} else {
 		result = map[string]any{"session_id": message.SessionID, "device_id": message.DeviceID, "status": message.Status}

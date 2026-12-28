@@ -178,3 +178,59 @@ func TestAutoApproveStillRejectsWrongTemporaryPassword(t *testing.T) {
 		}
 	}
 }
+
+func TestRequestSessionAttachesDeviceHardwareInfo(t *testing.T) {
+	svc, link, deviceCaller, opCaller := newTestServiceWithAutoApprove(t, true)
+
+	// Refresh device registration with hardware summary (same password, offline first).
+	svc.devices.ForceOffline("123456789")
+	deviceCaller.Role = RoleOperator
+	deviceCaller.DeviceID = ""
+	regFrame, err := svc.codec.Encode(protocol.Message{
+		Version:           protocol.Version,
+		BusinessType:      protocol.BusinessAgentAssist,
+		Type:              protocol.TypeRegisterDevice,
+		DeviceID:          "123456789",
+		DeviceName:        "dev-pc",
+		Platform:          "windows",
+		TemporaryPassword: "0123456789abcdef0123456789abcdef",
+		PasswordVersion:   2,
+		OSVersion:         "Windows 11 Pro",
+		MemorySize:        "32 GB",
+		GPUModel:          "NVIDIA GeForce RTX 4070",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Handle(deviceCaller, regFrame); err != nil {
+		t.Fatalf("re-register device: %v", err)
+	}
+
+	reqFrame, err := svc.codec.Encode(protocol.Message{
+		Version:       protocol.Version,
+		BusinessType:  protocol.BusinessAgentAssist,
+		Type:          protocol.TypeRequestSession,
+		CorrelationID: "req-hw",
+		DeviceID:      "123456789",
+		Purpose:       "check hardware info",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Handle(opCaller, reqFrame); err != nil {
+		t.Fatalf("request_session: %v", err)
+	}
+
+	var created protocol.Message
+	for _, m := range link.messagesFor(opCaller.ConnectionID) {
+		if m.Type == protocol.TypeSessionCreated && m.CorrelationID == "req-hw" {
+			created = m
+		}
+	}
+	if created.Session == nil {
+		t.Fatalf("expected session_created with session payload")
+	}
+	if created.Session.OSVersion != "Windows 11 Pro" || created.Session.MemorySize != "32 GB" || created.Session.GPUModel != "NVIDIA GeForce RTX 4070" {
+		t.Fatalf("unexpected hardware info on session_created: %+v", created.Session)
+	}
+}
