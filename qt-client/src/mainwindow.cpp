@@ -52,9 +52,11 @@ MainWindow::MainWindow() {
             QLineEdit { border: none; background: transparent; color: #182230; font-size: 17px; selection-background-color: #b9d7ff; }
             QLineEdit#settingsField { border: 1px solid #cbd5e1; border-radius: 6px; background: #ffffff; color: #182230; font-size: 14px; padding: 8px 10px; }
             QLineEdit#settingsField:focus { border-color: #1479ed; }
-            QComboBox#settingsField { border: 1px solid #cbd5e1; border-radius: 6px; background: #ffffff; color: #182230; font-size: 14px; padding: 7px 10px; min-height: 20px; }
-            QComboBox#settingsField:focus { border-color: #1479ed; }
-            QComboBox#settingsField::drop-down { border: none; width: 28px; }
+            QComboBox#settingsField { border: 1px solid #cbd5e1; border-radius: 6px; background: #ffffff; color: #182230; font-size: 14px; padding: 0 32px 0 12px; min-height: 32px; }
+            QComboBox#settingsField:hover { border-color: #94a3b8; }
+            QComboBox#settingsField:focus, QComboBox#settingsField:on { border-color: #1479ed; }
+            QComboBox#settingsField::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 30px; border: none; background: transparent; border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+            QComboBox#settingsField::down-arrow { image: url(:/icons/chevron-down.svg); width: 14px; height: 14px; }
             QScrollArea#settingsScroll { border: none; background: transparent; }
             /* Read-only lists and long Agent questions share one thin scrollbar;
                the Fusion default renders as a heavy dark strip on white cards. */
@@ -110,9 +112,39 @@ MainWindow::MainWindow() {
             QMenu::item { padding: 7px 20px; border-radius: 6px; color: #263446; font-size: 13px; }
             QMenu::item:selected { background: #e8f1fd; color: #126fe0; }
             QMenu::separator { height: 1px; background: #eef1f5; margin: 4px 8px; }
-            QComboBox QAbstractItemView { background: #ffffff; border: 1px solid #e1e7ef; border-radius: 8px; padding: 4px; outline: 0; selection-background-color: #e8f1fd; selection-color: #126fe0; }
+            QComboBox QAbstractItemView { background: #ffffff; border: 1px solid #d5dde8; border-radius: 8px; padding: 4px; outline: 0; selection-background-color: #e8f1fd; selection-color: #126fe0; }
+            QComboBox QAbstractItemView::item { padding: 6px 10px; min-height: 24px; border-radius: 5px; color: #263446; }
+            QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected { background: #e8f1fd; color: #126fe0; }
         )");
 
+    loadSessionState();
+    buildMainUi(0);
+    userQuestion = new UserQuestion(this);
+    connect(userQuestion, &UserQuestion::finished, this, [this](const QJsonObject &reply) {
+        const QString id = reply.value("request_id").toString();
+        const auto session = sessions.value(reply.value("session_id").toString());
+        const QString status = session.value("status").toString();
+        const QString replyStatus = reply.value("status").toString();
+        if (platformQuestionIds.remove(id) && platform && platform->isConnected() &&
+            (status == "active" || status == "approved") &&
+            session.value("expires_at_ms").toInteger() > QDateTime::currentMSecsSinceEpoch() &&
+            (replyStatus == "answered" || replyStatus == "cancelled"))
+            platform->sendUserReply(reply);
+        appendActivity(reply.value("session_id").toString(),
+            yiuk::i18n::text(QStringLiteral("用户询问结束：%1"), QStringLiteral("User question finished: %1")).arg(reply.value("status").toString()));
+    });
+    setupSystemTray();
+    initializePlatformClient();
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { stopLocalPlatformProcesses(); });
+}
+
+
+void MainWindow::buildMainUi(int initialPage) {
+    if (sessionTimer) {
+        sessionTimer->stop();
+        sessionTimer->deleteLater();
+        sessionTimer = nullptr;
+    }
     auto *root = new QFrame;
     root->setObjectName("root");
     auto *layout = new QHBoxLayout(root);
@@ -126,7 +158,6 @@ MainWindow::MainWindow() {
     contentLayout->setContentsMargins(0, 0, 0, 0);
     contentLayout->setSpacing(0);
     contentLayout->addWidget(new TitleBar(content));
-    loadSessionState();
     pages = new QStackedWidget;
     pages->addWidget(createHomePage());
     pages->addWidget(createDocsPage());
@@ -142,23 +173,60 @@ MainWindow::MainWindow() {
     contentLayout->addWidget(statusFooter);
     layout->addWidget(content, 1);
     setCentralWidget(root);
-    userQuestion = new UserQuestion(this);
-    connect(userQuestion, &UserQuestion::finished, this, [this](const QJsonObject &reply) {
-        const QString id = reply.value("request_id").toString();
-        const auto session = sessions.value(reply.value("session_id").toString());
-        const QString status = session.value("status").toString();
-        const QString replyStatus = reply.value("status").toString();
-        if (platformQuestionIds.remove(id) && platform && platform->isConnected() &&
-            (status == "active" || status == "approved") &&
-            session.value("expires_at_ms").toInteger() > QDateTime::currentMSecsSinceEpoch() &&
-            (replyStatus == "answered" || replyStatus == "cancelled"))
-            platform->sendUserReply(reply);
-        appendActivity(reply.value("session_id").toString(),
-            QStringLiteral("用户询问结束：%1").arg(reply.value("status").toString()));
-    });
-    setupSystemTray();
-    initializePlatformClient();
-    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { stopLocalPlatformProcesses(); });
+    showPage(qBound(0, initialPage, pages->count() - 1));
+}
+
+
+void MainWindow::rebuildUiForLanguage() {
+    const int currentPage = pages ? pages->currentIndex() : 3;
+    buildMainUi(currentPage);
+    if (platform) {
+        const PlatformClient::Config cfg = platform->config();
+        if (platformAddress) {
+            const QSignalBlocker block(platformAddress);
+            platformAddress->setText(cfg.address);
+        }
+        if (platformTls) {
+            const QSignalBlocker block(platformTls);
+            platformTls->setChecked(cfg.tls);
+        }
+        writeMcpPlatformClientConfig(cfg);
+    }
+    if (passwordValue) {
+        passwordValue->setText(passwordVisible ? formatTemporaryPassword(temporaryPassword) : "********");
+    }
+    if (togglePassword) {
+        const QSignalBlocker block(togglePassword);
+        togglePassword->setChecked(passwordVisible);
+        togglePassword->setIcon(QIcon(passwordVisible ? QStringLiteral(":/icons/eye-open.svg")
+                                                      : QStringLiteral(":/icons/eye-closed.svg")));
+        togglePassword->setToolTip(passwordVisible
+            ? yiuk::i18n::text(QStringLiteral("隐藏密码"), QStringLiteral("Hide password"))
+            : yiuk::i18n::text(QStringLiteral("显示密码"), QStringLiteral("Show password")));
+    }
+    refreshTrayMenu();
+    refreshPlatformUi();
+    refreshSessionViews();
+    refreshOpenActivityPanel();
+}
+
+
+void MainWindow::refreshTrayMenu() {
+    if (trayOpenAction) {
+        trayOpenAction->setText(yiuk::i18n::text(QStringLiteral("打开主窗口"), QStringLiteral("Open Main Window")));
+    }
+    if (trayActivityAction) {
+        trayActivityAction->setText(yiuk::i18n::text(QStringLiteral("远程协助活动"), QStringLiteral("Remote Assistance Activity")));
+    }
+    if (trayQuitAction) {
+        trayQuitAction->setText(yiuk::i18n::text(QStringLiteral("退出"), QStringLiteral("Quit")));
+    }
+    if (trayIcon && platform) {
+        trayIcon->setToolTip(platform->isConnected()
+            ? QStringLiteral("Yiuk Device Assist")
+            : yiuk::i18n::text(QStringLiteral("Yiuk Device Assist — 平台未连接"),
+                               QStringLiteral("Yiuk Device Assist — Disconnected")));
+    }
 }
 
 
@@ -167,12 +235,12 @@ void MainWindow::setupSystemTray() {
     trayIcon = new QSystemTrayIcon(QIcon(QStringLiteral(":/icons/tray.ico")), this);
     trayIcon->setToolTip("Yiuk Device Assist");
     auto *menu = new QMenu(this);
-    auto *open = menu->addAction("打开主窗口");
-    auto *activity = menu->addAction("远程协助活动");
-    auto *quit = menu->addAction("退出");
-    connect(open, &QAction::triggered, this, [this] { showMainWindow(); });
-    connect(activity, &QAction::triggered, this, [this] { openOrActivateActivityPanel(); });
-    connect(quit, &QAction::triggered, this, [this] {
+    trayOpenAction = menu->addAction(yiuk::i18n::text(QStringLiteral("打开主窗口"), QStringLiteral("Open Main Window")));
+    trayActivityAction = menu->addAction(yiuk::i18n::text(QStringLiteral("远程协助活动"), QStringLiteral("Remote Assistance Activity")));
+    trayQuitAction = menu->addAction(yiuk::i18n::text(QStringLiteral("退出"), QStringLiteral("Quit")));
+    connect(trayOpenAction, &QAction::triggered, this, [this] { showMainWindow(); });
+    connect(trayActivityAction, &QAction::triggered, this, [this] { openOrActivateActivityPanel(); });
+    connect(trayQuitAction, &QAction::triggered, this, [this] {
         if (trayIcon) trayIcon->hide();
         qApp->quit();
     });
@@ -282,23 +350,23 @@ QWidget *MainWindow::createSidebar() {
     avatar->setFixedSize(50, 50);
     avatar->setPixmap(QIcon(QStringLiteral(":/icons/app.ico")).pixmap(50, 50));
     layout->addWidget(avatar, 0, Qt::AlignHCenter);
-    layout->addWidget(makeLabel("本机设备", "font-size: 14px; font-weight: 600;"), 0, Qt::AlignHCenter);
+    layout->addWidget(makeLabel(yiuk::i18n::text(QStringLiteral("本机设备"), QStringLiteral("This Device")), "font-size: 14px; font-weight: 600;"), 0, Qt::AlignHCenter);
     QString osLabel = QSysInfo::prettyProductName().trimmed();
     if (osLabel.isEmpty()) {
         osLabel = QStringLiteral("Windows");
     } else if (!osLabel.startsWith(QLatin1String("Windows"), Qt::CaseInsensitive)) {
         osLabel = QStringLiteral("Windows ") + osLabel;
     }
-    auto *osInfoLabel = makeLabel(QStringLiteral("%1 · 当前用户").arg(osLabel), "font-size: 11px; color: #8490a0;");
+    auto *osInfoLabel = makeLabel(yiuk::i18n::text(QStringLiteral("%1 · 当前用户"), QStringLiteral("%1 · Current user")).arg(osLabel), "font-size: 11px; color: #8490a0;");
     osInfoLabel->setWordWrap(true);
     osInfoLabel->setAlignment(Qt::AlignCenter);
     layout->addWidget(osInfoLabel, 0, Qt::AlignHCenter);
     layout->addSpacing(18);
 
-    navHome = navButton("主页", Glyph::Home, true);
-    navDocs = navButton("使用文档", Glyph::Doc);
-    navHistory = navButton("会话记录", Glyph::History);
-    navSettings = navButton("设置", Glyph::Settings);
+    navHome = navButton(yiuk::i18n::text(QStringLiteral("主页"), QStringLiteral("Home")), Glyph::Home, true);
+    navDocs = navButton(yiuk::i18n::text(QStringLiteral("使用文档"), QStringLiteral("Docs")), Glyph::Doc);
+    navHistory = navButton(yiuk::i18n::text(QStringLiteral("会话记录"), QStringLiteral("Sessions")), Glyph::History);
+    navSettings = navButton(yiuk::i18n::text(QStringLiteral("设置"), QStringLiteral("Settings")), Glyph::Settings);
     layout->addWidget(navHome);
     layout->addWidget(navDocs);
     layout->addWidget(navHistory);
@@ -308,10 +376,10 @@ QWidget *MainWindow::createSidebar() {
     connect(navHistory, &QPushButton::clicked, this, [this] { refreshSessionsPage(); showPage(2); });
     connect(navSettings, &QPushButton::clicked, this, [this] { showPage(3); });
     layout->addSpacing(14);
-    layout->addWidget(makeLabel("连接状态", "font-size: 12px; font-weight: 600; color: #69788d; padding: 8px 5px 2px;"));
-    mcpState = makeLabel("MCP：启动中", "font-size: 11px; color: #687588; padding: 2px 5px;");
-    platformState = makeLabel("平台：未连接", "font-size: 11px; color: #687588; padding: 2px 5px;");
-    deviceState = makeLabel("设备：未注册", "font-size: 11px; color: #687588; padding: 2px 5px;");
+    layout->addWidget(makeLabel(yiuk::i18n::text(QStringLiteral("连接状态"), QStringLiteral("Connection Status")), "font-size: 12px; font-weight: 600; color: #69788d; padding: 8px 5px 2px;"));
+    mcpState = makeLabel(yiuk::i18n::text(QStringLiteral("MCP：启动中"), QStringLiteral("MCP: Starting")), "font-size: 11px; color: #687588; padding: 2px 5px;");
+    platformState = makeLabel(yiuk::i18n::text(QStringLiteral("平台：未连接"), QStringLiteral("Platform: Disconnected")), "font-size: 11px; color: #687588; padding: 2px 5px;");
+    deviceState = makeLabel(yiuk::i18n::text(QStringLiteral("设备：未注册"), QStringLiteral("Device: Unregistered")), "font-size: 11px; color: #687588; padding: 2px 5px;");
     layout->addWidget(mcpState);
     layout->addWidget(platformState);
     layout->addWidget(deviceState);
@@ -464,7 +532,7 @@ QString MainWindow::sessionConnectorCode(const QJsonObject &session) const {
 
 QString MainWindow::sessionTargetCode(const QJsonObject &session) const {
     const QString code = sessionCodeText(session.value("device_id").toString());
-    return code.isEmpty() ? QStringLiteral("未提供设备码") : code;
+    return code.isEmpty() ? yiuk::i18n::text(QStringLiteral("未提供设备码"), QStringLiteral("No device code")) : code;
 }
 
 
@@ -476,7 +544,7 @@ void MainWindow::refreshSessionsPage() {
         return sessionCreatedMs(sessions.value(left)) > sessionCreatedMs(sessions.value(right));
     });
     if (ids.isEmpty()) {
-        sessionsListLayout->addWidget(makeLabel("暂无会话记录。", "color: #69788d; font-size: 13px; padding: 10px 2px;"));
+        sessionsListLayout->addWidget(makeLabel(yiuk::i18n::text(QStringLiteral("暂无会话记录。"), QStringLiteral("No session records yet.")), "color: #69788d; font-size: 13px; padding: 10px 2px;"));
         sessionsListLayout->addStretch(1);
         return;
     }
@@ -491,8 +559,10 @@ void MainWindow::refreshSessionsPage() {
         auto *layout = new QVBoxLayout(row);
         layout->setContentsMargins(14, 7, 14, 7);
         layout->setSpacing(3);
-        auto *codes = makeLabel(QString("连接者 %1   →   被连接者 %2")
-            .arg(connector.isEmpty() ? "未提供设备码" : connector, target),
+        const QString missingCode = yiuk::i18n::text(QStringLiteral("未提供设备码"), QStringLiteral("No device code"));
+        auto *codes = makeLabel(yiuk::i18n::text(QStringLiteral("连接者 %1   →   被连接者 %2"),
+                                                 QStringLiteral("Connector %1   →   Target %2"))
+            .arg(connector.isEmpty() ? missingCode : connector, target),
             "font-size: 14px; font-weight: 650; color: #263446;");
         codes->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         codes->setCursor(Qt::IBeamCursor);
@@ -529,8 +599,9 @@ void MainWindow::onDeviceCodeAssigned(const QString &assignedId) {
     if (homeDeviceCodeValue) homeDeviceCodeValue->setText(formatted);
     saveDeviceCode(digits);
     QTimer::singleShot(0, this, [this, formatted] {
-        showInfoMessage(this, QStringLiteral("设备码已更新"),
-                        QStringLiteral("本机设备码现为 %1，请告知需要连接本机的人。").arg(formatted));
+        showInfoMessage(this, yiuk::i18n::text(QStringLiteral("设备码已更新"), QStringLiteral("Device Code Updated")),
+                        yiuk::i18n::text(QStringLiteral("本机设备码现为 %1，请告知需要连接本机的人。"),
+                                         QStringLiteral("This device's code is now %1. Share it with anyone who needs to connect.")).arg(formatted));
     });
 }
 

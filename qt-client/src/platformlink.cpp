@@ -103,6 +103,29 @@ QString MainWindow::mcpSetupPromptText() const {
     const QString readmeFile = QDir::toNativeSeparators(
         QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("README.txt")));
     const QString mcpExeJson = QDir::fromNativeSeparators(mcpExecutablePath());
+    if (yiuk::i18n::isEnglish()) {
+        return QStringLiteral(
+            "Please help me connect Yiuk Device Assist (a remote control app for AI Agents) to this Agent.\n\n"
+            "1. Installation directory\n"
+            "%1\n\n"
+            "2. Key files and docs\n"
+            "- MCP Server executable (yiuk-mcp.exe, must stay in the install directory): %2\n"
+            "- Platform client config (platform-client.json, maintained by the client): %3\n"
+            "- Agent operating rules (AGENTS.md, must read and follow first): %4\n"
+            "- Agent usage guide (AGENT_GUIDE.md, recommended): %5\n"
+            "- App README (README.txt): %6\n"
+            "- Sibling executables: yiuk-device-assist.exe (main app), yiuk-activity-panel.exe (floating Dock, launched automatically)\n\n"
+            "3. Setup steps\n"
+            "1. Verify %1 contains yiuk-mcp.exe, AGENTS.md, and AGENT_GUIDE.md. Do not copy or move yiuk-mcp.exe.\n"
+            "2. Register this stdio MCP server using the Agent's config mechanism (recommended name: yiuk, empty args):\n"
+            "   {\"mcpServers\":{\"yiuk\":{\"command\":\"%7\",\"args\":[]}}}\n"
+            "3. Connection settings are automatically written to %3 (platform-client.json) when switching between Remote Mode and Local Mode (127.0.0.1:29564, auto-approve). Do not manually alter address, credentials, or TLS settings.\n"
+            "4. Read AGENTS.md and AGENT_GUIDE.md, verify config syntax, and tell me how to restart/reload the Agent.\n\n"
+            "4. Capabilities\n"
+            "Devices & sessions (list_devices, get_device_status, request_connection, get_session_status, close_session, takeover_session), commands & files (run_command, execute_command, get_command_result, cancel_command, download_file, upload_file, list_dir, stat_path), window & desktop control (list_windows, inspect_window, act_on_element, run_steps, take_screenshot, click, type_text, press_keys, find_on_screen, click_target), browser CDP (browser_open, browser_targets, browser_snapshot, browser_act), and human-in-the-loop (ask_user, get_user_reply).\n"
+            "Note: Do not share the data directory containing identity.json."
+        ).arg(installDir, sourceExe, clientConfig, agentRules, agentGuide, readmeFile, mcpExeJson);
+    }
     return QStringLiteral(
         "请帮我把 Yiuk Device Assist（一个面向 Agent 的远控软件）接入当前 Agent。\n\n"
         "一、软件安装位置\n"
@@ -133,7 +156,9 @@ bool MainWindow::writeMcpPlatformClientConfig(const PlatformClient::Config &plat
     const auto mark = [this](bool ok) {
         if (!mcpState) return ok;
     if (mcpState) {
-        mcpState->setText(ok ? QStringLiteral("MCP：配置就绪") : QStringLiteral("MCP：配置写入失败"));
+        mcpState->setText(ok
+            ? yiuk::i18n::text(QStringLiteral("MCP：配置就绪"), QStringLiteral("MCP: Ready"))
+            : yiuk::i18n::text(QStringLiteral("MCP：配置写入失败"), QStringLiteral("MCP: Config error")));
         mcpState->setStyleSheet(ok ? "font-size: 11px; color: #16825d; padding: 2px 5px;"
                                    : "font-size: 11px; color: #b42318; padding: 2px 5px;");
     }
@@ -161,8 +186,8 @@ bool MainWindow::writeMcpPlatformClientConfig(const PlatformClient::Config &plat
 
 
 void MainWindow::copyMcpSetupPrompt() {
-    copyToClipboard(mcpSetupPromptText(), "MCP 安装提示词已复制");
-    showStatusMessage("已复制 MCP 安装提示词", 4000);
+    copyToClipboard(mcpSetupPromptText(), yiuk::i18n::text(QStringLiteral("MCP 安装提示词已复制"), QStringLiteral("MCP setup prompt copied")));
+    showStatusMessage(yiuk::i18n::text(QStringLiteral("已复制 MCP 安装提示词"), QStringLiteral("MCP setup prompt copied")), 4000);
 }
 
 
@@ -265,15 +290,22 @@ void MainWindow::initializePlatformClient() {
     connect(platform, &PlatformClient::certificateUntrusted, this,
             [this](const QString &fingerprint, const QString &subject, const QString &details, bool changed) {
         // 无边框安全提示使用共用的白色底板；琥珀色横幅沿用设置页的警告样式
-        YiukDialog dialog(this, changed ? QStringLiteral("服务器证书已变更") : QStringLiteral("服务器证书不受信任"));
+        YiukDialog dialog(this, changed
+            ? yiuk::i18n::text(QStringLiteral("服务器证书已变更"), QStringLiteral("Server Certificate Changed"))
+            : yiuk::i18n::text(QStringLiteral("服务器证书不受信任"), QStringLiteral("Untrusted Server Certificate")));
         dialog.setFixedWidth(560);
-        auto *banner = makeLabel(changed ? QStringLiteral("服务器证书与之前记录的不一致，可能存在中间人攻击。")
-                                         : QStringLiteral("服务器使用了自签名证书，系统无法验证其身份。"),
+        auto *banner = makeLabel(changed
+                                     ? yiuk::i18n::text(QStringLiteral("服务器证书与之前记录的不一致，可能存在中间人攻击。"),
+                                                        QStringLiteral("The server certificate differs from the previously pinned one. A man-in-the-middle attack may be in progress."))
+                                     : yiuk::i18n::text(QStringLiteral("服务器使用了自签名证书，系统无法验证其身份。"),
+                                                        QStringLiteral("The server uses a self-signed certificate that Windows cannot verify.")),
                                  "font-size: 12px; color: #8a5b14; background: #fff6e5; "
                                  "border: 1px solid #f3dfb0; border-radius: 6px; padding: 7px 9px;");
         banner->setWordWrap(true);
         dialog.content()->addWidget(banner);
-        auto *detailsLabel = makeLabel(QString("证书名称：%1\nSHA-256 指纹：%2\n\n%3\n\n仅当你能确认这是自己的服务器时，才选择“信任此证书”。")
+        auto *detailsLabel = makeLabel(yiuk::i18n::text(
+                QStringLiteral("证书名称：%1\nSHA-256 指纹：%2\n\n%3\n\n仅当你能确认这是自己的服务器时，才选择“信任此证书”。"),
+                QStringLiteral("Subject: %1\nSHA-256 Fingerprint: %2\n\n%3\n\nOnly trust this certificate if you confirm it belongs to your server."))
             .arg(subject, fingerprint, details),
             "font-size: 12px; color: #49566a;");
         detailsLabel->setTextFormat(Qt::PlainText);
@@ -281,8 +313,8 @@ void MainWindow::initializePlatformClient() {
         detailsLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
         dialog.content()->addWidget(detailsLabel);
         dialog.content()->addStretch();
-        auto *cancel = dialog.addButton(QStringLiteral("取消"));
-        auto *trust = dialog.addButton(QStringLiteral("信任此证书"), YiukDialog::ButtonKind::Primary);
+        auto *cancel = dialog.addButton(yiuk::i18n::text(QStringLiteral("取消"), QStringLiteral("Cancel")));
+        auto *trust = dialog.addButton(yiuk::i18n::text(QStringLiteral("信任此证书"), QStringLiteral("Trust Certificate")), YiukDialog::ButtonKind::Primary);
         (changed ? cancel : trust)->setDefault(true);
         QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
         QObject::connect(trust, &QPushButton::clicked, &dialog, &QDialog::accept);
@@ -291,7 +323,7 @@ void MainWindow::initializePlatformClient() {
         const int result = dialog.exec();
         certificateDialog = nullptr;
         if (result != QDialog::Accepted) {
-            showStatusMessage("已取消连接：服务器证书未被信任", 5000);
+            showStatusMessage(yiuk::i18n::text(QStringLiteral("已取消连接：服务器证书未被信任"), QStringLiteral("Connection cancelled: certificate not trusted")), 5000);
             return;
         }
         PlatformClient::Config platformConfig = platform->config();
@@ -303,7 +335,9 @@ void MainWindow::initializePlatformClient() {
     loadPlatformConfig();
     if (!platform->config().address.isEmpty()) {
         const bool startedLocal = isLocalMode() && ensureLocalPlatformRunning();
-        showStatusMessage(isLocalMode() ? "正在连接本地平台…" : "正在连接平台…", 3000);
+        showStatusMessage(isLocalMode()
+            ? yiuk::i18n::text(QStringLiteral("正在连接本地平台…"), QStringLiteral("Connecting to local platform…"))
+            : yiuk::i18n::text(QStringLiteral("正在连接平台…"), QStringLiteral("Connecting to platform…")), 3000);
         // 等窗口首帧渲染后再连接，避免启动时 TLS 握手与证书弹框抢在界面出现前；
         // 若刚拉起本地后端进程，留出 350ms 让网关监听就绪。
         QTimer::singleShot(startedLocal ? 350 : 0, this, [this] {
@@ -383,12 +417,24 @@ void MainWindow::refreshPlatformUi() {
     const bool connected = state == "connected";
     const bool connecting = state == "connecting" || state == "authenticating";
     if (platformState) {
-        platformState->setText(connected ? "平台：已连接" : (connecting ? "平台：连接中" : "平台：未连接"));
+        platformState->setText(connected
+            ? yiuk::i18n::text(QStringLiteral("平台：已连接"), QStringLiteral("Platform: Connected"))
+            : (connecting
+                ? yiuk::i18n::text(QStringLiteral("平台：连接中"), QStringLiteral("Platform: Connecting"))
+                : yiuk::i18n::text(QStringLiteral("平台：未连接"), QStringLiteral("Platform: Disconnected"))));
         platformState->setStyleSheet(connected ? "font-size: 11px; color: #16825d; padding: 2px 5px;"
                                                : "font-size: 11px; color: #687588; padding: 2px 5px;");
     }
-    if (deviceState) deviceState->setText(connected ? "设备：平台在线" : "设备：未注册");
-    if (platformConnectButton) platformConnectButton->setText(connected || connecting ? "断开平台" : "连接平台");
+    if (deviceState) {
+        deviceState->setText(connected
+            ? yiuk::i18n::text(QStringLiteral("设备：平台在线"), QStringLiteral("Device: Online"))
+            : yiuk::i18n::text(QStringLiteral("设备：未注册"), QStringLiteral("Device: Unregistered")));
+    }
+    if (platformConnectButton) {
+        platformConnectButton->setText(connected || connecting
+            ? yiuk::i18n::text(QStringLiteral("断开平台"), QStringLiteral("Disconnect"))
+            : yiuk::i18n::text(QStringLiteral("连接平台"), QStringLiteral("Connect")));
+    }
     refreshPlatformModeUi();
 }
 
@@ -406,11 +452,15 @@ void MainWindow::refreshPlatformModeUi() {
     const bool local = isLocalMode();
     if (platformModeLabel) {
         platformModeLabel->setText(local
-            ? QStringLiteral("本地模式（127.0.0.1:29564 · 自动批准会话）")
-            : QStringLiteral("远程模式（TLS · 需临时密码或人工批准）"));
+            ? yiuk::i18n::text(QStringLiteral("本地模式（127.0.0.1:29564 · 自动批准会话）"),
+                               QStringLiteral("Local Mode (127.0.0.1:29564 · Auto-approve)"))
+            : yiuk::i18n::text(QStringLiteral("远程模式（TLS · 需临时密码或人工批准）"),
+                               QStringLiteral("Remote Mode (TLS · Password or approval)")));
     }
     if (platformModeButton) {
-        platformModeButton->setText(local ? QStringLiteral("切换到远程模式") : QStringLiteral("切换到本地模式"));
+        platformModeButton->setText(local
+            ? yiuk::i18n::text(QStringLiteral("切换到远程模式"), QStringLiteral("Switch to Remote Mode"))
+            : yiuk::i18n::text(QStringLiteral("切换到本地模式"), QStringLiteral("Switch to Local Mode")));
     }
 }
 
@@ -463,15 +513,16 @@ void MainWindow::switchPlatformMode(bool localMode) {
 
     if (localMode) {
         const bool started = ensureLocalPlatformRunning();
-        showStatusMessage(started ? QStringLiteral("已切换到本地模式并启动本机平台…")
-                                  : QStringLiteral("已切换到本地模式（127.0.0.1:29564）"),
+        showStatusMessage(started
+            ? yiuk::i18n::text(QStringLiteral("已切换到本地模式并启动本机平台…"), QStringLiteral("Switched to Local Mode; starting local platform…"))
+            : yiuk::i18n::text(QStringLiteral("已切换到本地模式（127.0.0.1:29564）"), QStringLiteral("Switched to Local Mode (127.0.0.1:29564)")),
                           4000);
         QTimer::singleShot(started ? 450 : 50, this, [this] {
             if (platform) platform->connectToPlatform();
         });
     } else {
         stopLocalPlatformProcesses();
-        showStatusMessage(QStringLiteral("已切换到远程模式，正在连接平台…"), 3000);
+        showStatusMessage(yiuk::i18n::text(QStringLiteral("已切换到远程模式，正在连接平台…"), QStringLiteral("Switched to Remote Mode; connecting…")), 3000);
         QTimer::singleShot(50, this, [this] {
             if (platform) platform->connectToPlatform();
         });

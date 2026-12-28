@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "apphelpers.h"
+#include "i18n.h"
 
 #include <QApplication>
 #include <QDir>
@@ -25,6 +26,7 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     app.setApplicationName("Yiuk Device Assist");
     app.setOrganizationName("Yiuk");
+    yiuk::i18n::loadLanguage();
     // Inherited by the main window and dialogs, including the Windows taskbar.
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/app.ico")));
 

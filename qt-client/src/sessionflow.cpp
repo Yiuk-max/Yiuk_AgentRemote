@@ -55,15 +55,17 @@ void MainWindow::refreshPendingRequests() {
         auto *row = new QHBoxLayout(card);
         row->setContentsMargins(12, 9, 10, 9);
         const qint64 remaining = qMax<qint64>(0, (static_cast<qint64>(session.value("expires_at_ms").toDouble()) - QDateTime::currentMSecsSinceEpoch()) / 1000);
-        const QString details = QString("请求者：%1  ·  来源：%2\n请求时间：%3  ·  剩余：%4 秒\n用途：%5")
+        const QString details = yiuk::i18n::text(
+                QStringLiteral("请求者：%1  ·  来源：%2\n请求时间：%3  ·  剩余：%4 秒\n用途：%5"),
+                QStringLiteral("Requester: %1  ·  Source: %2\nRequested: %3  ·  Remaining: %4s\nPurpose: %5"))
             .arg(session.value("requester").toString(), session.value("source_device").toString(),
                  session.value("created_at").toString(), QString::number(remaining),
                  session.value("purpose").toString());
         auto *text = makeLabel(details, "color: #49566a; font-size: 12px;");
         text->setWordWrap(true);
         row->addWidget(text, 1);
-        auto *approve = makePrimaryButton(QStringLiteral("批准"), 32);
-        auto *reject = makeButton(QStringLiteral("拒绝"));
+        auto *approve = makePrimaryButton(yiuk::i18n::text(QStringLiteral("批准"), QStringLiteral("Approve")), 32);
+        auto *reject = makeButton(yiuk::i18n::text(QStringLiteral("拒绝"), QStringLiteral("Reject")));
         reject->setObjectName("subtle");
         row->addWidget(approve);
         row->addWidget(reject);
@@ -81,11 +83,13 @@ void MainWindow::showApprovalDialog(const QString &sessionId) {
     if (sessions.value(sessionId).value("status").toString() != "pending_approval") return;
     const QJsonObject session = sessions.value(sessionId);
     // 无边框的蓝白色批准窗口：标题栏和按钮与主窗口一致，不使用 Windows 原生对话框边框
-    YiukDialog dialog(this, QStringLiteral("远程协助授权"));
+    YiukDialog dialog(this, yiuk::i18n::text(QStringLiteral("远程协助授权"), QStringLiteral("Remote Assistance Authorization")));
     dialog.setFixedWidth(560);
-    dialog.content()->addWidget(makeLabel(QStringLiteral("Agent 请求远程协助权限"),
+    dialog.content()->addWidget(makeLabel(yiuk::i18n::text(QStringLiteral("Agent 请求远程协助权限"), QStringLiteral("An Agent is requesting remote access")),
                                           "font-size: 15px; font-weight: 650; color: #263446;"));
-    auto *details = makeLabel(QString("请求者：%1\n来源设备：%2\n请求时间：%3\n用途：%4\n有效期至：%5\n\n批准后，Agent 可在当前用户权限内执行命令和读写文件，这不是沙箱；请求者身份未经远程验证。")
+    auto *details = makeLabel(yiuk::i18n::text(
+            QStringLiteral("请求者：%1\n来源设备：%2\n请求时间：%3\n用途：%4\n有效期至：%5\n\n批准后，Agent 可在当前用户权限内执行命令和读写文件，这不是沙箱；请求者身份未经远程验证。"),
+            QStringLiteral("Requester: %1\nSource device: %2\nRequested at: %3\nPurpose: %4\nExpires at: %5\n\nOnce approved, the Agent can run commands and read/write files with your current user permissions (not sandboxed)."))
         .arg(session.value("requester").toString(), session.value("source_device").toString(),
              session.value("created_at").toString(), session.value("purpose").toString(),
              session.value("expires_at").toString()),
@@ -95,8 +99,8 @@ void MainWindow::showApprovalDialog(const QString &sessionId) {
     details->setTextInteractionFlags(Qt::TextSelectableByMouse);
     dialog.content()->addWidget(details);
     dialog.content()->addStretch();
-    auto *reject = dialog.addButton(QStringLiteral("拒绝"));
-    auto *approve = dialog.addButton(QStringLiteral("批准本次会话"), YiukDialog::ButtonKind::Primary);
+    auto *reject = dialog.addButton(yiuk::i18n::text(QStringLiteral("拒绝"), QStringLiteral("Reject")));
+    auto *approve = dialog.addButton(yiuk::i18n::text(QStringLiteral("批准本次会话"), QStringLiteral("Approve Session")), YiukDialog::ButtonKind::Primary);
     approve->setDefault(true);
     QObject::connect(reject, &QPushButton::clicked, &dialog, &QDialog::reject);
     QObject::connect(approve, &QPushButton::clicked, &dialog, &QDialog::accept);
@@ -147,17 +151,19 @@ void MainWindow::refreshActiveSessions() {
         auto *column = new QVBoxLayout(card);
         column->setContentsMargins(13, 11, 13, 11);
         auto *titleRow = new QHBoxLayout;
-        titleRow->addWidget(makeLabel("活跃会话", "font-size: 14px; font-weight: 650; color: #185c3b;"));
+        titleRow->addWidget(makeLabel(yiuk::i18n::text(QStringLiteral("活跃会话"), QStringLiteral("Active Session")), "font-size: 14px; font-weight: 650; color: #185c3b;"));
         titleRow->addStretch();
-        auto *viewActivity = makeButton("查看活动");
+        auto *viewActivity = makeButton(yiuk::i18n::text(QStringLiteral("查看活动"), QStringLiteral("View Activity")));
         viewActivity->setObjectName("subtle");
         titleRow->addWidget(viewActivity);
-        auto *stop = makeDangerButton(QStringLiteral("立即停止会话"));
+        auto *stop = makeDangerButton(yiuk::i18n::text(QStringLiteral("立即停止会话"), QStringLiteral("Stop Session")));
         titleRow->addWidget(stop);
         column->addLayout(titleRow);
         const qint64 remainingSeconds = qMax<qint64>(0, (static_cast<qint64>(session.value("expires_at_ms").toDouble()) - QDateTime::currentMSecsSinceEpoch()) / 1000);
         const QString remaining = QString("%1:%2").arg(remainingSeconds / 60, 2, 10, QLatin1Char('0')).arg(remainingSeconds % 60, 2, 10, QLatin1Char('0'));
-        auto *details = makeLabel(QString("操作者：%1  ·  来源设备：%2\n开始时间：%3  ·  剩余时间：%4\n任务：%5")
+        auto *details = makeLabel(yiuk::i18n::text(
+                QStringLiteral("操作者：%1  ·  来源设备：%2\n开始时间：%3  ·  剩余时间：%4\n任务：%5"),
+                QStringLiteral("Operator: %1  ·  Source device: %2\nStarted: %3  ·  Remaining: %4\nTask: %5"))
             .arg(session.value("requester").toString(), session.value("source_device").toString(),
                  session.value("decided_at").toString(), remaining, activeTaskSummary(selectedSessionId)),
             "font-size: 12px; color: #536b5e;");
@@ -165,7 +171,11 @@ void MainWindow::refreshActiveSessions() {
         column->addWidget(details);
         connect(viewActivity, &QPushButton::clicked, this, [this, selectedSessionId] { openOrActivateActivityPanel(selectedSessionId); });
         connect(stop, &QPushButton::clicked, this, [this, selectedSessionId] {
-            if (askConfirm(this, "立即停止会话", "停止后将撤销授权并取消正在运行的任务。", "立即停止"))
+            if (askConfirm(this,
+                           yiuk::i18n::text(QStringLiteral("立即停止会话"), QStringLiteral("Stop Session")),
+                           yiuk::i18n::text(QStringLiteral("停止后将撤销授权并取消正在运行的任务。"),
+                                            QStringLiteral("Stopping will revoke access and cancel running tasks.")),
+                           yiuk::i18n::text(QStringLiteral("立即停止"), QStringLiteral("Stop Now"))))
                 closeSessionAndStopTasks(selectedSessionId);
         });
         activeLayout->addWidget(card);
@@ -179,9 +189,9 @@ void MainWindow::refreshActiveSessions() {
 QString MainWindow::activeTaskSummary(const QString &sessionId) const {
     for (auto taskIt = tasks.cbegin(); taskIt != tasks.cend(); ++taskIt) {
         if (taskIt.value().value("session_id").toString() == sessionId && taskIt.value().value("status").toString() == "running")
-            return "PowerShell 正在运行 (" + taskIt.key().left(8) + ")";
+            return yiuk::i18n::text(QStringLiteral("PowerShell 正在运行 ("), QStringLiteral("PowerShell running (")) + taskIt.key().left(8) + ")";
     }
-    return "无运行任务";
+    return yiuk::i18n::text(QStringLiteral("无运行任务"), QStringLiteral("No running tasks"));
 }
 
 
@@ -204,13 +214,21 @@ void MainWindow::closeSessionAndStopTasks(const QString &sessionId) {
 
 QString MainWindow::sessionStatusText(const QString &sessionId) const {
     const QString status = sessions.value(sessionId).value("status").toString();
-    if (status == "active" || status == "approved") return "远程协助进行中";
-    if (status == "pending_approval") return "等待本机批准";
-    if (status == "closed") return "已断开，远程控制已停止";
-    if (status == "expired") return "会话已过期";
-    if (status == "rejected") return "请求已拒绝";
-    if (status == "interrupted") return "平台连接中断，协助已结束";
-    return status.isEmpty() ? "无活动会话" : status;
+    if (status == "active" || status == "approved")
+        return yiuk::i18n::text(QStringLiteral("远程协助进行中"), QStringLiteral("Session active"));
+    if (status == "pending_approval")
+        return yiuk::i18n::text(QStringLiteral("等待本机批准"), QStringLiteral("Waiting for approval"));
+    if (status == "closed")
+        return yiuk::i18n::text(QStringLiteral("已断开，远程控制已停止"), QStringLiteral("Disconnected"));
+    if (status == "expired")
+        return yiuk::i18n::text(QStringLiteral("会话已过期"), QStringLiteral("Session expired"));
+    if (status == "rejected")
+        return yiuk::i18n::text(QStringLiteral("请求已拒绝"), QStringLiteral("Request rejected"));
+    if (status == "interrupted")
+        return yiuk::i18n::text(QStringLiteral("平台连接中断，协助已结束"), QStringLiteral("Connection lost"));
+    return status.isEmpty()
+        ? yiuk::i18n::text(QStringLiteral("无活动会话"), QStringLiteral("No active session"))
+        : status;
 }
 
 

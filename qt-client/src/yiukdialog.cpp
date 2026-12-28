@@ -1,5 +1,6 @@
 #include "yiukdialog.h"
 
+#include "i18n.h"
 #include "titlebar.h"
 
 #include <QGraphicsDropShadowEffect>
@@ -28,7 +29,7 @@ QLabel *bodyLabel(const QString &text, const QString &style = "font-size: 13px; 
 }
 
 QLabel *noticeBadge() {
-    return makeLabel(QStringLiteral("注意"),
+    return makeLabel(yiuk::i18n::text(QStringLiteral("注意"), QStringLiteral("Notice")),
                      "font-size: 12px; font-weight: 600; color: #8a5b14; background: #fff6e5; "
                      "border: 1px solid #f3dfb0; border-radius: 10px; padding: 2px 10px;");
 }
@@ -118,7 +119,7 @@ void showInfoMessage(QWidget *parent, const QString &title, const QString &text)
     dialog.setFixedWidth(440);
     dialog.content()->addWidget(bodyLabel(text));
     dialog.content()->addStretch();
-    auto *ok = dialog.addButton(QStringLiteral("知道了"), YiukDialog::ButtonKind::Primary);
+    auto *ok = dialog.addButton(yiuk::i18n::text(QStringLiteral("知道了"), QStringLiteral("OK")), YiukDialog::ButtonKind::Primary);
     ok->setDefault(true);
     QObject::connect(ok, &QPushButton::clicked, &dialog, &QDialog::accept);
     dialog.adjustSize();
@@ -134,7 +135,7 @@ void showWarningMessage(QWidget *parent, const QString &title, const QString &te
     dialog.content()->addLayout(badgeRow);
     dialog.content()->addWidget(bodyLabel(text));
     dialog.content()->addStretch();
-    auto *ok = dialog.addButton(QStringLiteral("知道了"), YiukDialog::ButtonKind::Primary);
+    auto *ok = dialog.addButton(yiuk::i18n::text(QStringLiteral("知道了"), QStringLiteral("OK")), YiukDialog::ButtonKind::Primary);
     ok->setDefault(true);
     QObject::connect(ok, &QPushButton::clicked, &dialog, &QDialog::accept);
     dialog.adjustSize();
@@ -147,7 +148,10 @@ bool askConfirm(QWidget *parent, const QString &title, const QString &text,
     dialog.setFixedWidth(440);
     dialog.content()->addWidget(bodyLabel(text));
     dialog.content()->addStretch();
-    auto *reject = dialog.addButton(rejectText);
+    const QString effectiveReject = rejectText == QStringLiteral("取消")
+        ? yiuk::i18n::text(QStringLiteral("取消"), QStringLiteral("Cancel"))
+        : rejectText;
+    auto *reject = dialog.addButton(effectiveReject);
     auto *accept = dialog.addButton(acceptText, YiukDialog::ButtonKind::Primary);
     // 按 Enter 键不能触发危险操作确认
     reject->setDefault(true);
@@ -172,8 +176,11 @@ bool askText(QWidget *parent, const QString &title, const QString &label,
     edit->setMinimumHeight(34);
     dialog.content()->addWidget(edit);
     dialog.content()->addStretch();
-    auto *cancel = dialog.addButton(QStringLiteral("取消"));
-    auto *accept = dialog.addButton(acceptText, YiukDialog::ButtonKind::Primary);
+    auto *cancel = dialog.addButton(yiuk::i18n::text(QStringLiteral("取消"), QStringLiteral("Cancel")));
+    const QString effectiveAccept = acceptText == QStringLiteral("确定")
+        ? yiuk::i18n::text(QStringLiteral("确定"), QStringLiteral("OK"))
+        : acceptText;
+    auto *accept = dialog.addButton(effectiveAccept, YiukDialog::ButtonKind::Primary);
     accept->setDefault(true);
     QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
     QObject::connect(accept, &QPushButton::clicked, &dialog, &QDialog::accept);

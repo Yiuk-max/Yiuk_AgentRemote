@@ -4,6 +4,7 @@
 #include "platformclient.h"
 #include "securestore.h"
 #include "apphelpers.h"
+#include "i18n.h"
 #include "glyph.h"
 #include "userquestion.h"
 #include "vision/screenshotpush.h"
@@ -171,6 +172,9 @@ private:
     // 接收操作端上传并写入磁盘：每个进行中的上传使用一个已打开的临时文件，完成后再重命名到目标位置
     QHash<QString, QSharedPointer<FileUploadState>> activeFileUploads;
     QSystemTrayIcon *trayIcon = nullptr;
+    QAction *trayOpenAction = nullptr;
+    QAction *trayActivityAction = nullptr;
+    QAction *trayQuitAction = nullptr;
     QStatusBar *statusFooter = nullptr;
     QHash<QString, QString> notificationSessions;
     // 已弹出过"会话已过期"提示的会话：session_status 可能被平台反复推送，
@@ -188,6 +192,9 @@ private:
     ActivityPanel *activityPanel = nullptr;
     QHash<QString, QVector<ActivityEntry>> activityLogs;
     void setupSystemTray();
+    void refreshTrayMenu();
+    void buildMainUi(int initialPage);
+    void rebuildUiForLanguage();
     bool hasOtherLiveSession(const QString &exceptId = QString()) const;
     // 只判断会话是否满足本机并发限制，不保存或批准会话。
     bool canAdmitPlatformSession(const QJsonObject &session) const;

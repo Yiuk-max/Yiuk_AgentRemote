@@ -1,4 +1,5 @@
 #include "userquestion.h"
+#include "i18n.h"
 #include "yiukdialog.h"
 
 #include <QApplication>
@@ -109,7 +110,7 @@ QString UserQuestion::ask(const QJsonObject &request) {
     records.insert(id, normalized);
     pendingId = id;
 
-    auto *popup = new YiukDialog(owner, QStringLiteral("远程协助询问"));
+    auto *popup = new YiukDialog(owner, yiuk::i18n::text(QStringLiteral("远程协助询问"), QStringLiteral("Agent Question")));
     dialog = popup;
     popup->setObjectName("userQuestionDialog");
     popup->setAttribute(Qt::WA_DeleteOnClose);
@@ -165,13 +166,13 @@ QString UserQuestion::ask(const QJsonObject &request) {
 
     auto *edit = new QLineEdit(popup);
     edit->setObjectName("settingsField");
-    edit->setAccessibleName(QStringLiteral("直接输入回答"));
-    edit->setPlaceholderText(QStringLiteral("输入你的回答…"));
+    edit->setAccessibleName(yiuk::i18n::text(QStringLiteral("直接输入回答"), QStringLiteral("Type your answer")));
+    edit->setPlaceholderText(yiuk::i18n::text(QStringLiteral("输入你的回答…"), QStringLiteral("Type your answer…")));
     edit->setMaxLength(2000);  // Unicode characters are validated below.
     popup->content()->addWidget(edit);
 
-    auto *decline = popup->addButton(QStringLiteral("暂不回答"));
-    auto *send = popup->addButton(QStringLiteral("发送"), YiukDialog::ButtonKind::Primary);
+    auto *decline = popup->addButton(yiuk::i18n::text(QStringLiteral("暂不回答"), QStringLiteral("Decline")));
+    auto *send = popup->addButton(yiuk::i18n::text(QStringLiteral("发送"), QStringLiteral("Send")), YiukDialog::ButtonKind::Primary);
     send->setEnabled(false);
     send->setAutoDefault(false);
     decline->setAutoDefault(false);

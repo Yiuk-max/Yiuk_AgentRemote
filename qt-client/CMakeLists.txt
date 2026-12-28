@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(YiukDeviceAssist VERSION 1.12.3 LANGUAGES CXX)
+project(YiukDeviceAssist VERSION 1.12.4 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -113,10 +113,14 @@ qt_add_executable(yiuk-device-assist WIN32
     src/main.cpp
     src/apphelpers.cpp
     src/apphelpers.h
+    src/i18n.cpp
+    src/i18n.h
     src/glyph.cpp
     src/glyph.h
     src/titlebar.cpp
     src/titlebar.h
+    src/yiukcombobox.cpp
+    src/yiukcombobox.h
     src/yiukdialog.cpp
     src/yiukdialog.h
     src/userquestion.cpp

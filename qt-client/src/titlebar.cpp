@@ -1,6 +1,7 @@
 #include "titlebar.h"
 
 #include "apphelpers.h"
+#include "i18n.h"
 
 #include <QHBoxLayout>
 #include <QMouseEvent>
@@ -21,9 +22,9 @@ TitleBar::TitleBar(QWidget *parent, const QString &title)
     } else {
         layout->addStretch();
     }
-    auto *minimize = windowButton(Glyph::Minimize, "minimize", "最小化");
-    auto *maximize = windowButton(Glyph::Maximize, "maximize", "最大化");
-    auto *close = windowButton(Glyph::Close, "close", "关闭");
+    auto *minimize = windowButton(Glyph::Minimize, "minimize", yiuk::i18n::text(QStringLiteral("最小化"), QStringLiteral("Minimize")));
+    auto *maximize = windowButton(Glyph::Maximize, "maximize", yiuk::i18n::text(QStringLiteral("最大化"), QStringLiteral("Maximize")));
+    auto *close = windowButton(Glyph::Close, "close", yiuk::i18n::text(QStringLiteral("关闭"), QStringLiteral("Close")));
     layout->addWidget(minimize);
     layout->addWidget(maximize);
     layout->addWidget(close);

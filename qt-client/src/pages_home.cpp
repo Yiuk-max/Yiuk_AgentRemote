@@ -9,7 +9,7 @@ QWidget *MainWindow::createHomePage() {
     layout->setContentsMargins(57, 22, 57, 22);
     layout->setSpacing(0);
     auto *heading = new QHBoxLayout;
-    heading->addWidget(makeLabel("主页", "font-size: 22px; font-weight: 650; color: #1d2939;"));
+    heading->addWidget(makeLabel(yiuk::i18n::text(QStringLiteral("主页"), QStringLiteral("Home")), "font-size: 22px; font-weight: 650; color: #1d2939;"));
     heading->addStretch();
     layout->addLayout(heading);
     layout->addSpacing(18);
@@ -21,12 +21,12 @@ QWidget *MainWindow::createHomePage() {
     identityLayout->setSpacing(18);
     auto *deviceColumn = new QVBoxLayout;
     deviceColumn->setSpacing(9);
-    deviceColumn->addWidget(makeLabel("本机设备码", "color: #758297; font-size: 13px;"));
+    deviceColumn->addWidget(makeLabel(yiuk::i18n::text(QStringLiteral("本机设备码"), QStringLiteral("Device Code")), "color: #758297; font-size: 13px;"));
     auto *codeRow = new QHBoxLayout;
     homeDeviceCodeValue = makeLabel(deviceCode, "font-size: 27px; font-weight: 500; color: #172435;");
     codeRow->addWidget(homeDeviceCodeValue);
     codeRow->addSpacing(5);
-    auto *copyCode = iconButton(Glyph::Copy, "复制设备码");
+    auto *copyCode = iconButton(Glyph::Copy, yiuk::i18n::text(QStringLiteral("复制设备码"), QStringLiteral("Copy device code")));
     codeRow->addWidget(copyCode);
     codeRow->addStretch();
     deviceColumn->addLayout(codeRow);
@@ -39,7 +39,7 @@ QWidget *MainWindow::createHomePage() {
 
     auto *passwordColumn = new QVBoxLayout;
     passwordColumn->setSpacing(9);
-    passwordColumn->addWidget(makeLabel("连接密码", "color: #758297; font-size: 13px;"));
+    passwordColumn->addWidget(makeLabel(yiuk::i18n::text(QStringLiteral("连接密码"), QStringLiteral("Temporary Password")), "color: #758297; font-size: 13px;"));
     auto *passwordRow = new QHBoxLayout;
     passwordRow->setContentsMargins(0, 0, 0, 0);
     passwordValue = makeLabel("********", "font-family: Consolas, monospace; font-size: 13px; color: #172435;");
@@ -50,12 +50,12 @@ QWidget *MainWindow::createHomePage() {
     auto *passwordActions = new QHBoxLayout;
     passwordActions->setContentsMargins(0, 0, 0, 0);
     passwordActions->addStretch();
-    auto *copyPassword = iconButton(Glyph::Copy, "复制密码");
-    togglePassword = iconButton(Glyph::EyeOff, "显示密码");
+    auto *copyPassword = iconButton(Glyph::Copy, yiuk::i18n::text(QStringLiteral("复制密码"), QStringLiteral("Copy password")));
+    togglePassword = iconButton(Glyph::EyeOff, yiuk::i18n::text(QStringLiteral("显示密码"), QStringLiteral("Show password")));
     togglePassword->setIcon(QIcon(QStringLiteral(":/icons/eye-closed.svg")));
     togglePassword->setObjectName("passwordEye");
     togglePassword->setCheckable(true);
-    auto *refreshPassword = iconButton(Glyph::Refresh, "重新生成密码");
+    auto *refreshPassword = iconButton(Glyph::Refresh, yiuk::i18n::text(QStringLiteral("重新生成密码"), QStringLiteral("Regenerate password")));
     passwordActions->addWidget(copyPassword);
     passwordActions->addWidget(togglePassword);
     passwordActions->addWidget(refreshPassword);
@@ -63,24 +63,34 @@ QWidget *MainWindow::createHomePage() {
     identityLayout->addLayout(passwordColumn, 1);
     layout->addWidget(identity);
 
-    connect(copyCode, &QPushButton::clicked, this, [this] { copyToClipboard(deviceCode, "设备码已复制"); });
+    connect(copyCode, &QPushButton::clicked, this, [this] {
+        copyToClipboard(deviceCode, yiuk::i18n::text(QStringLiteral("设备码已复制"), QStringLiteral("Device code copied")));
+    });
     connect(togglePassword, &QPushButton::toggled, this, [this](bool visible) {
         passwordVisible = visible;
         passwordValue->setText(passwordVisible ? formatTemporaryPassword(temporaryPassword) : "********");
         togglePassword->setIcon(QIcon(passwordVisible ? QStringLiteral(":/icons/eye-open.svg")
                                                        : QStringLiteral(":/icons/eye-closed.svg")));
-        togglePassword->setToolTip(passwordVisible ? "隐藏密码" : "显示密码");
+        togglePassword->setToolTip(passwordVisible
+            ? yiuk::i18n::text(QStringLiteral("隐藏密码"), QStringLiteral("Hide password"))
+            : yiuk::i18n::text(QStringLiteral("显示密码"), QStringLiteral("Show password")));
     });
-    connect(copyPassword, &QPushButton::clicked, this, [this] { copyToClipboard(temporaryPassword, "密码已复制"); });
+    connect(copyPassword, &QPushButton::clicked, this, [this] {
+        copyToClipboard(temporaryPassword, yiuk::i18n::text(QStringLiteral("密码已复制"), QStringLiteral("Password copied")));
+    });
     connect(refreshPassword, &QPushButton::clicked, this, [this] {
         if (!platform || !platform->isConnected()) {
-            showStatusMessage("请先连接平台，再手动更新连接密码", 2500);
+            showStatusMessage(yiuk::i18n::text(
+                QStringLiteral("请先连接平台，再手动更新连接密码"),
+                QStringLiteral("Connect to the platform before rotating the password")), 2500);
             return;
         }
         temporaryPassword = generateTemporaryPassword(32);
         ++passwordVersion;
         platform->updateTemporaryPassword(temporaryPassword, passwordVersion, platform->config().ttlSeconds);
-        showStatusMessage("正在手动更新连接密码", 1800);
+        showStatusMessage(yiuk::i18n::text(
+            QStringLiteral("正在手动更新连接密码"),
+            QStringLiteral("Updating temporary password…")), 1800);
     });
 
     layout->addSpacing(25);
