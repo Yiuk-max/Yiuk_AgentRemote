@@ -9,7 +9,6 @@ import (
 // drag：在设备上按住左键从 from 拖到 to。
 //
 // 与 click 一样走原生通道：脚本路径做不了"按住并连续移动"，
-// 旧客户端没有 input.drag 能力时明确返回 UNSUPPORTED_CLIENT，不回退。
 // 客户端保证任何路径（成功/取消/系统拒绝）都会抬起按键，并在结果里回 released=true。
 
 const (
@@ -70,7 +69,7 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		"hold_ms":       input.HoldMS,
 		"screenshot_id": latest.ID,
 	}
-	// expect_* 只在显式要求时下发：不带这两个参数的请求与旧客户端逐字节一致。
+	// expect_* 只在显式要求时下发。
 	if expectTitle != "" {
 		arguments["expect_window_title"] = expectTitle
 	}
@@ -94,7 +93,7 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		HoldMS     int   `json:"hold_ms"`
 		Released   bool  `json:"released"`
 		// 前台断言的回执：与 click 同契约，用指针区分"字段缺失"与"false"。
-		// 旧客户端不会给这些字段（它静默忽略 expect_* 参数）。
+		// 断言回执字段只在要求校验时由设备返回。
 		ForegroundTitle    string `json:"foreground_title"`
 		ForegroundVerified *bool  `json:"foreground_verified"`
 		ForegroundAfter    string `json:"foreground_after"`
@@ -125,7 +124,7 @@ func (c *Core) dragOnScreen(ctx context.Context, raw json.RawMessage) (any, erro
 		"input_source":  "native",
 	}
 	// expect_* 是新契约：设备没回报"校验过"就不能当成校验通过。
-	// 旧客户端会静默忽略参数（照样拖了），所以这里必须失败而不是放行。
+	// 设备未确认校验过时必须失败，不能放行。
 	if guarded {
 		if input.ExpectForegroundChange {
 			response["foreground_title"] = result.ForegroundTitle

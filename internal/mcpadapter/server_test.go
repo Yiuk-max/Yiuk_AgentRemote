@@ -3,7 +3,6 @@ package mcpadapter
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"agentremote/internal/agenttools"
@@ -186,36 +185,14 @@ func TestMCPRejectsBadKeyChordBeforeBackend(t *testing.T) {
 	}
 }
 
-func TestMCPComposesPressKeysIntoExecuteCommand(t *testing.T) {
-	var script string
+func TestMCPPressKeysRequiresNativeChannel(t *testing.T) {
 	core := agenttools.NewCore(backendFunc(func(_ context.Context, req agenttools.Request) (any, error) {
-		switch req.Name {
-		case agenttools.ExecuteCommand:
-			var input struct {
-				Command string `json:"command"`
-			}
-			if err := json.Unmarshal(req.Input, &input); err != nil {
-				t.Fatal(err)
-			}
-			script = input.Command
-			return map[string]any{"request_id": "r1", "status": "running"}, nil
-		case agenttools.GetCommandResult:
-			return map[string]any{"status": "succeeded", "stdout": `{"sent":true}`}, nil
-		default:
-			t.Fatalf("unexpected tool %q", req.Name)
-		}
+		t.Fatalf("unexpected tool %q", req.Name)
 		return nil, nil
 	}))
 	response := core.Call(context.Background(), agenttools.PressKeys, json.RawMessage(`{"session_id":"s","keys":"ctrl+l"}`))
-	if !response.OK {
-		t.Fatalf("got %#v", response)
-	}
-	if !strings.Contains(script, "Yiuk: press_keys") {
-		t.Fatalf("script does not look like press_keys: %q", script)
-	}
-	// ctrl+l 必须变成白名单里的 VK 码，而不是把原文透传进脚本。
-	if !strings.Contains(script, "0x11,0x4C") {
-		t.Fatalf("script is missing the ctrl+l virtual key codes: %q", script)
+	if response.OK || response.Code != "UNSUPPORTED_CLIENT" {
+		t.Fatalf("got %#v, want UNSUPPORTED_CLIENT", response)
 	}
 }
 

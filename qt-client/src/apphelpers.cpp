@@ -8,7 +8,6 @@
 #include <QJsonDocument>
 #include <QLayout>
 #include <QRandomGenerator>
-#include <QStandardPaths>
 
 namespace {
 
@@ -37,23 +36,6 @@ bool writeJsonObject(const QString &path, const QJsonObject &object) {
     if (QFile::rename(temporaryPath, path)) return true;
     QFile::remove(temporaryPath);
     return false;
-}
-
-// 早期版本把设备码放在 device.json、把平台凭据放在 platform.json。
-// 两边的字段合并成 identity.json；DPAPI 保护过的字段原样搬过去，无需解密。
-QJsonObject loadLegacyIdentity() {
-    QJsonObject identity;
-    const QJsonObject device = readJsonObject(existingOrDefaultConfigPath(QStringLiteral("device.json")));
-    const QString deviceID = device.value(QStringLiteral("device_id")).toString();
-    if (deviceID.size() == 9) identity.insert(QStringLiteral("device_id"), deviceID);
-    const QJsonObject platformConfig =
-        readJsonObject(existingOrDefaultConfigPath(QStringLiteral("platform.json")));
-    for (auto it = platformConfig.begin(); it != platformConfig.end(); ++it) {
-        if (it.key() == QLatin1String("enabled") || it.key() == QLatin1String("allow_insecure"))
-            continue;
-        identity.insert(it.key(), it.value());
-    }
-    return identity;
 }
 
 }  // namespace
@@ -91,73 +73,14 @@ QPushButton *makeDangerButton(const QString &text, int height) {
     return button;
 }
 
-namespace {
-
-// 首次切到"程序目录 + data"时，把旧版放在 %LOCALAPPDATA%/%APPDATA% 的身份与配置搬过来，
-// 否则同一台设备会被平台当成新设备（设备码/临时密码全变）。只搬一次，且不覆盖已有文件。
-void migrateLegacyConfigOnce(const QString &target) {
-    static bool done = false;
-    if (done) return;
-    done = true;
-    const QStringList legacyRoots = [] {
-        QStringList roots;
-        if (const QString local = qEnvironmentVariable("LOCALAPPDATA"); !local.isEmpty())
-            roots << QDir(local).filePath(QStringLiteral("Yiuk/DeviceAssist"));
-        if (const QString roaming = qEnvironmentVariable("APPDATA"); !roaming.isEmpty())
-            roots << QDir(roaming).filePath(QStringLiteral("Yiuk/DeviceAssist"));
-        return roots;
-    }();
-    const QStringList names{QStringLiteral("platform.json"), QStringLiteral("platform-client.json"),
-                            QStringLiteral("device.json"), QStringLiteral("sessions.json"),
-                            QStringLiteral("identity.json"), QStringLiteral("local-api.json"),
-                            QStringLiteral("identity.json")};
-    for (const QString &name : names) {
-        const QString destination = QDir(target).filePath(name);
-        if (QFileInfo::exists(destination)) continue;
-        for (const QString &root : legacyRoots) {
-            const QString source = QDir(root).filePath(name);
-            if (!QFileInfo::exists(source)) continue;
-            QFile::copy(source, destination);
-            break;
-        }
-    }
-    // 旧的活动面板状态也一起搬。
-    const QString panel = QDir(target).filePath(QStringLiteral("activity-panel.state"));
-    if (!QFileInfo::exists(panel)) {
-        for (const QString &root : legacyRoots) {
-            const QString source = QDir(root).filePath(QStringLiteral("activity-panel.state"));
-            if (!QFileInfo::exists(source)) continue;
-            QFile::copy(source, panel);
-            break;
-        }
-    }
-}
-
-}  // namespace
-
 // 所有配置/会话/截图/脚本都放在程序目录下的 data\，跟随绿色目录一起走；
 // 目录不可写时才回退到用户目录。
 QString yiukConfigRoot() {
-    const QString root = yiuk::vision::programDataPath(QString());
-    migrateLegacyConfigOnce(root);
-    return root;
-}
-
-QString legacyYiukConfigRoot() {
-    const QString root = qEnvironmentVariable("APPDATA");
-    return root.isEmpty() ? QString() : QDir(root).filePath("Yiuk/DeviceAssist");
+    return yiuk::vision::programDataPath(QString());
 }
 
 QString yiukConfigPath(const QString &name) {
     return QDir(yiukConfigRoot()).filePath(name);
-}
-
-QString existingOrDefaultConfigPath(const QString &name) {
-    const QString current = yiukConfigPath(name);
-    if (QFileInfo::exists(current)) return current;
-    const QString legacyRoot = legacyYiukConfigRoot();
-    const QString legacy = legacyRoot.isEmpty() ? QString() : QDir(legacyRoot).filePath(name);
-    return !legacy.isEmpty() && QFileInfo::exists(legacy) ? legacy : current;
 }
 
 QString defaultCommandWorkingDirectory() {
@@ -211,26 +134,14 @@ void clearLayout(QLayout *layout) {
 }
 
 QJsonObject loadYiukIdentity() {
-    QJsonObject identity = readJsonObject(existingOrDefaultConfigPath(QStringLiteral("identity.json")));
-    if (!identity.isEmpty()) return identity;
-    identity = loadLegacyIdentity();
-    if (identity.isEmpty()) return identity;
-    // 迁移写到新根目录，旧文件保留一版以便回滚。写失败不致命：
-    // saveYiukIdentity 下次仍会从旧文件重建再写。
-    writeJsonObject(yiukConfigPath(QStringLiteral("identity.json")), identity);
-    return identity;
+    return readJsonObject(yiukConfigPath(QStringLiteral("identity.json")));
 }
 
 bool saveYiukIdentity(const QJsonObject &patch) {
-    const QString path = existingOrDefaultConfigPath(QStringLiteral("identity.json"));
+    const QString path = yiukConfigPath(QStringLiteral("identity.json"));
     QJsonObject identity = readJsonObject(path);
-    if (identity.isEmpty()) identity = loadLegacyIdentity();
     for (auto it = patch.begin(); it != patch.end(); ++it) {
-        // 显式 null 表示删除字段（用于清理不再使用的旧配置项）。
-        if (it.value().isNull())
-            identity.remove(it.key());
-        else
-            identity.insert(it.key(), it.value());
+        identity.insert(it.key(), it.value());
     }
     return writeJsonObject(path, identity);
 }

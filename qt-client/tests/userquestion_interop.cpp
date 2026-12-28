@@ -121,7 +121,7 @@ int main(int argc, char **argv) {
     // An empty address selects the production default in MainWindow. Use a non-routable
     // test port instead: connectToPlatform rejects port zero before creating a socket.
     QString testAddress = qEnvironmentVariable("YIUK_PLATFORM_ADDRESS").trimmed();
-    if (testAddress.isEmpty() || qEnvironmentVariable("YIUK_QUESTION_LOCAL") == "1")
+    if (testAddress.isEmpty())
         testAddress = QStringLiteral("127.0.0.1:0");
     saveYiukIdentity({{"device_id", "123456789"}, {"address", testAddress},
         {"player_password", SecureStore::protect(playerPassword)},
@@ -502,32 +502,6 @@ int main(int argc, char **argv) {
         else if (action == "quit") app.quit();
     });
     control.start();
-    if (qEnvironmentVariable("YIUK_QUESTION_LOCAL") == "1") {
-        if (app.arguments().contains("--disconnect-during-steps")) {
-            auto *ops = window.findChild<NativeOperationDispatcher *>();
-            if (!ops) return 1;
-            QObject::connect(ops, &NativeOperationDispatcher::activity, &app,
-                             [device, ops](const QString &, const QString &summary) {
-                if (!summary.endsWith("window.steps")) return;
-                QTimer::singleShot(250, device, [device, ops] {
-                    if (ops->activeCount() == 0) return;
-                    device->disconnectFromPlatform();
-                    output({{"disconnect_during_steps", true}});
-                });
-            });
-        }
-        // Exercise the same window via the actual HTTP local bridge. Approve a
-        // local request by clicking the real pending-request button.
-        QObject::connect(&control, &QTimer::timeout, &app, [&] {
-            for (auto *button : window.findChildren<QPushButton *>())
-                if (button->text() == QStringLiteral("批准")) { button->click(); break; }
-            YiukDialog *popup = activeQuestion();
-            if (!popup) return;
-            auto *edit = popup->findChild<QLineEdit *>("settingsField");
-            auto *send = popup->findChild<QPushButton *>("primary");
-            if (edit && send) { edit->setText(QStringLiteral("本地桥接回复")); send->click(); }
-        });
-    }
     QTimer::singleShot(90000, &app, [&] { app.exit(9); });
     return app.exec();
 }

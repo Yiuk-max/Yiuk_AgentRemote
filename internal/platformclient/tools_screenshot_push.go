@@ -28,11 +28,8 @@ func pushedScreenshotMetaFromProtocol(meta *protocol.ScreenshotFrame) *agenttool
 		ScreenTop:    meta.ScreenTop,
 		ScreenWidth:  meta.ScreenWidth,
 		ScreenHeight: meta.ScreenHeight,
-		Scope:        meta.Scope,
-		SizeBytes:    meta.SizeBytes,
 		SHA256:       meta.SHA256,
 		CapturedAt:   meta.CapturedAt,
-		ReceivedAt:   meta.ReceivedAt,
 		VerifiedAt:   meta.VerifiedAt,
 	}
 }
@@ -49,13 +46,6 @@ func (c *Client) QueryPushedScreenshot(ctx context.Context, sessionID string) (a
 		return message.Type == protocol.TypePushedScreenshot
 	})
 	if err != nil {
-		if toolErr, ok := err.(*agenttools.Error); ok && toolErr.Code == "UNKNOWN_MESSAGE" {
-			return agenttools.PushedScreenshotSnapshot{}, &agenttools.Error{
-				Code:    "UNSUPPORTED_PLATFORM",
-				Message: "platform does not support pushed screenshots",
-				Hint:    "update platform-core and platform-gateway to the same release, or call screenshot instead",
-			}
-		}
 		return agenttools.PushedScreenshotSnapshot{}, err
 	}
 	return agenttools.PushedScreenshotSnapshot{
@@ -92,12 +82,6 @@ func (c *Client) FetchPushedScreenshot(ctx context.Context, sessionID string) (a
 		return message.Type == protocol.TypePushedScreenshotResult && message.RequestID == requestID
 	}, c.requestTimeout())
 	if err != nil {
-		if toolErr, ok := err.(*agenttools.Error); ok && toolErr.Code == "UNKNOWN_MESSAGE" {
-			return agenttools.PushedScreenshotMeta{}, nil, &agenttools.Error{
-				Code:    "UNSUPPORTED_PLATFORM",
-				Message: "platform does not support pushed screenshots",
-			}
-		}
 		return agenttools.PushedScreenshotMeta{}, nil, err
 	}
 	if response.Status == "no_frame" {
@@ -128,7 +112,6 @@ func (c *Client) FetchPushedScreenshot(ctx context.Context, sessionID string) (a
 		}
 	}
 	meta.Format = strings.ToLower(meta.Format)
-	meta.SizeBytes = int64(len(data))
 	return *meta, data, nil
 }
 

@@ -6,7 +6,6 @@ import (
 
 	"agentremote/internal/platform/audit"
 	"agentremote/internal/platform/protocol"
-	"agentremote/internal/platform/session"
 	"agentremote/internal/platform/transfer"
 )
 
@@ -25,7 +24,7 @@ func (s *Service) handleUploadFile(caller *Caller, message protocol.Message) err
 	if message.FileSize < 0 || message.FileSize > int64(s.config.MaxUploadBytes) {
 		return newProtocolError("FILE_TOO_LARGE", "file upload exceeds the configured size limit")
 	}
-	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID, session.PermissionWriteFile)
+	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID)
 	if err != nil {
 		return err
 	}

@@ -53,8 +53,8 @@ MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面（33
 
 **桌面与交互**
 
-* `take_screenshot` / `click` / `move_mouse` / `press_keys` / `type_text`：全屏截图缩放、坐标换算、Unicode 输入或剪贴板投递；截图返回 `screenshot_id`，`click` 绑定时效性与变化检测。抓屏与鼠标操作优先走客户端原生通道，旧客户端自动回退脚本
-* `screenshot`：模型专用统一截图入口，固定最长边 1280 px、可选 ROI、默认 UIA Set-of-Marks 编号，返回新的 `screenshot_id` 和精确坐标映射；不回退旧脚本。`marks=false` 时优先直接使用平台推送缓存中的最新桌面帧（不触发设备抓屏或文件下载），无推送时回退设备实时抓屏；活动会话期间客户端自适应推流（空闲退避、变化/操作最高 5 fps、块级差分、拥塞降级），不新增任何工具或参数
+* `take_screenshot` / `click` / `move_mouse` / `press_keys` / `type_text`：全屏截图缩放、坐标换算、Unicode 输入或剪贴板投递；截图返回 `screenshot_id`，`click` 绑定时效性与变化检测。抓屏与鼠标操作走客户端原生通道
+* `screenshot`：模型专用统一截图入口，固定最长边 1280 px、可选 ROI、默认 UIA Set-of-Marks 编号，返回新的 `screenshot_id` 和精确坐标映射。`marks=false` 时优先直接使用平台推送缓存中的最新桌面帧（不触发设备抓屏或文件下载），无推送时回退设备实时抓屏；活动会话期间客户端自适应推流（空闲退避、变化/操作最高 5 fps、块级差分、拥塞降级），不新增任何工具或参数
 * `wait_for_change` / `wait_until_stable`：按截图坐标区域做设备端帧差等待；前者等界面反应，后者等连续三帧稳定，超时是正常结果，不自动重试写操作
 * `find_image`：按模板名称查找固定界面或游戏元素，设备端内部做 ROI、多尺度和 NMS，模型只传名称与可选区域
 * `read_color` / `read_progress`：读取单像素 RGB/hex 或 ROI 的进度条填充比例，适合血条、状态灯和进度条
@@ -67,7 +67,7 @@ MCP 完整能力层共 46 个工具，默认暴露 `computer-use` 精简面（33
 * `browser_open` / `browser_targets` / `browser_snapshot` / `browser_act`：在设备端受控打开或连接 Chrome/Edge/Chromium，使用 CDP读取页面 Accessibility 树、按语义筛选、按 `snapshot_id + #N` 点击/写值/发送按键或导航。浏览器状态与快照按会话隔离，写操作单次消费
 * `inspect_window(screenshot=true)` 返回单窗口 PNG，默认标注可操作的 `#N`。`scroll` 定向滚动，`window_action` 调整窗口位置/大小或切换最小化、最大化和还原状态
 * `run_steps`：一次提交同一窗口快照下的 1–8 个控件操作，支持前后条件及 `observe` 回读；首次失败即停，不回滚、不自动重试。
-* `list_windows` / `window_at`：枚举顶层窗口，或按截图坐标查窗口，返回句柄、标题、类名、进程名与物理屏幕坐标矩形；只读且幂等，旧客户端返回 `UNSUPPORTED_CLIENT`
+* `list_windows` / `window_at`：枚举顶层窗口，或按截图坐标查窗口，返回句柄、标题、类名、进程名与物理屏幕坐标矩形；只读且幂等，不支持时返回 `UNSUPPORTED_CLIENT`
 * `wait` / `wait_for`：本地等待与设备侧条件等待
 * `ask_user` / `get_user_reply`：在已授权会话中弹窗询问设备用户，提供单选项并始终允许自由输入，明确区分回复、取消、超时和断线
 * 设备可给 `device_id` 或 `device_name`（平台重启后 id 会变）

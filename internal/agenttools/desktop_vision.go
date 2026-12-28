@@ -11,7 +11,7 @@ import (
 // find_on_screen：按应用默认模式路由文本 / 图像定位（P4）。
 //
 // 定位在设备本地执行；未命中时由组合层附上截图，让调用方能继续用画面坐标定位。
-// 旧客户端没有原生文本定位能力时仍明确返回 UNSUPPORTED_CLIENT，不用脚本结果冒充控件语义。
+// 设备没有原生文本定位能力时明确返回 UNSUPPORTED_CLIENT，不用脚本结果冒充控件语义。
 
 const (
 	nativeFindOperation = "vision.find"

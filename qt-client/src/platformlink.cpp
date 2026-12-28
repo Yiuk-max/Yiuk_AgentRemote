@@ -4,46 +4,6 @@
 #include "nativeops.h"
 
 
-void MainWindow::startLocalBridge() {
-    bridge = new LocalBridge([this](const QString &tool, const QJsonObject &input) {
-        return invokeLocalTool(tool, input);
-    }, this);
-    // 原生操作走异步通道：抓屏/OCR/等目标出现不能把 GUI 事件循环按住。
-    bridge->setNativeHandler([this](const QJsonObject &request, LocalBridge::NativeResponder respond) {
-        runLocalNative(request, respond);
-    });
-    bridge->setPushedScreenshotHandler([this](const QJsonObject &input) {
-        return localPushedScreenshotFetch(input);
-    });
-    QString error;
-    if (!bridge->start(&error)) {
-        serviceState->setText("● 本机 MCP 桥接启动失败");
-        serviceState->setStyleSheet("font-size: 11px; color: #b42318; padding: 0 5px;");
-        return;
-    }
-    const QString configRoot = yiukConfigRoot();
-    if (!QDir().mkpath(configRoot)) {
-        serviceState->setText("● MCP 配置目录创建失败");
-        return;
-    }
-    QFile config(QDir(configRoot).filePath("local-api.json"));
-    if (!config.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        serviceState->setText("● MCP 配置写入失败");
-        return;
-    }
-    const QJsonObject configObject{{"url", bridge->endpoint()}, {"token", bridge->token()}};
-    if (config.write(QJsonDocument(configObject).toJson(QJsonDocument::Compact)) < 0) {
-        serviceState->setText("● MCP 配置写入失败");
-        return;
-    }
-    config.close();
-    serviceState->setText("MCP：本机桥接就绪");
-    serviceState->setStyleSheet("font-size: 11px; color: #16825d; padding: 2px 5px;");
-    platformState->setText("平台：未连接");
-    deviceState->setText("设备：本机未注册");
-}
-
-
 void MainWindow::loadPlatformConfig() {
     PlatformClient::Config platformConfig;
     const QJsonObject identity = loadYiukIdentity();
@@ -51,7 +11,6 @@ void MainWindow::loadPlatformConfig() {
     platformConfig.deviceId = storedDeviceID.size() == 9 ? storedDeviceID : deviceId();
     platformConfig.deviceName = QSysInfo::machineHostName();
     platformConfig.ttlSeconds = identity.value("ttl_seconds").toInt(24 * 60 * 60);
-    platformConfig.enabled = true;
     platformConfig.allowInsecure = false;
     // 能力随每次保存配置刷新：客户端升级/降级后平台看到的是当前实现，而不是旧快照。
     platformConfig.capabilities = nativeOps ? nativeOps->capabilities() : QStringList{};
@@ -104,7 +63,6 @@ void MainWindow::savePlatformConfig() {
     if (platformConfig.playerPassword.isEmpty())
         platformConfig.playerPassword = PlatformClient::defaultPlayerPassword();
     if (platformTls) platformConfig.tls = platformTls->isChecked();
-    platformConfig.enabled = true;
     platformConfig.allowInsecure = false;
     // 能力随每次保存配置刷新：客户端升级/降级后平台看到的是当前实现，而不是旧快照。
     platformConfig.capabilities = nativeOps ? nativeOps->capabilities() : QStringList{};
@@ -119,8 +77,6 @@ void MainWindow::savePlatformConfig() {
         {"device_name", platformConfig.deviceName},
                 {"ttl_seconds", platformConfig.ttlSeconds},
         {"password_version", platformConfig.passwordVersion},
-        // 玩家密码改为内置默认值，不再写入身份文件（旧文件里的残留字段会被删掉）。
-        {"player_password", QJsonValue::Null},
         {"temporary_password", SecureStore::protect(platformConfig.temporaryPassword)},
         {"address", platformConfig.address},
         {"tls", platformConfig.tls},
@@ -141,29 +97,39 @@ QString MainWindow::mcpSetupPromptText() const {
     const QString clientConfig = QDir::toNativeSeparators(yiukConfigPath("platform-client.json"));
     const QString agentGuide = QDir::toNativeSeparators(
         QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("AGENT_GUIDE.md")));
+    const QString agentRules = QDir::toNativeSeparators(
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("AGENTS.md")));
     return QStringLiteral(
         "请帮我把 Yiuk AgentRemote 的 MCP Server 接入当前 Agent。\n\n"
-        "MCP Server 可执行文件：\n%1\n\n"
+        "MCP Server 可执行文件（必须保持在软件安装位置）：\n%1\n\n"
+        "操作规则（必须优先阅读并遵守）：\n%4\n\n"
         "AI 使用文档（建议先阅读）：\n%3\n\n"
         "请按以下步骤操作：\n"
-        "1. 检查 yiuk-mcp.exe 存在；如需复制到你管理的本地工具目录请保持复制而非移动，不要覆盖或删除原文件。\n"
-        "2. 按当前 Agent 的 MCP 配置格式注册一个名为 agentremote 的 stdio MCP Server，command 指向 yiuk-mcp.exe，args 为空。不要假设 MCP 配置格式或路径对所有 Agent 通用；先识别当前 Agent 并使用它自己的注册方式。\n"
+        "1. 检查软件安装位置里的 yiuk-mcp.exe 存在；不要复制或移动它到其他目录，保持 MCP 在软件安装位置。\n"
+        "2. 按当前 Agent 的 MCP 配置格式注册一个名为 agentremote 的 stdio MCP Server；command 必须指向软件安装位置里的 yiuk-mcp.exe（即 %1），args 为空。不要假设 MCP 配置格式或路径对所有 Agent 通用；先识别当前 Agent 并使用它自己的注册方式。\n"
         "3. 平台连接配置由 Yiuk 客户端自动维护，位置为：\n%2\n"
         "   其中包含平台地址、TLS/明文（allow_plaintext）设置；玩家密码由客户端与 MCP 内置，不需要填写。客户端切换「远程模式」或「本地模式（127.0.0.1:29564，自动批准会话、跳过审批弹窗）」时会自动更新该文件。\n"
-        "4. 阅读 %3 了解完整工具用法与约束，检查 MCP 配置语法并告知我如何重启/重新加载当前 Agent 以启用工具。不要擅自修改平台地址、凭据或 TLS 安全选项。\n\n"
+        "4. 先阅读 %4 了解操作规则，再阅读 %3 了解完整工具用法与约束，检查 MCP 配置语法并告知我如何重启/重新加载当前 Agent 以启用工具。不要擅自修改平台地址、凭据或 TLS 安全选项。\n\n"
         "核心能力覆盖：设备与会话（list_devices、get_device_status、request_connection、get_session_status、close_session、takeover_session）、命令与文件（run_command、execute_command、get_command_result、cancel_command、download_file、upload_file、list_dir、stat_path）、窗口与桌面控制（list_windows、inspect_window、act_on_element、run_steps、take_screenshot、click、type_text、press_keys、find_on_screen、click_target）、浏览器 CDP（browser_open、browser_targets、browser_snapshot、browser_act）以及人工协同（ask_user、get_user_reply）。\n"
         "远程模式下无有效临时密码需等待设备所有者批准；本地模式下不带密码的 request_connection 会自动批准，但 ask_user 仍会向人提问。"
-    ).arg(sourceExe, clientConfig, agentGuide);
+    ).arg(sourceExe, clientConfig, agentGuide, agentRules);
 }
 
 
 // 将 Qt 平台连接配置转换并写入 Go MCP 客户端使用的 platform-client.json。
 // 只写地址与 TLS 设置：玩家密码不再由用户填写，也不写进这个文件（MCP 侧用内置默认值）。
 bool MainWindow::writeMcpPlatformClientConfig(const PlatformClient::Config &platformConfig) {
+    const auto mark = [this](bool ok) {
+        if (!mcpState) return ok;
+        mcpState->setText(ok ? QStringLiteral("MCP：配置就绪") : QStringLiteral("MCP：配置写入失败"));
+        mcpState->setStyleSheet(ok ? "font-size: 11px; color: #16825d; padding: 2px 5px;"
+                                   : "font-size: 11px; color: #b42318; padding: 2px 5px;");
+        return ok;
+    };
     const QString address = PlatformClient::normalizeAddress(platformConfig.address);
-    if (address.isEmpty()) return false;
+    if (address.isEmpty()) return mark(false);
     const QString root = yiukConfigRoot();
-    if (!QDir().mkpath(root)) return false;
+    if (!QDir().mkpath(root)) return mark(false);
     QJsonObject object{
         {"address", address},
         {"timeout_seconds", 30},
@@ -176,8 +142,8 @@ bool MainWindow::writeMcpPlatformClientConfig(const PlatformClient::Config &plat
         object.insert("allow_plaintext", true);
     }
     QFile file(QDir(root).filePath("platform-client.json"));
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    return file.write(QJsonDocument(object).toJson(QJsonDocument::Compact)) >= 0;
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return mark(false);
+    return mark(file.write(QJsonDocument(object).toJson(QJsonDocument::Compact)) >= 0);
 }
 
 

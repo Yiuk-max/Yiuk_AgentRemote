@@ -139,7 +139,7 @@ func TestScreenshotPushEndToEnd(t *testing.T) {
 	// 操作者查询元数据。
 	queried := sendOperatorFrame(t, svc, opCaller, link, protocol.Message{
 		Version: protocol.Version, Type: protocol.TypeGetPushedScreenshot,
-		SessionID: sessionID, CorrelationID: "q1", AfterSequence: 0,
+		SessionID: sessionID, CorrelationID: "q1",
 	})
 	var statusMsg *protocol.Message
 	for i := range queried {

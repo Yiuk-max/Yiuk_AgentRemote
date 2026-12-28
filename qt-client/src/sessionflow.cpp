@@ -54,12 +54,11 @@ void MainWindow::refreshPendingRequests() {
         card->setStyleSheet("QFrame { background: #fff9e8; border: 1px solid #f2d58a; border-radius: 7px; }");
         auto *row = new QHBoxLayout(card);
         row->setContentsMargins(12, 9, 10, 9);
-        const QString permissionText = joinJsonStringArray(session.value("permissions").toArray());
         const qint64 remaining = qMax<qint64>(0, (static_cast<qint64>(session.value("expires_at_ms").toDouble()) - QDateTime::currentMSecsSinceEpoch()) / 1000);
-        const QString details = QString("请求者：%1  ·  来源：%2\n请求时间：%3  ·  剩余：%4 秒\n用途：%5\n权限：%6")
+        const QString details = QString("请求者：%1  ·  来源：%2\n请求时间：%3  ·  剩余：%4 秒\n用途：%5")
             .arg(session.value("requester").toString(), session.value("source_device").toString(),
                  session.value("created_at").toString(), QString::number(remaining),
-                 session.value("purpose").toString(), permissionText);
+                 session.value("purpose").toString());
         auto *text = makeLabel(details, "color: #49566a; font-size: 12px;");
         text->setWordWrap(true);
         row->addWidget(text, 1);
@@ -86,11 +85,10 @@ void MainWindow::showApprovalDialog(const QString &sessionId) {
     dialog.setFixedWidth(560);
     dialog.content()->addWidget(makeLabel(QStringLiteral("Agent 请求远程协助权限"),
                                           "font-size: 15px; font-weight: 650; color: #263446;"));
-    const QString permissionText = joinJsonStringArray(session.value("permissions").toArray());
-    auto *details = makeLabel(QString("请求者：%1\n来源设备：%2\n请求时间：%3\n用途：%4\n请求权限：%5\n有效期至：%6\n\n批准后，Agent 可在当前用户权限内执行命令和读写文件，这不是沙箱；请求者身份未经远程验证。")
+    auto *details = makeLabel(QString("请求者：%1\n来源设备：%2\n请求时间：%3\n用途：%4\n有效期至：%5\n\n批准后，Agent 可在当前用户权限内执行命令和读写文件，这不是沙箱；请求者身份未经远程验证。")
         .arg(session.value("requester").toString(), session.value("source_device").toString(),
              session.value("created_at").toString(), session.value("purpose").toString(),
-             permissionText, session.value("expires_at").toString()),
+             session.value("expires_at").toString()),
         "font-size: 12px; color: #49566a;");
     details->setTextFormat(Qt::PlainText);
     details->setWordWrap(true);
@@ -187,8 +185,8 @@ QString MainWindow::activeTaskSummary(const QString &sessionId) const {
 }
 
 
-QJsonObject MainWindow::closeSessionAndStopTasks(const QString &sessionId) {
-    if (!sessions.contains(sessionId)) return localToolErrorResult("SESSION_EXPIRED", "会话不存在或已过期");
+void MainWindow::closeSessionAndStopTasks(const QString &sessionId) {
+    if (!sessions.contains(sessionId)) return;
     QJsonObject session = sessions.value(sessionId);
     const bool platformSession = session.value("source").toString().startsWith(QStringLiteral("platform"));
     session.insert("status", "closed");
@@ -201,7 +199,6 @@ QJsonObject MainWindow::closeSessionAndStopTasks(const QString &sessionId) {
     if (platformSession && platform && platform->isConnected()) platform->requestSessionClose(sessionId);
     appendActivity(sessionId, "本机会话已断开，远程控制已停止", ActivityKind::Session);
     showStatusMessage("会话已关闭", 3000);
-    return localToolSuccessResult(session);
 }
 
 
@@ -218,7 +215,6 @@ QString MainWindow::sessionStatusText(const QString &sessionId) const {
 
 
 // interruptPlatformSessions 将因平台连接断开而不再活动的平台会话标记为中断
-// 本地桥接会话不受影响，因为它们不依赖平台连接
 void MainWindow::interruptPlatformSessions() {
     bool changed = false;
     const QStringList sessionIds = sessions.keys();

@@ -135,15 +135,12 @@ qt_add_executable(yiuk-device-assist WIN32
     src/activity.cpp
     src/activitypanel.cpp
     src/activitypanel.h
-    src/localtools.cpp
     src/powershellrunner.cpp
     src/powershellrunner.h
     src/nativeops.cpp
     src/nativeops.h
     src/windowenum.cpp
     src/windowenum.h
-    src/localbridge.cpp
-    src/localbridge.h
     src/platformclient.cpp
     src/platformclient.h
     src/securestore.cpp
@@ -237,6 +234,8 @@ if(YIUK_GO_EXECUTABLE)
         "${CMAKE_CURRENT_BINARY_DIR}/configs/platform.local.yaml" COPYONLY)
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/resources/AGENT_GUIDE.md"
         "${CMAKE_CURRENT_BINARY_DIR}/AGENT_GUIDE.md" COPYONLY)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/resources/AGENTS.md"
+        "${CMAKE_CURRENT_BINARY_DIR}/AGENTS.md" COPYONLY)
 else()
     message(WARNING "Go was not found; yiuk-mcp.exe and local backend binaries will not be bundled")
 endif()
@@ -287,12 +286,6 @@ if(YIUK_BUILD_TESTS)
         target_link_libraries(yiuk-input-fixture PRIVATE user32 gdi32)
     endif()
 
-    # 本机 MCP 桥：token、两个通道、请求体上限与原生操作的异步回包（不碰屏幕）。
-    qt_add_executable(yiuk-localbridge-test tests/localbridge_test.cpp src/localbridge.cpp src/localbridge.h)
-    set_target_properties(yiuk-localbridge-test PROPERTIES WIN32_EXECUTABLE FALSE)
-    target_include_directories(yiuk-localbridge-test PRIVATE src)
-    target_link_libraries(yiuk-localbridge-test PRIVATE Qt6::Network)
-
     qt_add_executable(yiuk-browser-test tests/browser_test.cpp)
     set_target_properties(yiuk-browser-test PROPERTIES WIN32_EXECUTABLE FALSE)
     target_link_libraries(yiuk-browser-test PRIVATE yiuk-browser)
@@ -304,7 +297,7 @@ if(YIUK_BUILD_TESTS)
     # CTest：把不依赖"看着桌面"的测试接进来（CI 上 ctest 要能跑）。
     # click-target 会真的动鼠标：拿不到前台窗口时它返回 2，CTest 按 SKIP 计（红色只在真失败时）。
     enable_testing()
-    foreach(YIUK_CTEST_TARGET yiuk-vision-test yiuk-screenshotpush-test yiuk-input-test yiuk-nativeops-test yiuk-localbridge-test yiuk-browser-test yiuk-framework-test yiuk-platform-link-test)
+    foreach(YIUK_CTEST_TARGET yiuk-vision-test yiuk-screenshotpush-test yiuk-input-test yiuk-nativeops-test yiuk-browser-test yiuk-framework-test yiuk-platform-link-test)
         add_test(NAME ${YIUK_CTEST_TARGET} COMMAND ${YIUK_CTEST_TARGET})
     endforeach()
     add_test(NAME yiuk-windowcontrols-test COMMAND yiuk-windowcontrols-test)

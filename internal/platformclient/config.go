@@ -59,7 +59,7 @@ func ConfigPath() (string, error) {
 }
 
 // NewFromUserConfig 加载平台客户端配置
-// 如果文件缺失或无效则返回错误，调用方可回退到本地桥接
+// 如果文件缺失或无效则返回错误
 func NewFromUserConfig() (*Client, error) {
 	path, err := ConfigPath()
 	if err != nil {

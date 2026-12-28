@@ -74,29 +74,6 @@ func TestClickPrefersNativeInput(t *testing.T) {
 	}
 }
 
-func TestClickFallsBackToScriptWithoutNativeInput(t *testing.T) {
-	backend := nativeBackendWithImage(t)
-	backend.nativeImpl = func(_ string, operation string, _ json.RawMessage) (json.RawMessage, error) {
-		return nil, &Error{Code: "UNSUPPORTED_CLIENT", Message: "device does not advertise " + operation}
-	}
-	core := NewCore(backend)
-
-	if shot := core.Call(context.Background(), TakeScreenshot, json.RawMessage(`{"session_id":"s1"}`)); !shot.OK {
-		t.Fatalf("script screenshot failed: %#v", shot)
-	}
-	response := core.Call(context.Background(), Click, json.RawMessage(`{"session_id":"s1","x":10,"y":10}`))
-	if !response.OK {
-		t.Fatalf("script click failed: %#v", response)
-	}
-	if backend.commands == 0 {
-		t.Fatal("fallback did not run the click script")
-	}
-	data, _ := response.Data.(map[string]any)
-	if data["input_source"] != "script" {
-		t.Fatalf("input_source = %#v, want script", data["input_source"])
-	}
-}
-
 func TestMoveMousePrefersNativeInput(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	var moveArguments map[string]any
@@ -219,52 +196,6 @@ func TestTypeTextPrefersNativeInput(t *testing.T) {
 	}
 	if data["foreground_title"] != "未命名 - 记事本" {
 		t.Fatalf("foreground_title = %#v", data["foreground_title"])
-	}
-}
-
-func TestPressKeysFallsBackToScriptWithoutNativeInput(t *testing.T) {
-	backend := nativeBackendWithImage(t)
-	backend.nativeImpl = func(_ string, operation string, _ json.RawMessage) (json.RawMessage, error) {
-		return nil, &Error{Code: "UNSUPPORTED_CLIENT", Message: "device does not advertise " + operation}
-	}
-	core := NewCore(backend)
-
-	response := core.Call(context.Background(), PressKeys, json.RawMessage(`{"session_id":"s1","keys":"ctrl+a"}`))
-	if !response.OK {
-		t.Fatalf("script press_keys failed: %#v", response)
-	}
-	if backend.commands == 0 {
-		t.Fatal("fallback did not run the press_keys script")
-	}
-	data, _ := response.Data.(map[string]any)
-	if _, present := data["input_source"]; present {
-		t.Fatalf("script press_keys must keep legacy response shape, got input_source=%#v", data["input_source"])
-	}
-	if data["sent"] != true || data["keys"] != "ctrl+a" {
-		t.Fatalf("unexpected script press_keys result %#v", data)
-	}
-}
-
-func TestTypeTextFallsBackToScriptWithoutNativeInput(t *testing.T) {
-	backend := nativeBackendWithImage(t)
-	backend.nativeImpl = func(_ string, operation string, _ json.RawMessage) (json.RawMessage, error) {
-		return nil, &Error{Code: "UNSUPPORTED_CLIENT", Message: "device does not advertise " + operation}
-	}
-	core := NewCore(backend)
-
-	response := core.Call(context.Background(), TypeText, json.RawMessage(`{"session_id":"s1","text":"hi"}`))
-	if !response.OK {
-		t.Fatalf("script type_text failed: %#v", response)
-	}
-	if backend.commands == 0 {
-		t.Fatal("fallback did not run the type_text script")
-	}
-	data, _ := response.Data.(map[string]any)
-	if _, present := data["input_source"]; present {
-		t.Fatalf("script type_text must keep legacy response shape, got input_source=%#v", data["input_source"])
-	}
-	if data["method"] != "type" {
-		t.Fatalf("unexpected script type_text result %#v", data)
 	}
 }
 

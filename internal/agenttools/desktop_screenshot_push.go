@@ -18,11 +18,8 @@ type PushedScreenshotMeta struct {
 	ScreenTop    int    `json:"screen_top"`
 	ScreenWidth  int    `json:"screen_width"`
 	ScreenHeight int    `json:"screen_height"`
-	Scope        string `json:"scope,omitempty"`
-	SizeBytes    int64  `json:"size_bytes"`
 	SHA256       string `json:"sha256,omitempty"`
 	CapturedAt   int64  `json:"captured_at,omitempty"`
-	ReceivedAt   int64  `json:"received_at,omitempty"`
 	VerifiedAt   int64  `json:"verified_at,omitempty"`
 }
 
@@ -53,8 +50,8 @@ type PushedScreenshotFetcher interface {
 
 // tryPushedScreenshot 从平台推送缓存取当前最新帧。
 //
-// 返回 fallback=true 表示后端/设备/平台不支持或当前没有帧，调用方应回退到设备实时抓屏；
-// 返回 err 表示校验失败，必须原样上报。
+// 返回 fallback=true 表示当前没有可用帧，调用方应回退到设备实时抓屏；
+// 返回 err 表示请求或校验失败，必须原样上报。
 func (c *Core) tryPushedScreenshot(ctx context.Context, sessionID string) (any, []Image, bool, error) {
 	fetcher, ok := c.backend.(PushedScreenshotFetcher)
 	if !ok {
@@ -62,12 +59,6 @@ func (c *Core) tryPushedScreenshot(ctx context.Context, sessionID string) (any, 
 	}
 	snapshot, err := fetcher.QueryPushedScreenshot(ctx, sessionID)
 	if err != nil {
-		if toolErr, ok := err.(*Error); ok {
-			switch toolErr.Code {
-			case "UNKNOWN_MESSAGE", "SCREEN_PUSH_UNSUPPORTED", "UNSUPPORTED_CLIENT", "UNSUPPORTED_PLATFORM":
-				return nil, nil, true, nil
-			}
-		}
 		return nil, nil, false, err
 	}
 	if snapshot.Status != "available" || snapshot.Frame == nil {

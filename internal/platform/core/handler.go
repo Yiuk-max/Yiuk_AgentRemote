@@ -56,9 +56,9 @@ func (s *Service) tempPasswordTTL(expiresAt int64) time.Duration {
 }
 
 // authorizeForDevice 校验会话授权以及会话绑定的设备仍然在线。
-func (s *Service) authorizeForDevice(caller *Caller, sessionID, permission string) (*session.Session, error) {
+func (s *Service) authorizeForDevice(caller *Caller, sessionID string) (*session.Session, error) {
 	previous, _ := s.sessions.Get(sessionID)
-	sessionRecord, err := s.sessions.Authorize(sessionID, caller.ConnectionID, permission)
+	sessionRecord, err := s.sessions.Authorize(sessionID, caller.ConnectionID)
 	if err != nil {
 		return nil, s.sessionProtocolError(err)
 	}
@@ -110,7 +110,7 @@ func (s *Service) dispatch(caller *Caller, message protocol.Message) error {
 		if caller.Role == RoleAnonymous {
 			return newFatalProtocolError("AUTH_REQUIRED", "authenticate before sending other messages")
 		}
-		return s.sendResponse(caller, message, protocol.Message{Type: protocol.TypePong, Sequence: message.Sequence, ServerTime: time.Now().Unix()})
+		return s.sendResponse(caller, message, protocol.Message{Type: protocol.TypePong, Sequence: message.Sequence})
 	case protocol.TypePong: //收到心跳检测，不用管
 		return nil
 	}
@@ -228,7 +228,6 @@ func (s *Service) handleAuthenticateOperator(caller *Caller, message protocol.Me
 		ConnectionID:       caller.ConnectionID,
 		BusinessType:       businessType,
 		ServerCapabilities: protocol.ServerCapabilities(),
-		ServerTime:         time.Now().Unix(),
 	})
 }
 
@@ -313,7 +312,6 @@ func (s *Service) handleRegisterDevice(caller *Caller, message protocol.Message)
 		TemporaryPassword:  generatedPassword,
 		Device:             &deviceInfo,
 		ServerCapabilities: protocol.ServerCapabilities(),
-		ServerTime:         time.Now().Unix(),
 	})
 }
 
@@ -329,7 +327,6 @@ func (s *Service) handleDeviceHeartbeat(caller *Caller, message protocol.Message
 		Type:           protocol.TypeHeartbeatAck,
 		DeviceID:       info.ID,
 		ActiveSessions: s.sessions.CountOpenByDevice(info.ID),
-		ServerTime:     time.Now().Unix(),
 	})
 }
 
@@ -356,7 +353,6 @@ func (s *Service) handleUpdateTemporaryPassword(caller *Caller, message protocol
 		ExpiresAt:         info.PasswordExpiresAt.Unix(),
 		TemporaryPassword: generatedPassword,
 		Device:            &deviceInfo,
-		ServerTime:        time.Now().Unix(),
 	})
 }
 

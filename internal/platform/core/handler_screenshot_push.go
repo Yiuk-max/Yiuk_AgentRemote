@@ -53,9 +53,6 @@ func (s *Service) authorizeDeviceScreenshotPush(caller *Caller, sessionID string
 	if !time.Now().Before(record.ExpiresAt) {
 		return nil, newProtocolError("SESSION_EXPIRED", "session has expired")
 	}
-	if !record.HasPermission(session.PermissionReadFile) {
-		return nil, newProtocolError("PERMISSION_DENIED", "session does not grant read_file permission")
-	}
 	info, ok := s.devices.Get(record.DeviceID)
 	if !ok || !supportsCapability(info.Capabilities, protocol.CapabilityScreenPush) {
 		return nil, newProtocolError("SCREEN_PUSH_UNSUPPORTED", "device did not advertise screen.push capability")
@@ -74,9 +71,6 @@ func (s *Service) operatorScreenshotSession(caller *Caller, sessionID string) (*
 	}
 	if record.OperatorConnectionID != caller.ConnectionID {
 		return nil, newProtocolError("PERMISSION_DENIED", "connection does not own the session")
-	}
-	if !record.HasPermission(session.PermissionReadFile) {
-		return nil, newProtocolError("PERMISSION_DENIED", "session does not grant read_file permission")
 	}
 	info, ok := s.devices.Get(record.DeviceID)
 	if !ok || !supportsCapability(info.Capabilities, protocol.CapabilityScreenPush) {
@@ -206,12 +200,11 @@ func (s *Service) handleGetPushedScreenshot(caller *Caller, message protocol.Mes
 	}
 	snap := s.screenshots.Snapshot(record.ID)
 	response := protocol.Message{
-		Type:       protocol.TypePushedScreenshot,
-		SessionID:  record.ID,
-		Status:     snap.Status,
-		AgeMS:      snap.AgeMS,
-		Stale:      snap.Stale,
-		ServerTime: time.Now().Unix(),
+		Type:      protocol.TypePushedScreenshot,
+		SessionID: record.ID,
+		Status:    snap.Status,
+		AgeMS:     snap.AgeMS,
+		Stale:     snap.Stale,
 	}
 	if snap.Frame != nil {
 		meta := *snap.Frame

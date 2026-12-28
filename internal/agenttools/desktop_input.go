@@ -2,17 +2,11 @@ package agenttools
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
-)
-
-const (
-	pressKeysTimeoutSeconds = 30
-	moveMouseTimeoutSeconds = 15
 )
 
 // 修饰键与命名键只接受白名单，脚本里最终只出现数字 VK 码。
@@ -89,24 +83,8 @@ func keyCode(name string) (uint16, bool) {
 // 校验必须发生在**投递点之前**（脚本里的"读标题→发按键"，客户端里的
 // SendInput 之前），否则"不匹配就不发按键"只是句口号。
 
-// foregroundMismatchError 是「前台窗口不是调用方以为的那个」的唯一构造点。
-// 能走到这里说明校验已经在投递点上做过，所以 sent=false 是确定的，不是推测。
-func foregroundMismatchError(tool, expected, actual string) *Error {
-	return &Error{
-		Code:    "FOREGROUND_MISMATCH",
-		Message: fmt.Sprintf("%s: 前台窗口 %q 与 expect_window_title %q 不匹配；没有发送任何输入事件", tool, actual, expected),
-		Hint:    "先用 wait_for(window_title=…) 或 click 激活目标窗口再重试；本次没有发送按键/鼠标事件",
-		Data: map[string]any{
-			"foreground_title":    actual,
-			"expect_window_title": expected,
-			"sent":                false,
-		},
-	}
-}
-
 // foregroundUnverifiedError：调用方要求了校验，但设备没有确认校验过。
-// 必须失败，不能当成"通过"：旧客户端会静默忽略 expect_* 参数，
-// 把"没校验"回报成"已校验"正是 11-30 那次事故的同一种危险。
+// 必须失败，不能当成"通过"。
 func foregroundUnverifiedError(tool, expected, actual string) *Error {
 	return &Error{
 		Code:    "FOREGROUND_UNVERIFIED",
@@ -197,8 +175,8 @@ func (c *Core) pressKeys(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 	expectTitle := strings.TrimSpace(input.ExpectWindowTitle)
 
-	// 原生优先：parseKeyChord 已经把 chord 解析成 VK 码，这里直接传数组，
-	// 不再在设备端重复解析规则；repeat / interval_ms 原样透传。
+	// parseKeyChord 已经把 chord 解析成 VK 码，这里直接传数组，
+	// 不在设备端重复解析规则；repeat / interval_ms 原样透传。
 	nativeCodes := make([]int, len(codes))
 	for i, code := range codes {
 		nativeCodes[i] = int(code)
@@ -211,46 +189,15 @@ func (c *Core) pressKeys(ctx context.Context, raw json.RawMessage) (any, error) 
 	if expectTitle != "" {
 		arguments["expect_window_title"] = expectTitle
 	}
-	if nativeRaw, nativeErr := c.invokeNative(ctx, input.SessionID, nativeKeysOperation, arguments,
-		nativeInputTimeoutSeconds); nativeErr == nil {
-		return c.nativePressKeysResult(input, expectTitle, nativeRaw)
-	} else if !isUnsupportedNative(nativeErr) {
+	nativeRaw, nativeErr := c.invokeNative(ctx, input.SessionID, nativeKeysOperation, arguments,
+		nativeInputTimeoutSeconds)
+	if nativeErr != nil {
+		if isUnsupportedNative(nativeErr) {
+			return nil, unsupportedClient(nativeKeysOperation, "该设备的客户端不支持原生按键；请升级 Qt 客户端")
+		}
 		return nil, nativeErr
 	}
-
-	parts := make([]string, len(codes))
-	for i, code := range codes {
-		parts[i] = fmt.Sprintf("0x%02X", code)
-	}
-	// 期望标题同样走 base64：标题里可能有引号、反引号或中文，不能被当成代码。
-	script := strings.NewReplacer(
-		"{{VKS}}", strings.Join(parts, ","),
-		"{{REPEAT}}", strconv.Itoa(input.Repeat),
-		"{{INTERVAL}}", strconv.Itoa(input.IntervalMS),
-		"{{EXPECT_BASE64}}", base64.StdEncoding.EncodeToString([]byte(expectTitle)),
-	).Replace(pressKeysScript)
-	var pressed struct {
-		Foreground string `json:"foreground"`
-		Mismatch   bool   `json:"mismatch"`
-	}
-	if err := c.runDesktopJSON(ctx, input.SessionID, script, pressKeysTimeoutSeconds, &pressed); err != nil {
-		return nil, err
-	}
-	if pressed.Mismatch {
-		return nil, foregroundMismatchError(PressKeys, expectTitle, pressed.Foreground)
-	}
-	result := map[string]any{
-		"session_id":       input.SessionID,
-		"keys":             input.Keys,
-		"repeat":           input.Repeat,
-		"sent":             true,
-		"foreground_title": pressed.Foreground,
-	}
-	verified := true
-	if err := applyForegroundAssertion(result, PressKeys, expectTitle, false, &verified, pressed.Foreground, "", nil); err != nil {
-		return nil, err
-	}
-	return result, nil
+	return c.nativePressKeysResult(input, expectTitle, nativeRaw)
 }
 
 // moveMouseInput 单独命名：原生分支与脚本分支都要把它传给结果构造函数。
@@ -278,7 +225,7 @@ func (c *Core) moveMouse(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 	latest, _ := c.desktop.latest(input.SessionID)
 
-	// 原生优先：duration_ms 原样透传（0 = 瞬移，>0 = 确定性平滑移动）。
+	// duration_ms 原样透传（0 = 瞬移，>0 = 确定性平滑移动）。
 	arguments := map[string]any{
 		"x":             input.X,
 		"y":             input.Y,
@@ -286,34 +233,13 @@ func (c *Core) moveMouse(ctx context.Context, raw json.RawMessage) (any, error) 
 		"duration_ms":   input.DurationMS,
 		"settle_ms":     input.SettleMS,
 	}
-	if nativeRaw, nativeErr := c.invokeNative(ctx, input.SessionID, nativeMoveOperation, arguments,
-		nativeInputTimeoutSeconds); nativeErr == nil {
-		return c.nativeMoveResult(input, latest.ID, screenX, screenY, latest.Geometry, nativeRaw)
-	} else if !isUnsupportedNative(nativeErr) {
+	nativeRaw, nativeErr := c.invokeNative(ctx, input.SessionID, nativeMoveOperation, arguments,
+		nativeInputTimeoutSeconds)
+	if nativeErr != nil {
+		if isUnsupportedNative(nativeErr) {
+			return nil, unsupportedClient(nativeMoveOperation, "该设备的客户端不支持原生鼠标移动；请升级 Qt 客户端")
+		}
 		return nil, nativeErr
 	}
-
-	script := strings.NewReplacer(
-		"{{X}}", strconv.Itoa(screenX), "{{Y}}", strconv.Itoa(screenY),
-		"{{SETTLE}}", strconv.Itoa(input.SettleMS),
-	).Replace(moveMouseScript)
-	var moved struct {
-		Foreground string `json:"foreground"`
-	}
-	if err := c.runDesktopJSON(ctx, input.SessionID, script, moveMouseTimeoutSeconds, &moved); err != nil {
-		return nil, err
-	}
-	result := map[string]any{
-		"session_id":       input.SessionID,
-		"x":                input.X,
-		"y":                input.Y,
-		"screen_x":         screenX,
-		"screen_y":         screenY,
-		"settle_ms":        input.SettleMS,
-		"screenshot_id":    latest.ID,
-		"foreground_title": moved.Foreground,
-		"input_source":     "script",
-	}
-	latest.Geometry.annotateCoordinates(result)
-	return result, nil
+	return c.nativeMoveResult(input, latest.ID, screenX, screenY, latest.Geometry, nativeRaw)
 }

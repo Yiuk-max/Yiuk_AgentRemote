@@ -17,16 +17,13 @@ QPushButton *makeButton(const QString &text, const QString &style = {});
 QPushButton *makePrimaryButton(const QString &text, int height = 0);
 QPushButton *makeDangerButton(const QString &text, int height = 0);
 
-// 配置根目录为 %LOCALAPPDATA%/Yiuk/DeviceAssist，同时仍支持读取旧版 %APPDATA% 路径
+// 配置根目录为程序目录下的 data/（不可写时由 apppaths 回退到用户目录）
 QString yiukConfigRoot();
-QString legacyYiukConfigRoot();
 QString yiukConfigPath(const QString &name);
-QString existingOrDefaultConfigPath(const QString &name);
 
 // identity.json 是本机身份的唯一来源：设备码 + 临时密码 + password_version +
 // 平台连接参数。它们必须一起提交，否则会出现“新码配旧密码”。
-// loadYiukIdentity 会在 identity.json 不存在时一次性迁移旧的 device.json +
-// platform.json；saveYiukIdentity 做读-改-写合并，不会弄丢未在 patch 里出现的字段。
+// saveYiukIdentity 做读-改-写合并，不会弄丢未在 patch 里出现的字段。
 QJsonObject loadYiukIdentity();
 bool saveYiukIdentity(const QJsonObject &patch);
 

@@ -42,7 +42,6 @@ public:
         // 某些 Windows Schannel 版本与特定 Go 服务端配置进行 TLS 1.3 握手时会失败，但 TLS 1.2 可以成功
         // 设置此选项后，连接将固定使用 TLS 1.2
         bool forceTls12 = false;
-        bool enabled = true;
         // 链路与重连时间常量：默认值与线上行为一致，测试用毫秒级值覆盖。
         int heartbeatIntervalMs = 15000;
         int linkStaleMs = 45000;
@@ -112,8 +111,7 @@ public:
 
     // 操作端操作
     void listDevices(const QString &correlationId);
-    void requestSession(const QString &deviceId, const QString &purpose,
-                        const QStringList &permissions, const QString &temporaryPassword);
+    void requestSession(const QString &deviceId, const QString &purpose, const QString &temporaryPassword);
     void submitCommand(const QString &sessionId, const QString &requestId, const QString &command,
                         const QString &workingDirectory, int timeoutSeconds);
     // 操作端提交原生操作（execute_native）。设备端只会在命令行工具里用到，

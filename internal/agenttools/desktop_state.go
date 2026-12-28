@@ -1,7 +1,6 @@
 package agenttools
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -53,49 +52,20 @@ func (g screenGeometry) annotateCoordinates(result map[string]any) {
 	result["coordinate_note"] = coordinateNoteScreenshot
 }
 
-// sessionGate 让同一会话的截屏串行执行并保持最小间隔，
-// 避免 agent 连发截图把低内存设备打满。用信号量而不是互斥锁，
-// 排队期间的取消才能立即生效。
-type sessionGate struct {
-	sem  chan struct{}
-	mu   sync.Mutex
-	last time.Time
-}
-
 type desktopState struct {
 	mu       sync.Mutex
 	recent   map[string][]screenshotRef
 	sequence uint64
-	gates    map[string]*sessionGate
 }
 
 const (
 	maxScreenshotHistory = 5
-	// 最小截屏间隔：只用于避免同一会话连续抓屏把 CPU 打满。
-	// 从 500ms 降到 100ms：抓屏本身（GDI + 编码 + 传输）已经是几百毫秒级，
-	// 原来的固定等待会让连续截图多付最多 400ms 的无谓延迟。
-	minScreenshotInterval = 100 * time.Millisecond
-
 	// 变化判据：强变化像素占比，或整块平均差。阈值来自真机测量：
 	// 点中按钮（标签文字改变）changed_ratio ≈ 0.004~0.02，
 	// 点空白处 ≈ 0.000~0.001。
 	changedPixelRatioThreshold = 0.002
 	changedMeanThreshold       = 0.02
 )
-
-func (s *desktopState) gate(sessionID string) *sessionGate {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.gates == nil {
-		s.gates = map[string]*sessionGate{}
-	}
-	gate, ok := s.gates[sessionID]
-	if !ok {
-		gate = &sessionGate{sem: make(chan struct{}, 1)}
-		s.gates[sessionID] = gate
-	}
-	return gate
-}
 
 // newScreenshotID 生成短 id；只用于绑定坐标基准，不承担安全用途。
 func (s *desktopState) newScreenshotID(sessionID string) string {
@@ -174,36 +144,4 @@ func (s *desktopState) find(sessionID, id string) (screenshotRef, int, bool) {
 		}
 	}
 	return screenshotRef{}, 0, false
-}
-
-// acquireScreenshotSlot 串行化同一会话的截屏，并保证最小间隔；
-// 返回的函数用于释放。排队与等待期间都响应 ctx 取消。
-func (c *Core) acquireScreenshotSlot(ctx context.Context, sessionID string) (func(), error) {
-	gate := c.desktop.gate(sessionID)
-	select {
-	case gate.sem <- struct{}{}:
-	case <-ctx.Done():
-		return nil, &Error{Code: "CANCELLED", Message: "tool call was cancelled while waiting for the screenshot slot"}
-	}
-	release := func() { <-gate.sem }
-
-	gate.mu.Lock()
-	last := gate.last
-	gate.mu.Unlock()
-	if !last.IsZero() {
-		if wait := minScreenshotInterval - time.Since(last); wait > 0 {
-			timer := time.NewTimer(wait)
-			defer timer.Stop()
-			select {
-			case <-timer.C:
-			case <-ctx.Done():
-				release()
-				return nil, &Error{Code: "CANCELLED", Message: "tool call was cancelled while waiting for the screenshot slot"}
-			}
-		}
-	}
-	gate.mu.Lock()
-	gate.last = time.Now()
-	gate.mu.Unlock()
-	return release, nil
 }

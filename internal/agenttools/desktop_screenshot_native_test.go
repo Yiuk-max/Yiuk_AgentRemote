@@ -254,32 +254,6 @@ func TestScreenshotSchema(t *testing.T) {
 	}
 }
 
-func TestTakeScreenshotFallsBackWhenNativeUnsupported(t *testing.T) {
-	backend := nativeBackendWithImage(t)
-	backend.nativeImpl = func(string, string, json.RawMessage) (json.RawMessage, error) {
-		return nil, &Error{Code: "UNSUPPORTED_CLIENT", Message: "device does not advertise screen.capture"}
-	}
-	core := NewCore(backend)
-
-	response := core.Call(context.Background(), TakeScreenshot, json.RawMessage(`{"session_id":"s1"}`))
-	if !response.OK {
-		t.Fatalf("script fallback failed: %#v", response)
-	}
-	if backend.nativeCalls != 1 {
-		t.Fatalf("expected one native attempt, got %d", backend.nativeCalls)
-	}
-	if backend.commands == 0 {
-		t.Fatal("fallback did not run the screenshot script")
-	}
-	data, _ := response.Data.(map[string]any)
-	if data["capture_source"] != "script" {
-		t.Fatalf("capture_source = %#v, want script", data["capture_source"])
-	}
-	if id, _ := data["screenshot_id"].(string); !validScreenshotID(id) {
-		t.Fatalf("script path id %q is not a 12-char hex id", id)
-	}
-}
-
 func TestTakeScreenshotSucceedsWhenReleaseFails(t *testing.T) {
 	// 回收失败只能影响磁盘占用：截图本身已经读进内存，工具必须成功。
 	backend := nativeBackendWithImage(t)

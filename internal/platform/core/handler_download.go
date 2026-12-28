@@ -6,7 +6,6 @@ import (
 
 	"agentremote/internal/platform/audit"
 	"agentremote/internal/platform/protocol"
-	"agentremote/internal/platform/session"
 	"agentremote/internal/platform/transfer"
 )
 
@@ -18,7 +17,7 @@ func (s *Service) handleDownloadFile(caller *Caller, message protocol.Message) e
 	if strings.TrimSpace(message.RemotePath) == "" || len(message.RemotePath) > s.config.WorkingDirMaxLen {
 		return newProtocolError("INVALID_ARGUMENT", "remote_path is required and bounded")
 	}
-	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID, session.PermissionReadFile)
+	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID)
 	if err != nil {
 		return err
 	}

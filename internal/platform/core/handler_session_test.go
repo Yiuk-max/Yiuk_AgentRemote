@@ -104,7 +104,6 @@ func TestAutoApproveSessionWithoutPassword(t *testing.T) {
 		CorrelationID: "req-1",
 		DeviceID:      "123456789",
 		Purpose:       "local mode test",
-		Permissions:   []string{"execute_command"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +151,6 @@ func TestAutoApproveStillRejectsWrongTemporaryPassword(t *testing.T) {
 		CorrelationID:     "req-bad-pw",
 		DeviceID:          "123456789",
 		Purpose:           "wrong password test",
-		Permissions:       []string{"execute_command"},
 		TemporaryPassword: "wrong-password-should-be-rejected",
 	})
 	if err != nil {

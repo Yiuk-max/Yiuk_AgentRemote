@@ -10,9 +10,9 @@ import (
 
 func deviceFixture() []protocol.DeviceInfo {
 	return []protocol.DeviceInfo{
-		{DeviceID: "111111111", Name: "DESKTOP-AAA", Online: true, Mode: "direct"},
-		{DeviceID: "222222222", Name: "DESKTOP-AAB", Online: true, Mode: "approval"},
-		{DeviceID: "333333333", Name: "LAPTOP-OFFLINE", Online: false, Mode: "approval"},
+		{DeviceID: "111111111", Name: "DESKTOP-AAA", Online: true},
+		{DeviceID: "222222222", Name: "DESKTOP-AAB", Online: true},
+		{DeviceID: "333333333", Name: "LAPTOP-OFFLINE", Online: false},
 	}
 }
 

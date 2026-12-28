@@ -31,7 +31,7 @@ type nativeInputResult struct {
 	DiffRatio    float64 `json:"diff_ratio"`
 	ChangedRatio float64 `json:"changed_ratio"`
 	// 前台断言的回执（todo 27/38）：客户端在 SendInput 之前校验并回报。
-	// 用指针区分"没这个字段"与"false"——旧客户端不会给这个字段。
+	// 用指针区分"没校验"与"校验结果为 false"。
 	ForegroundVerified *bool  `json:"foreground_verified"`
 	ForegroundAfter    string `json:"foreground_after"`
 	ForegroundChanged  *bool  `json:"foreground_changed"`
@@ -79,7 +79,7 @@ func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX,
 type nativeKeysResult struct {
 	Foreground string `json:"foreground_title"`
 	// 前台断言的回执（todo 27/38）：客户端在 SendInput 之前校验并回报。
-	// 用指针区分"没这个字段"与"false"——旧客户端不会给这个字段。
+	// 用指针区分"没校验"与"校验结果为 false"。
 	ForegroundVerified *bool `json:"foreground_verified"`
 }
 

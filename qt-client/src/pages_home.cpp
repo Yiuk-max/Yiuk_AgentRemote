@@ -144,6 +144,6 @@ void MainWindow::promptAndRequestConnection(const QString &deviceId) {
     if (!askText(this, "协助用途", "本次用途", QLineEdit::Normal,
                  QStringLiteral("远程协助"), &purpose) || purpose.isEmpty())
         return;
-    platform->requestSession(deviceId, purpose, QStringList{QStringLiteral("execute_command")}, temporary);
+    platform->requestSession(deviceId, purpose, temporary);
     showStatusMessage(temporary.isEmpty() ? "已发送连接申请" : "正在建立直接连接", 4000);
 }

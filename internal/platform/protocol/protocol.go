@@ -129,8 +129,7 @@ const (
 	CapabilityScreenPush = "screen.push"
 )
 
-// ServerCapabilities 返回当前平台支持的能力列表。旧客户端忽略该字段，
-// 新客户端据此判断是否启动截图推流。
+// ServerCapabilities 返回当前平台支持的能力列表，客户端据此决定是否启动截图推流。
 func ServerCapabilities() []string {
 	return []string{CapabilityScreenPush}
 }
@@ -170,9 +169,7 @@ type Message struct {
 	ExpiresAt         int64  `json:"expires_at,omitempty"`
 
 	// 会话：purpose 必填且会显示在设备端的审批弹窗里。
-	// permissions 保留给旧客户端；当前批准即全权，MCP 侧不再暴露该参数。
-	Purpose     string   `json:"purpose,omitempty"`
-	Permissions []string `json:"permissions,omitempty"`
+	Purpose string `json:"purpose,omitempty"`
 
 	// 设备所有者询问：answer/answer_source/selected_index 只出现在结果帧里。
 	// 只有 answered 带有效答案；cancelled / timed_out / result_unknown 都不等于用户同意。
@@ -219,22 +216,18 @@ type Message struct {
 
 	// 截图推流：设备分块推送 screen_frame_begin/chunk/unchanged，
 	// 操作者从平台内存缓存查询与取图。Screenshot 承载单帧元数据。
-	Screenshot     *ScreenshotFrame `json:"screenshot,omitempty"`
-	FrameID        string           `json:"frame_id,omitempty"`
-	AfterSequence  uint64           `json:"after_sequence,omitempty"`
-	LatestSequence uint64           `json:"latest_sequence,omitempty"`
-	AgeMS          int64            `json:"age_ms,omitempty"`
-	Stale          bool             `json:"stale,omitempty"`
-	HorizonMS      int64            `json:"horizon_ms,omitempty"`
-	Reason         string           `json:"reason,omitempty"`
-	CapturedAt     int64            `json:"captured_at,omitempty"`
+	Screenshot *ScreenshotFrame `json:"screenshot,omitempty"`
+	FrameID    string           `json:"frame_id,omitempty"`
+	AgeMS      int64            `json:"age_ms,omitempty"`
+	Stale      bool             `json:"stale,omitempty"`
+	HorizonMS  int64            `json:"horizon_ms,omitempty"`
+	Reason     string           `json:"reason,omitempty"`
+	CapturedAt int64            `json:"captured_at,omitempty"`
 
 	// 服务端能力列表：只在 authenticated / device_registered 响应中填充。
 	ServerCapabilities []string `json:"server_capabilities,omitempty"`
 
-	// 服务端时间与状态快照。
-	ServerTime int64 `json:"server_time,omitempty"`
-
+	// 状态快照。
 	Device   *DeviceInfo   `json:"device,omitempty"`
 	Devices  []DeviceInfo  `json:"devices,omitempty"`
 	Session  *SessionInfo  `json:"session,omitempty"`
@@ -265,7 +258,6 @@ type ScreenshotFrame struct {
 	SizeBytes    int64  `json:"size_bytes,omitempty"`
 	SHA256       string `json:"sha256,omitempty"`
 	CapturedAt   int64  `json:"captured_at,omitempty"`
-	ReceivedAt   int64  `json:"received_at,omitempty"`
 	VerifiedAt   int64  `json:"verified_at,omitempty"`
 }
 
@@ -274,7 +266,6 @@ type DeviceInfo struct {
 	DeviceID          string `json:"device_id"`
 	Name              string `json:"name,omitempty"`
 	Platform          string `json:"platform,omitempty"`
-	Mode              string `json:"mode,omitempty"`
 	Online            bool   `json:"online"`
 	PasswordVersion   int    `json:"password_version,omitempty"`
 	PasswordExpiresAt int64  `json:"password_expires_at,omitempty"`
@@ -288,19 +279,17 @@ type DeviceInfo struct {
 
 // SessionInfo 不用加密保密
 type SessionInfo struct {
-	SessionID      string   `json:"session_id"`
-	DeviceID       string   `json:"device_id"`
-	Operator       string   `json:"operator,omitempty"`
-	OperatorDevice string   `json:"operator_device,omitempty"`
-	Purpose        string   `json:"purpose,omitempty"`
-	Permissions    []string `json:"permissions,omitempty"`
-	Mode           string   `json:"mode,omitempty"`
-	Status         string   `json:"status"`
-	CreatedAt      int64    `json:"created_at,omitempty"`
-	ExpiresAt      int64    `json:"expires_at,omitempty"`
-	ApprovedAt     int64    `json:"approved_at,omitempty"`
-	ClosedAt       int64    `json:"closed_at,omitempty"`
-	CloseReason    string   `json:"close_reason,omitempty"`
+	SessionID      string `json:"session_id"`
+	DeviceID       string `json:"device_id"`
+	Operator       string `json:"operator,omitempty"`
+	OperatorDevice string `json:"operator_device,omitempty"`
+	Purpose        string `json:"purpose,omitempty"`
+	Status         string `json:"status"`
+	CreatedAt      int64  `json:"created_at,omitempty"`
+	ExpiresAt      int64  `json:"expires_at,omitempty"`
+	ApprovedAt     int64  `json:"approved_at,omitempty"`
+	ClosedAt       int64  `json:"closed_at,omitempty"`
+	CloseReason    string `json:"close_reason,omitempty"`
 }
 
 // OutputChunk 是一个有限的 stdout/stderr 块

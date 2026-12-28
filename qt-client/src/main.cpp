@@ -28,8 +28,7 @@ int main(int argc, char *argv[]) {
     // Inherited by the main window and dialogs, including the Windows taskbar.
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/app.ico")));
 
-    // The local bridge and the platform registration both identify this machine by
-    // device code, so allowing two GUI processes would create duplicate owners.
+    // 单实例锁避免两个 GUI 进程同时以同一设备身份注册。
     const QString configRoot = yiukConfigRoot();
     QDir().mkpath(configRoot);
     QLockFile instanceLock(QDir(configRoot).filePath("client-instance.lock"));

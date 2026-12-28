@@ -142,7 +142,7 @@ func (s *Service) handleExecuteNative(caller *Caller, message protocol.Message) 
 	}
 
 	// 授权与命令完全一致：已批准/活跃会话、同一操作者连接、会话仍有余期。
-	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID, session.PermissionExecuteCommand)
+	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID)
 	if err != nil {
 		return err
 	}

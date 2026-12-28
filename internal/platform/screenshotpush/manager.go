@@ -225,7 +225,6 @@ func (m *Manager) Begin(connectionID, sessionID string, meta protocol.Screenshot
 	if !m.consumeToken(sessionID, now) {
 		return ErrRateLimited
 	}
-	validated.ReceivedAt = now.Unix()
 	validated.VerifiedAt = now.Unix()
 	m.staging[connectionID] = &pending{
 		connectionID: connectionID,
@@ -295,7 +294,6 @@ func (m *Manager) commitLocked(p *pending, now time.Time) {
 		delete(m.frames, sessionID)
 	}
 	meta := p.meta
-	meta.ReceivedAt = now.Unix()
 	meta.VerifiedAt = now.Unix()
 	m.frames[sessionID] = &entry{meta: meta, data: p.data, connectionID: p.connectionID, verifiedAt: now}
 	m.storedBytes += len(p.data)

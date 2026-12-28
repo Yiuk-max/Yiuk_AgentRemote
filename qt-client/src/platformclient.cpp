@@ -977,13 +977,10 @@ void PlatformClient::listDevices(const QString &correlationId) {
 
 
 void PlatformClient::requestSession(const QString &deviceId, const QString &purpose,
-                                    const QStringList &permissions, const QString &temporaryPassword) {
-    QJsonArray permissionArray;
-    for (const QString &permission : permissions) permissionArray.append(permission);
+                                    const QString &temporaryPassword) {
     sendProtocolMessage(QJsonObject{{QStringLiteral("type"), QStringLiteral("request_session")},
                      {QStringLiteral("device_id"), deviceId},
                      {QStringLiteral("purpose"), purpose},
-                     {QStringLiteral("permissions"), permissionArray},
                      {QStringLiteral("temporary_password"), temporaryPassword}});
 }
 

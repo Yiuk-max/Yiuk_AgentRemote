@@ -11,9 +11,8 @@ func newTestManager(now *time.Time) *Manager {
 	return newManager(4, 2, 10*time.Minute, 2*time.Minute, func() time.Time { return *now })
 }
 
-// 批准即全权：未指定权限的会话必须同时获得执行 / 读 / 写三项能力。
-// 设备端（Qt）会独立校验 read_file / write_file，所以这里不能只是“不拦”，而必须真的有。
-func TestSessionWithoutRequestedPermissionsGrantsAll(t *testing.T) {
+// 批准即全权：会话批准后即可执行命令、读写文件。
+func TestApprovedSessionAuthorizesAllOperations(t *testing.T) {
 	now := time.Unix(1000, 0)
 	m := newTestManager(&now)
 
@@ -24,25 +23,11 @@ func TestSessionWithoutRequestedPermissionsGrantsAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, permission := range []string{PermissionExecuteCommand, PermissionReadFile, PermissionWriteFile} {
-		if !sessionRecord.HasPermission(permission) {
-			t.Fatalf("session missing default permission %q: %v", permission, sessionRecord.PermissionList())
-		}
-		if _, err := m.Authorize("all", "op1", permission); err != nil {
-			t.Fatalf("authorize %q: %v", permission, err)
-		}
+	if sessionRecord.Status != StatusApproved {
+		t.Fatalf("status = %s, want approved", sessionRecord.Status)
 	}
-
-	// 显式请求部分权限仍然被尊重（兼容旧客户端与旧会话）。
-	limited, err := m.Create("limited", CreateRequest{
-		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
-		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if limited.HasPermission(PermissionReadFile) {
-		t.Fatal("explicit permission list should not be widened")
+	if _, err := m.Authorize("all", "op1"); err != nil {
+		t.Fatalf("authorize approved session: %v", err)
 	}
 }
 
@@ -52,7 +37,7 @@ func TestDirectAndApprovalSessionLifecycle(t *testing.T) {
 
 	direct, err := m.Create("direct", CreateRequest{
 		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
-		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
+		Purpose: "help", PasswordVerified: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -60,13 +45,13 @@ func TestDirectAndApprovalSessionLifecycle(t *testing.T) {
 	if direct.Status != StatusApproved {
 		t.Fatalf("direct status = %s, want approved", direct.Status)
 	}
-	if _, err := m.Authorize("direct", "op1", PermissionExecuteCommand); err != nil {
+	if _, err := m.Authorize("direct", "op1"); err != nil {
 		t.Fatalf("direct session should authorize: %v", err)
 	}
 
 	pending, err := m.Create("pending", CreateRequest{
 		DeviceID: "d1", OperatorConnectionID: "op2", DeviceConnectionID: "dev1",
-		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: false,
+		Purpose: "help", PasswordVerified: false,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +59,7 @@ func TestDirectAndApprovalSessionLifecycle(t *testing.T) {
 	if pending.Status != StatusPendingApproval {
 		t.Fatalf("pending status = %s, want pending_approval", pending.Status)
 	}
-	if _, err := m.Authorize("pending", "op2", PermissionExecuteCommand); !errors.Is(err, ErrInvalidState) {
+	if _, err := m.Authorize("pending", "op2"); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("pending authorize got %v, want ErrInvalidState", err)
 	}
 	if _, err := m.Approve("pending", "wrong-device", ""); !errors.Is(err, ErrNotOwner) {
@@ -114,18 +99,15 @@ func TestAuthorizeBindsOperatorPermissionAndExpiry(t *testing.T) {
 	m := newTestManager(&now)
 	if _, err := m.Create("s", CreateRequest{
 		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
-		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
+		Purpose: "help", PasswordVerified: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Authorize("s", "op2", PermissionExecuteCommand); !errors.Is(err, ErrNotOwner) {
+	if _, err := m.Authorize("s", "op2"); !errors.Is(err, ErrNotOwner) {
 		t.Fatalf("wrong operator got %v, want ErrNotOwner", err)
 	}
-	if _, err := m.Authorize("s", "op1", "admin"); !errors.Is(err, ErrNoPermission) {
-		t.Fatalf("wrong permission got %v, want ErrNoPermission", err)
-	}
 	now = now.Add(11 * time.Minute)
-	if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+	if _, err := m.Authorize("s", "op1"); !errors.Is(err, ErrExpired) {
 		t.Fatalf("expired got %v, want ErrExpired", err)
 	}
 	expired := m.Expire()
@@ -139,13 +121,13 @@ func TestAuthorizeReturnsNotOwnerContext(t *testing.T) {
 	m := newTestManager(&now)
 	if _, err := m.Create("s", CreateRequest{
 		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
-		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
+		Purpose: "help", PasswordVerified: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	var notOwner *NotOwnerError
-	_, err := m.Authorize("s", "op2", PermissionExecuteCommand)
+	_, err := m.Authorize("s", "op2")
 	if !errors.As(err, &notOwner) {
 		t.Fatalf("wrong operator error = %T, want *NotOwnerError", err)
 	}
@@ -160,7 +142,7 @@ func TestAuthorizeReturnsNotOwnerContext(t *testing.T) {
 	if _, err := m.Close("s", "done"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Authorize("s", "op2", PermissionExecuteCommand); err != nil {
+	if _, err := m.Authorize("s", "op2"); err != nil {
 		if !errors.As(err, &notOwner) || notOwner.LiveSession {
 			t.Fatalf("terminal session NotOwnerError = %#v, want LiveSession=false", notOwner)
 		}
@@ -173,14 +155,14 @@ func TestLimitsInterruptAndRevoke(t *testing.T) {
 	for i, id := range []string{"a", "b"} {
 		if _, err := m.Create(id, CreateRequest{
 			DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
-			Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
+			Purpose: "help", PasswordVerified: true,
 		}); err != nil {
 			t.Fatalf("create %d: %v", i, err)
 		}
 	}
 	if _, err := m.Create("c", CreateRequest{
 		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
-		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
+		Purpose: "help", PasswordVerified: true,
 	}); !errors.Is(err, ErrSessionLimit) {
 		t.Fatalf("got %v, want ErrSessionLimit", err)
 	}
@@ -203,7 +185,7 @@ func TestRejectAndRevoke(t *testing.T) {
 	m := newTestManager(&now)
 	if _, err := m.Create("p", CreateRequest{
 		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
-		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: false,
+		Purpose: "help", PasswordVerified: false,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +196,7 @@ func TestRejectAndRevoke(t *testing.T) {
 	if rejected.Status != StatusRejected {
 		t.Fatalf("status = %s", rejected.Status)
 	}
-	if _, err := m.Authorize("p", "op1", PermissionExecuteCommand); !errors.Is(err, ErrInvalidState) {
+	if _, err := m.Authorize("p", "op1"); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("rejected authorize got %v", err)
 	}
 }
@@ -224,13 +206,13 @@ func TestApproveAndRejectRejectExpiredPendingSession(t *testing.T) {
 	m := newTestManager(&now)
 	if _, err := m.Create("p1", CreateRequest{
 		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
-		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: false,
+		Purpose: "help", PasswordVerified: false,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.Create("p2", CreateRequest{
 		DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
-		Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: false,
+		Purpose: "help", PasswordVerified: false,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +320,7 @@ func TestAuthorizeTTLBoundaryApprovedAndActive(t *testing.T) {
 			m := newTestManager(&now)
 			if _, err := m.Create("s", CreateRequest{
 				DeviceID: "d1", OperatorConnectionID: "op1", DeviceConnectionID: "dev1",
-				Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: true,
+				Purpose: "help", PasswordVerified: true,
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -348,24 +330,24 @@ func TestAuthorizeTTLBoundaryApprovedAndActive(t *testing.T) {
 				}
 			}
 			// TTL 前授权正常。
-			if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); err != nil {
+			if _, err := m.Authorize("s", "op1"); err != nil {
 				t.Fatalf("before TTL: %v", err)
 			}
 			// 等于 TTL 边界即过期。
 			now = now.Add(10 * time.Minute)
-			if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+			if _, err := m.Authorize("s", "op1"); !errors.Is(err, ErrExpired) {
 				t.Fatalf("at TTL got %v, want ErrExpired", err)
 			}
 			// TTL 之后仍 ErrExpired。
 			now = now.Add(time.Minute)
-			if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+			if _, err := m.Authorize("s", "op1"); !errors.Is(err, ErrExpired) {
 				t.Fatalf("after TTL got %v, want ErrExpired", err)
 			}
 			// Expire 后一致。
 			if expired := m.Expire(); len(expired) != 1 || expired[0].Status != StatusExpired {
 				t.Fatalf("Expire returned %#v, want 1 expired", expired)
 			}
-			if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+			if _, err := m.Authorize("s", "op1"); !errors.Is(err, ErrExpired) {
 				t.Fatalf("after Expire got %v, want ErrExpired", err)
 			}
 		})
@@ -381,7 +363,7 @@ func TestAuthorizeOwnerPriorityAndTerminalStates(t *testing.T) {
 		t.Helper()
 		if _, err := m.Create(id, CreateRequest{
 			DeviceID: deviceID, OperatorConnectionID: "op1", DeviceConnectionID: "dev-" + deviceID,
-			Purpose: "help", Permissions: []string{PermissionExecuteCommand}, PasswordVerified: passwordVerified,
+			Purpose: "help", PasswordVerified: passwordVerified,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -401,34 +383,31 @@ func TestAuthorizeOwnerPriorityAndTerminalStates(t *testing.T) {
 	create("interrupted", "d4", true)
 	m.InterruptByDevice("d4", "device_disconnected")
 
-	// 有效会话：wrong-owner、wrong-permission、missing 各归其位。
-	if _, err := m.Authorize("approved", "op2", PermissionExecuteCommand); !errors.Is(err, ErrNotOwner) {
+	// 有效会话：wrong-owner、missing 各归其位。
+	if _, err := m.Authorize("approved", "op2"); !errors.Is(err, ErrNotOwner) {
 		t.Fatalf("wrong owner got %v, want ErrNotOwner", err)
 	}
-	if _, err := m.Authorize("approved", "op1", PermissionReadFile); !errors.Is(err, ErrNoPermission) {
-		t.Fatalf("wrong permission got %v, want ErrNoPermission", err)
-	}
-	if _, err := m.Authorize("missing", "op1", PermissionExecuteCommand); !errors.Is(err, ErrNotFound) {
+	if _, err := m.Authorize("missing", "op1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing got %v, want ErrNotFound", err)
 	}
 
 	// TTL 已过但 janitor 未运行：这些状态仍 ErrInvalidState，不统称 expired。
 	now = now.Add(11 * time.Minute)
 	for _, id := range []string{"pending", "rejected", "closed", "interrupted"} {
-		if _, err := m.Authorize(id, "op1", PermissionExecuteCommand); !errors.Is(err, ErrInvalidState) {
+		if _, err := m.Authorize(id, "op1"); !errors.Is(err, ErrInvalidState) {
 			t.Fatalf("%s got %v, want ErrInvalidState", id, err)
 		}
 	}
 	// 本人 TTL 已过仍 ErrExpired；wrong-owner 在 TTL 已过（未 Expire）时仍 ErrNotOwner。
-	if _, err := m.Authorize("approved", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+	if _, err := m.Authorize("approved", "op1"); !errors.Is(err, ErrExpired) {
 		t.Fatalf("owner after TTL got %v, want ErrExpired", err)
 	}
-	if _, err := m.Authorize("approved", "op2", PermissionExecuteCommand); !errors.Is(err, ErrNotOwner) {
+	if _, err := m.Authorize("approved", "op2"); !errors.Is(err, ErrNotOwner) {
 		t.Fatalf("wrong owner after TTL got %v, want ErrNotOwner", err)
 	}
 	// Expire 后 wrong-owner 仍 ErrNotOwner（不泄露状态、不恢复授权）。
 	m.Expire()
-	if _, err := m.Authorize("approved", "op2", PermissionExecuteCommand); !errors.Is(err, ErrNotOwner) {
+	if _, err := m.Authorize("approved", "op2"); !errors.Is(err, ErrNotOwner) {
 		t.Fatalf("wrong owner on expired got %v, want ErrNotOwner", err)
 	}
 }
@@ -449,7 +428,7 @@ func TestAuthorizeNoPreTerminalizeAndExpireClearsCredential(t *testing.T) {
 
 	now = now.Add(11 * time.Minute)
 	// 授权报过期，但不抢先终态化、不清凭据（janitor 独占清理）。
-	if _, err := m.Authorize("s", "op1", PermissionExecuteCommand); !errors.Is(err, ErrExpired) {
+	if _, err := m.Authorize("s", "op1"); !errors.Is(err, ErrExpired) {
 		t.Fatalf("authorize got %v, want ErrExpired", err)
 	}
 	record, _ := m.Get("s")

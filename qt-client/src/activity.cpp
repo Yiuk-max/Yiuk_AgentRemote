@@ -35,8 +35,7 @@ QString MainWindow::activitySessionLabel(const QString &sessionId) const {
     const QJsonObject session = sessions.value(sessionId);
     QString name = session.value("requester").toString().trimmed();
     if (name.isEmpty()) name = QStringLiteral("Agent");
-    QString device = session.value("source_device").toString().trimmed();
-    if (device.isEmpty()) device = session.value("operator_device").toString().trimmed();
+    const QString device = session.value("source_device").toString().trimmed();
     if (device.isEmpty()) return name;
     QString digits;
     for (const QChar ch : device) if (ch.isDigit()) digits += ch;

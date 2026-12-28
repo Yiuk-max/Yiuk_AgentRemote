@@ -11,7 +11,8 @@ Yiuk Device Assist — Windows x64 绿色版
    设备码不是凭据，临时密码才是凭据。
 4. 操作者使用标准 MCP stdio：
    {"mcpServers":{"yiuk":{"command":"C:/你的解压目录/yiuk-mcp.exe","args":[]}}}
-   也可以直接复制客户端「设置 → Agent 集成」生成的配置，并让 AI 阅读同目录下的 AGENT_GUIDE.md。
+   也可以直接复制客户端「设置 → Agent 集成」生成的配置，并让 AI 先阅读同目录下的 AGENTS.md（操作规则），
+   再阅读 AGENT_GUIDE.md（完整接入与工具说明）。
 5. 本地模式（跳过会话审批）：在客户端「设置 → 平台服务」点击「切换到本地模式」，
    会自动切到 127.0.0.1:29564（明文）并拉起随包附带的本机后端（dev-redis / platform-core / platform-gateway），
    或手动运行 start-local-platform.ps1。重启后连接、会话、路由均清空。
@@ -45,6 +46,7 @@ platform-core.exe        本机模式平台业务进程
 platform-gateway.exe     本机模式平台接入网关
 configs/platform.local.yaml  本机模式平台配置（127.0.0.1:29564，auto_approve=true）
 start-local-platform.ps1 手动拉起本机模式后端三进程的脚本
+AGENTS.md                供 AI Agent 阅读的操作规则（键鼠授权、耗时上限、文件中转）
 AGENT_GUIDE.md           供 AI Agent 阅读的接入与工具使用文档
 licenses/                第三方许可与源代码地址
 build-info.txt           构建与文件校验信息

@@ -5,7 +5,6 @@ package session
 
 import (
 	"errors"
-	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -25,22 +24,14 @@ const (
 	StatusInterrupted     Status = "interrupted"
 )
 
-// 会话权限：批准即授予全部三项能力（执行命令 / 读文件 / 写文件）。
-// 能力边界由会话时效、所有者随时终止和活动面板可视化来约束，不再靠细分权限。
-// 显式请求部分权限仍被尊重，以便兼容旧客户端。
-
-const (
-	PermissionExecuteCommand = "execute_command"
-	PermissionReadFile       = "read_file"
-	PermissionWriteFile      = "write_file"
-)
+// 会话批准即获得全部能力（执行命令 / 读文件 / 写文件）；
+// 能力边界由会话时效、所有者随时终止和活动面板可视化来约束。
 
 var (
 	ErrNotFound        = errors.New("session not found")
 	ErrSessionLimit    = errors.New("session limit reached")
 	ErrInvalidState    = errors.New("invalid session state transition")
 	ErrInvalidPurpose  = errors.New("purpose is required")
-	ErrNoPermission    = errors.New("session does not grant the requested permission")
 	ErrExpired         = errors.New("session has expired")
 	ErrNotOwner        = errors.New("connection does not own the session")
 	ErrOwnerConnected  = errors.New("session owner is still connected")
@@ -66,24 +57,23 @@ func (e *NotOwnerError) Unwrap() error { return ErrNotOwner }
 
 // Session 是服务进程内存中的会话记录；平台重启后记录会丢失，不写入持久化存储。
 type Session struct {
-	ID                   string              // 会话唯一 ID；用于关联授权、命令任务和文件传输
-	DeviceID             string              // DeviceID 目标设备的设备码
-	OperatorConnectionID string              //创建会话的操作者连接 ID，用于校验会话归属和回传结果
-	OperatorIdentity     string              // 操作者持久身份摘要，用于 MCP 重载后恢复归属
-	OperatorDetachedAt   time.Time           // 操作者连接断开时间；宽限期内允许同一身份接管
-	DeviceConnectionID   string              //会话创建时目标设备的连接 ID，确保请求只路由到该设备连接
-	OperatorLabel        string              //展示给设备所有者的操作者标识
-	OperatorSource       string              //记录的操作者IP地址，供所有者查看
-	Purpose              string              //操作者提交的会话用途说明，会显示在授权请求中。
-	Permissions          map[string]struct{} //本会话获准的权限集合；命令执行、文件读取和文件写入分别授权
-	Status               Status              //会话生命周期状态
-	CreatedAt            time.Time           //会话创建时间
-	ExpiresAt            time.Time           // 会话过期时间；审批等待阶段和批准后的会话使用各自的时限
-	MaxExpiresAt         time.Time           // 绝对最长生命周期，防止活动续期无限延长
-	ApprovedAt           time.Time           // 所有者批准会话的时间
-	ClosedAt             time.Time           // 会话进入关闭、拒绝、过期或中断等终态的时间
-	CloseReason          string              // 记录会话结束原因
-	LastActivity         time.Time           // 最近一次会话活动时间
+	ID                   string    // 会话唯一 ID；用于关联授权、命令任务和文件传输
+	DeviceID             string    // DeviceID 目标设备的设备码
+	OperatorConnectionID string    //创建会话的操作者连接 ID，用于校验会话归属和回传结果
+	OperatorIdentity     string    // 操作者持久身份摘要，用于 MCP 重载后恢复归属
+	OperatorDetachedAt   time.Time // 操作者连接断开时间；宽限期内允许同一身份接管
+	DeviceConnectionID   string    //会话创建时目标设备的连接 ID，确保请求只路由到该设备连接
+	OperatorLabel        string    //展示给设备所有者的操作者标识
+	OperatorSource       string    //记录的操作者IP地址，供所有者查看
+	Purpose              string    //操作者提交的会话用途说明，会显示在授权请求中。
+	Status               Status    //会话生命周期状态
+	CreatedAt            time.Time //会话创建时间
+	ExpiresAt            time.Time // 会话过期时间；审批等待阶段和批准后的会话使用各自的时限
+	MaxExpiresAt         time.Time // 绝对最长生命周期，防止活动续期无限延长
+	ApprovedAt           time.Time // 所有者批准会话的时间
+	ClosedAt             time.Time // 会话进入关闭、拒绝、过期或中断等终态的时间
+	CloseReason          string    // 记录会话结束原因
+	LastActivity         time.Time // 最近一次会话活动时间
 	// OperatorPassword 是设备所有者批准时交出的当前临时密码，用来让操作者在
 	// 密码有效期内直接重连。只回传给操作者本人，会话进入终态即清空，不进日志。
 	OperatorPassword string // 批准时转交的临时密码
@@ -95,30 +85,7 @@ func (s *Session) Clone() *Session {
 		return nil
 	}
 	snapshot := *s
-	snapshot.Permissions = make(map[string]struct{}, len(s.Permissions))
-	for permission := range s.Permissions {
-		snapshot.Permissions[permission] = struct{}{}
-	}
 	return &snapshot
-}
-
-// HasPermission 报告会话是否授予某个权限。
-func (s *Session) HasPermission(permission string) bool {
-	if s == nil {
-		return false
-	}
-	_, ok := s.Permissions[permission]
-	return ok
-}
-
-// PermissionList 返回权限名切片；顺序不确定（map 遍历）。
-func (s *Session) PermissionList() []string {
-	permissions := make([]string, 0, len(s.Permissions))
-	for permission := range s.Permissions {
-		permissions = append(permissions, permission)
-	}
-	sort.Strings(permissions)
-	return permissions
 }
 
 // 会话创建远程协助请求
@@ -130,7 +97,6 @@ type CreateRequest struct {
 	OperatorLabel        string
 	OperatorSource       string
 	Purpose              string
-	Permissions          []string
 	// PasswordVerified 报告调用方已用设备当前临时密码证明过身份。
 	// 为真时会话直接进入 approved（不必再等所有者批准）；为假则进入 pending_approval。
 	// 判定放在调用方，因为它才是刚验过密码的那一方。
@@ -180,10 +146,6 @@ func (m *Manager) Create(sessionID string, request CreateRequest) (*Session, err
 	if request.Purpose == "" {
 		return nil, ErrInvalidPurpose
 	}
-	permissions, err := validateAndCollectPermissions(request.Permissions) //检查权限格式和内容
-	if err != nil {
-		return nil, err
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// 只数「还没结束」的会话。终态记录会一直留在内存里供查询，
@@ -216,7 +178,6 @@ func (m *Manager) Create(sessionID string, request CreateRequest) (*Session, err
 		OperatorLabel:        request.OperatorLabel,
 		OperatorSource:       request.OperatorSource,
 		Purpose:              request.Purpose,
-		Permissions:          permissions,
 		Status:               StatusRequested,
 		CreatedAt:            now,
 		LastActivity:         now,
@@ -315,11 +276,11 @@ func (m *Manager) Reject(sessionID, deviceConnectionID, reason string) (*Session
 }
 
 // Authorize verifies that the operator connection owns an approved/active,
-// unexpired session with the requested permission.
-// 授权会验证操作员连接是否拥有一个已批准/有效且未过期的请求权限会话。
+// unexpired session.
+// 授权会验证操作员连接是否拥有一个已批准/有效且未过期的会话。
 //
 // 有效会话活动会在服务端配置 TTL 内续期；绝对生命周期仍受 MaxExpiresAt 限制。
-func (m *Manager) Authorize(sessionID, operatorConnectionID, permission string) (*Session, error) {
+func (m *Manager) Authorize(sessionID, operatorConnectionID string) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sessionRecord, err := m.sessionByID(sessionID)
@@ -343,9 +304,6 @@ func (m *Manager) Authorize(sessionID, operatorConnectionID, permission string) 
 	}
 	if !m.now().Before(sessionRecord.ExpiresAt) {
 		return nil, ErrExpired
-	}
-	if !sessionRecord.HasPermission(permission) {
-		return nil, ErrNoPermission
 	}
 	m.touch(sessionRecord)
 	return sessionRecord.Clone(), nil
@@ -633,30 +591,5 @@ func isTerminal(status Status) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-// validateAndCollectPermissions 校验权限名称并构建去重后的权限集合。
-// 未指定权限时默认授予全部三项（“批准即全权”）；指定时逐项校验，非法名称仍拒绝。
-func validateAndCollectPermissions(requestedPermissions []string) (map[string]struct{}, error) {
-	if len(requestedPermissions) == 0 {
-		return allPermissions(), nil
-	}
-	permissionSet := make(map[string]struct{}, len(requestedPermissions))
-	for _, permission := range requestedPermissions {
-		if permission != PermissionExecuteCommand && permission != PermissionReadFile && permission != PermissionWriteFile {
-			return nil, fmt.Errorf("%w: %q", ErrNoPermission, permission)
-		}
-		permissionSet[permission] = struct{}{}
-	}
-	return permissionSet, nil
-}
-
-// allPermissions 返回批准会话默认获得的完整权限集。
-func allPermissions() map[string]struct{} {
-	return map[string]struct{}{
-		PermissionExecuteCommand: {},
-		PermissionReadFile:       {},
-		PermissionWriteFile:      {},
 	}
 }

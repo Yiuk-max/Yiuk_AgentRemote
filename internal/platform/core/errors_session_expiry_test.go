@@ -76,7 +76,6 @@ func TestSessionProtocolErrorMapping(t *testing.T) {
 	}{
 		{session.ErrNotFound, "SESSION_NOT_FOUND", false},
 		{session.ErrNotOwner, "PERMISSION_DENIED", false},
-		{session.ErrNoPermission, "PERMISSION_DENIED", false},
 		{session.ErrInvalidState, "INVALID_SESSION_STATE", false},
 		{session.ErrExpired, "SESSION_EXPIRED", true},
 	}

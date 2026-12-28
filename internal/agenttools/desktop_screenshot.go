@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -49,9 +48,7 @@ type nativeCapture struct {
 	MarksList    []screenMark
 }
 
-// UnmarshalJSON 兼容两种坐标键名：客户端原生信封用 screen_left / screen_top，
-// 旧脚本路径用 left / top；两者语义相同，都必须落到同一个 screenGeometry，
-// 否则负的虚拟桌面原点会在原生路径上被静默丢掉。
+// UnmarshalJSON 把原生抓屏信封映射为统一几何。
 func (n *nativeCapture) UnmarshalJSON(data []byte) error {
 	var wire struct {
 		ScreenshotID string       `json:"screenshot_id"`
@@ -62,10 +59,8 @@ func (n *nativeCapture) UnmarshalJSON(data []byte) error {
 		UIAAvailable bool         `json:"uia_available"`
 		MarkSource   string       `json:"mark_source"`
 		MarksList    []screenMark `json:"marks_list"`
-		ScreenLeft   *int         `json:"screen_left"`
-		Left         *int         `json:"left"`
-		ScreenTop    *int         `json:"screen_top"`
-		Top          *int         `json:"top"`
+		ScreenLeft   int          `json:"screen_left"`
+		ScreenTop    int          `json:"screen_top"`
 		ScreenWidth  int          `json:"screen_width"`
 		ScreenHeight int          `json:"screen_height"`
 		Width        int          `json:"width"`
@@ -83,20 +78,12 @@ func (n *nativeCapture) UnmarshalJSON(data []byte) error {
 	n.MarkSource = wire.MarkSource
 	n.MarksList = wire.MarksList
 	n.Geometry = screenGeometry{
+		Left:         wire.ScreenLeft,
+		Top:          wire.ScreenTop,
 		ScreenWidth:  wire.ScreenWidth,
 		ScreenHeight: wire.ScreenHeight,
 		Width:        wire.Width,
 		Height:       wire.Height,
-	}
-	if wire.ScreenLeft != nil {
-		n.Geometry.Left = *wire.ScreenLeft
-	} else if wire.Left != nil {
-		n.Geometry.Left = *wire.Left
-	}
-	if wire.ScreenTop != nil {
-		n.Geometry.Top = *wire.ScreenTop
-	} else if wire.Top != nil {
-		n.Geometry.Top = *wire.Top
 	}
 	return nil
 }
@@ -131,51 +118,21 @@ func (c *Core) takeScreenshot(ctx context.Context, raw json.RawMessage) (any, []
 		input.Scale = 1.0
 	}
 
-	// 新客户端优先走原生通道：抓屏、裁剪、缩放、写盘都在客户端内部完成，
-	// 会话级互斥与 500ms 最小间隔也由客户端负责，不再启动 PowerShell。
-	if shot, ok, err := c.tryNativeScreenshot(ctx, input.SessionID, input.MaxWidth, input.Format,
-		input.Region, input.Scale, false, false); err != nil {
-		return nil, nil, err
-	} else if ok {
-		return c.finishScreenshot(ctx, input.SessionID, shot.Path, shot.Geometry, shot.ScreenshotID,
-			shot.Format, "native")
-	}
-
-	// region 裁剪只在原生通道（Qt 客户端）内完成；旧客户端 / 本地后端没有这个能力，
-	// 明确拒绝而不是悄悄退回整屏截图，否则返回的几何和调用方请求的坐标系对不上。
-	if hasRegion {
-		return nil, nil, &Error{
-			Code:    "UNSUPPORTED_CLIENT",
-			Message: "device does not support region cropping; the region parameter requires the native screen.capture channel",
-			Hint:    "升级 Qt 客户端，或去掉 region 改用 max_width 抓整屏",
-		}
-	}
-
-	// 旧客户端 / 本地后端：沿用脚本抓屏（Path 由设备上的 PowerShell 写出）。
-	release, err := c.acquireScreenshotSlot(ctx, input.SessionID)
+	shot, ok, err := c.tryNativeScreenshot(ctx, input.SessionID, input.MaxWidth, input.Format,
+		input.Region, input.Scale, false, false)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer release()
-	script := strings.NewReplacer("{{MAX_WIDTH}}", strconv.Itoa(input.MaxWidth), "{{FORMAT}}", input.Format).Replace(screenshotScript)
-	output, err := c.runDesktopScript(ctx, input.SessionID, script, screenshotTimeoutSeconds)
-	if err != nil {
-		return nil, nil, err
+	if !ok {
+		return nil, nil, unsupportedClient(nativeScreenshotOperation, "该设备的客户端不支持原生抓屏；请升级 Qt 客户端")
 	}
-	var shot struct {
-		Path string `json:"path"`
-		screenGeometry
-	}
-	if err := json.Unmarshal([]byte(output), &shot); err != nil || shot.Path == "" || shot.Width <= 0 || shot.Height <= 0 || shot.ScreenWidth <= 0 || shot.ScreenHeight <= 0 {
-		return nil, nil, &Error{Code: "SCREENSHOT_FAILED", Message: "device returned an unexpected screenshot result"}
-	}
-	return c.finishScreenshot(ctx, input.SessionID, shot.Path, shot.screenGeometry, "", input.Format, "script")
+	return c.finishScreenshot(ctx, input.SessionID, shot.Path, shot.Geometry, shot.ScreenshotID, shot.Format)
 }
 
 // tryNativeScreenshot 尝试原生抓屏。
 //
-// 返回 (shot, true, nil) 表示成功；(_, false, nil) 表示应回退脚本路径（后端或设备没有原生通道）；
-// 其它情况是真实失败，必须原样上报——尤其不能在 result_unknown 之后偷偷重跑脚本。
+// 返回 (shot, true, nil) 表示成功；(_, false, nil) 表示后端或设备没有原生通道；
+// 其它情况是真实失败，必须原样上报。
 // region 为空时按 maxWidth 整屏缩放；region 非空时按截图坐标裁剪再按 scale 缩放，两者互斥。
 func (c *Core) tryNativeScreenshot(ctx context.Context, sessionID string, maxWidth int, format string,
 	region []int, scale float64, modelCapture, marks bool) (nativeCapture, bool, error) {
@@ -267,7 +224,7 @@ func (c *Core) screenshot(ctx context.Context, raw json.RawMessage) (any, []Imag
 			"该设备客户端不支持模型截图管线；请升级 Qt 客户端")
 	}
 	data, images, err := c.finishScreenshot(ctx, input.SessionID, shot.Path, shot.Geometry,
-		shot.ScreenshotID, shot.Format, "native")
+		shot.ScreenshotID, shot.Format)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -328,12 +285,10 @@ func (c *Core) downloadScreenshot(ctx context.Context, sessionID, devicePath str
 }
 
 // finishScreenshot 下载设备上的临时截图、读入内存、登记坐标基准并返回工具结果。
-//
-// 两条路径（原生 / 脚本）只有"谁生成 id、谁管临时文件"不同：
-// 原生路径的临时文件由客户端按会话回收（最多保留 5 张，会话结束全删）。
+// 临时文件由客户端按会话回收（最多保留 5 张，会话结束全删）。
 func (c *Core) finishScreenshot(ctx context.Context, sessionID, devicePath string, geometry screenGeometry,
-	providedID, format, source string) (any, []Image, error) {
-	if source == "native" && devicePath != "" {
+	providedID, format string) (any, []Image, error) {
+	if devicePath != "" {
 		// 图片要么已经读进内存、要么下载失败；两种情况设备都不需要再留着这份临时文件。
 		// release 是纯清理：不能让它的一次平台往返阻塞截图结果，后台限流执行。
 		defer c.releaseNativeScreenshotAsync(sessionID, devicePath)
@@ -355,18 +310,17 @@ func (c *Core) finishScreenshot(ctx context.Context, sessionID, devicePath strin
 		mimeType = "image/jpeg"
 	}
 	result := map[string]any{
-		"screenshot_id": screenshotID,
-		"session_id":    sessionID,
-		"width":         geometry.Width,
-		"height":        geometry.Height,
-		"screen_left":   geometry.Left,
-		"screen_top":    geometry.Top,
-		"screen_width":  geometry.ScreenWidth,
-		"screen_height": geometry.ScreenHeight,
-		"format":        format,
-		"size_bytes":    len(imageData),
-		// capture_source 说明这一张是设备原生抓屏还是旧脚本抓屏，便于排查版本混用。
-		"capture_source": source,
+		"screenshot_id":  screenshotID,
+		"session_id":     sessionID,
+		"width":          geometry.Width,
+		"height":         geometry.Height,
+		"screen_left":    geometry.Left,
+		"screen_top":     geometry.Top,
+		"screen_width":   geometry.ScreenWidth,
+		"screen_height":  geometry.ScreenHeight,
+		"format":         format,
+		"size_bytes":     len(imageData),
+		"capture_source": "native",
 	}
 	geometry.annotateCoordinates(result)
 	return result, []Image{{MIMEType: mimeType, Data: imageData}}, nil
@@ -407,7 +361,7 @@ func (c *Core) releaseNativeScreenshotAsync(sessionID, path string) {
 // releaseNativeScreenshot 尽力让设备删除临时截图。
 //
 // 用去掉取消的 context：工具本身被取消时，清理仍然应该发生（但只等几秒）。
-// 旧客户端没有 screen.release 能力时这里会拿到 UNSUPPORTED_CLIENT，静默忽略即可。
+// 清理是 best-effort，失败静默忽略。
 func (c *Core) releaseNativeScreenshot(ctx context.Context, sessionID, path string) {
 	if path == "" {
 		return

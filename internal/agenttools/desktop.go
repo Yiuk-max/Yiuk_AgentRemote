@@ -11,13 +11,11 @@ import (
 
 const (
 	defaultScreenshotMaxWidth = 1568
-	screenshotTimeoutSeconds  = 60
-	clickTimeoutSeconds       = 30
 	commandPollInterval       = 500 * time.Millisecond
 )
 
-// 组合工具：都不新增协议帧，靠 execute_command + get_command_result 在设备上跑
-// scripts.go 里的 PowerShell。它们和 wait 的区别是需要后端，所以登记在单独的表里。
+// 组合工具：通过设备原生通道或少量辅助脚本完成操作；它们和 wait 的区别是需要后端，
+// 所以登记在单独的表里。
 //
 // 加一个组合工具 = 目录里加一条 schema + 这里加一行；TestEveryToolHasExactlyOneHandler
 // 会检查两边没有漏项。

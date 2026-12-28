@@ -10,7 +10,7 @@ class QProcess;
 
 // 通过 pwsh.exe（不可用时回退到 powershell.exe）执行一条命令
 // 命令写入带 UTF-8 BOM 的临时 .ps1 脚本；每个输出流最多保留 1 MiB，并设置硬超时
-// 平台路径（结果流式返回给请求的 Agent）和本地桥接路径（结果保留在客户端）都使用此类
+// 平台会话命令执行使用此类
 // 因此命令执行逻辑只有一份实现
 class PowerShellRunner final : public QObject {
 public:

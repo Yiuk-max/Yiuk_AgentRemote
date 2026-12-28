@@ -190,7 +190,7 @@ func TestApprovalSessionCommandFlow(t *testing.T) {
 
 	operator.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: "device-1",
-		Purpose: "fix the printer", Permissions: []string{"execute_command"},
+		Purpose: "fix the printer",
 	})
 	created := operator.recv(protocol.TypeSessionCreated)
 	if created.Status != protocol.StatusPendingApproval || created.SessionID == "" {
@@ -276,7 +276,7 @@ func TestDirectModeAndOperatorBinding(t *testing.T) {
 	operator1.auth(testOperatorPassword)
 	operator1.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: "device-direct", TemporaryPassword: testDevicePassword,
-		Purpose: "direct help", Permissions: []string{"execute_command"},
+		Purpose: "direct help",
 	})
 	created := operator1.recv(protocol.TypeSessionCreated)
 	if created.Status != protocol.StatusApproved {
@@ -425,7 +425,7 @@ func TestTemporaryPasswordRotationRevokesSessions(t *testing.T) {
 	operator.auth(testOperatorPassword)
 	operator.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: "device-rotate",
-		Purpose: "rotate", Permissions: []string{"execute_command"},
+		Purpose: "rotate",
 	})
 	created := operator.recv(protocol.TypeSessionCreated)
 	if created.Status != protocol.StatusPendingApproval {
@@ -461,21 +461,21 @@ func TestTemporaryPasswordRotationRevokesSessions(t *testing.T) {
 	operator2.auth(testOperatorPassword)
 	operator2.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: "device-rotate", TemporaryPassword: testDevicePassword,
-		Purpose: "old", Permissions: []string{"execute_command"},
+		Purpose: "old",
 	})
 	if errMsg := operator2.recv(protocol.TypeError); errMsg.Code != "BAD_TEMPORARY_PASSWORD" {
 		t.Fatalf("old password code = %s, want BAD_TEMPORARY_PASSWORD", errMsg.Code)
 	}
 	operator2.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: "device-rotate", TemporaryPassword: newPassword,
-		Purpose: "new", Permissions: []string{"execute_command"},
+		Purpose: "new",
 	})
 	if created := operator2.recv(protocol.TypeSessionCreated); created.Status != protocol.StatusApproved {
 		t.Fatalf("new password status = %s, want approved", created.Status)
 	}
 }
 
-func TestFileDownloadRequiresReadFilePermissionAndStreamsChunks(t *testing.T) {
+func TestFileDownloadStreamsChunks(t *testing.T) {
 	address, _ := startServer(t, func(cfg *config.Config) { cfg.MaxDownloadBytes = 1024 })
 	device := dialClient(t, address)
 	device.auth(testOperatorPassword)
@@ -485,19 +485,7 @@ func TestFileDownloadRequiresReadFilePermissionAndStreamsChunks(t *testing.T) {
 	operator.auth(testOperatorPassword)
 	operator.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: "device-files", TemporaryPassword: testDevicePassword,
-		Purpose: "commands only", Permissions: []string{"execute_command"},
-	})
-	created := operator.recv(protocol.TypeSessionCreated)
-	device.recv(protocol.TypeSessionStatus)
-	operator.send(protocol.Message{Type: protocol.TypeDownloadFile, SessionID: created.SessionID, RequestID: "file-denied", RemotePath: `C:\secret.txt`})
-	if errMsg := operator.recv(protocol.TypeError); errMsg.Code != "PERMISSION_DENIED" {
-		t.Fatalf("download without read_file = %s, want PERMISSION_DENIED", errMsg.Code)
-	}
-	device.expectNone(100 * time.Millisecond)
-
-	operator.send(protocol.Message{
-		Type: protocol.TypeRequestSession, DeviceID: "device-files", TemporaryPassword: testDevicePassword,
-		Purpose: "read logs", Permissions: []string{"read_file"},
+		Purpose: "read logs",
 	})
 	readSession := operator.recv(protocol.TypeSessionCreated)
 	device.recv(protocol.TypeSessionStatus)
@@ -526,7 +514,7 @@ func TestFileDownloadRequiresReadFilePermissionAndStreamsChunks(t *testing.T) {
 	}
 }
 
-func TestFileUploadRequiresWriteFilePermissionAndForwardsChunks(t *testing.T) {
+func TestFileUploadForwardsChunks(t *testing.T) {
 	address, _ := startServer(t, func(cfg *config.Config) { cfg.MaxUploadBytes = 1024 })
 	device := dialClient(t, address)
 	device.auth(testOperatorPassword)
@@ -536,23 +524,7 @@ func TestFileUploadRequiresWriteFilePermissionAndForwardsChunks(t *testing.T) {
 	operator.auth(testOperatorPassword)
 	operator.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: "device-upload", TemporaryPassword: testDevicePassword,
-		Purpose: "read only", Permissions: []string{"read_file"},
-	})
-	readSession := operator.recv(protocol.TypeSessionCreated)
-	device.recv(protocol.TypeSessionStatus)
-	operator.send(protocol.Message{
-		Type: protocol.TypeUploadFile, SessionID: readSession.SessionID, RequestID: "upload-denied",
-		RemotePath: `C:\Agent
-otes.md`, FileName: "notes.md", FileSize: 5,
-	})
-	if errMsg := operator.recv(protocol.TypeError); errMsg.Code != "PERMISSION_DENIED" {
-		t.Fatalf("upload without write_file = %s, want PERMISSION_DENIED", errMsg.Code)
-	}
-	device.expectNone(100 * time.Millisecond)
-
-	operator.send(protocol.Message{
-		Type: protocol.TypeRequestSession, DeviceID: "device-upload", TemporaryPassword: testDevicePassword,
-		Purpose: "send notes", Permissions: []string{"write_file"},
+		Purpose: "send notes",
 	})
 	writeSession := operator.recv(protocol.TypeSessionCreated)
 	device.recv(protocol.TypeSessionStatus)
@@ -608,7 +580,7 @@ func TestOutputTruncation(t *testing.T) {
 	operator.auth(testOperatorPassword)
 	operator.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: "device-output", TemporaryPassword: testDevicePassword,
-		Purpose: "output", Permissions: []string{"execute_command"},
+		Purpose: "output",
 	})
 	created := operator.recv(protocol.TypeSessionCreated)
 	device.recv(protocol.TypeSessionStatus)

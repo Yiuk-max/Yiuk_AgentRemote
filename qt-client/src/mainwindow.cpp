@@ -154,7 +154,6 @@ MainWindow::MainWindow() {
             QStringLiteral("用户询问结束：%1").arg(reply.value("status").toString()));
     });
     setupSystemTray();
-    startLocalBridge();
     initializePlatformClient();
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { stopLocalPlatformProcesses(); });
 }
@@ -235,7 +234,6 @@ void MainWindow::showMainWindow() {
 
 void MainWindow::closeEvent(QCloseEvent *event) {
     // Closing the frameless window keeps the resident client alive; use the tray
-    // menu's Quit action to terminate the client and its local bridge.
     if (trayIcon && trayIcon->isVisible()) {
         hide();
         event->ignore();
@@ -252,7 +250,7 @@ QString MainWindow::loadOrCreateDeviceCode() {
     const QString id = generateRandomDigits(9);
     if (!saveDeviceCode(id))
         qWarning("Yiuk: cannot persist the device code to %s; the code will change on next launch",
-                 qPrintable(existingOrDefaultConfigPath(QStringLiteral("identity.json"))));
+                 qPrintable(yiukConfigPath(QStringLiteral("identity.json"))));
     return formatDeviceCode(id);
 }
 
@@ -304,7 +302,6 @@ QWidget *MainWindow::createSidebar() {
     layout->addWidget(mcpState);
     layout->addWidget(platformState);
     layout->addWidget(deviceState);
-    serviceState = mcpState;
     layout->addStretch();
     return sidebar;
 }
@@ -516,21 +513,14 @@ QString sessionCodeText(const QString &value) {
 }
 
 qint64 sessionCreatedMs(const QJsonObject &session) {
-    const QJsonValue millis = session.value("created_at_ms");
-    if (millis.isDouble()) return static_cast<qint64>(millis.toDouble());
     const QJsonValue created = session.value("created_at");
-    if (created.isDouble()) return static_cast<qint64>(created.toDouble() * 1000.0);
-    const QDateTime parsed = QDateTime::fromString(created.toString(), Qt::ISODate);
-    return parsed.isValid() ? parsed.toMSecsSinceEpoch() : 0;
+    return created.isDouble() ? static_cast<qint64>(created.toDouble() * 1000.0) : 0;
 }
 
 QString sessionTimeText(const QJsonValue &value) {
-    if (value.isDouble()) {
-        return QDateTime::fromSecsSinceEpoch(static_cast<qint64>(value.toDouble())).toLocalTime()
-            .toString("yyyy-MM-dd HH:mm:ss");
-    }
-    const QDateTime parsed = QDateTime::fromString(value.toString(), Qt::ISODate);
-    return parsed.isValid() ? parsed.toLocalTime().toString("yyyy-MM-dd HH:mm:ss") : value.toString();
+    if (!value.isDouble()) return value.toString();
+    return QDateTime::fromSecsSinceEpoch(static_cast<qint64>(value.toDouble())).toLocalTime()
+        .toString("yyyy-MM-dd HH:mm:ss");
 }
 
 }  // namespace
@@ -539,16 +529,9 @@ QString sessionTimeText(const QJsonValue &value) {
 QString MainWindow::sessionConnectorCode(const QJsonObject &session) const {
     // 如果会话由此客户端发起，连接方就是本设备
     if (session.value("device_id").toString() != deviceId()) return formatDeviceCode(deviceId());
-    // 本地 MCP 请求也来自本设备
     if (session.value("source").toString() != QLatin1String("platform")) return formatDeviceCode(deviceId());
-    // 旧版会话记录中可能没有远程平台操作端的设备代码
-    const QString forwarded = session.value("operator_device_id").toString().trimmed();
-    if (!forwarded.isEmpty()) return sessionCodeText(forwarded);
     const QString sourceDevice = session.value("source_device").toString().trimmed();
-    if (!sourceDevice.isEmpty()) return sessionCodeText(sourceDevice);
-    const QString operatorAddress = session.value("operator_device").toString().trimmed();
-    if (!operatorAddress.isEmpty()) return sessionCodeText(operatorAddress);
-    return QString();
+    return sourceDevice.isEmpty() ? QString() : sessionCodeText(sourceDevice);
 }
 
 

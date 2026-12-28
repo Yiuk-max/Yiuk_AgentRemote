@@ -94,7 +94,7 @@ func main() {
 	// 4. 不带密码申请：进入待批准，由设备所有者点批准
 	operator.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: deviceID,
-		Purpose: "smoke test", Permissions: []string{"execute_command"},
+		Purpose: "smoke test",
 	})
 	created := operator.recv(protocol.TypeSessionCreated)
 	sessionID := created.SessionID
@@ -121,7 +121,7 @@ func main() {
 	// 5b. 带密码申请：临时密码本身就是授权凭证，直接批准，不惊动所有者。
 	operator.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: deviceID, Purpose: "direct smoke",
-		Permissions: []string{"execute_command"}, TemporaryPassword: devicePassword,
+		TemporaryPassword: devicePassword,
 	})
 	direct := operator.recv(protocol.TypeSessionCreated)
 	if direct.Status != "approved" {

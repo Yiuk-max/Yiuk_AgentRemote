@@ -1,7 +1,6 @@
 #pragma once
 
 #include "activitypanel.h"
-#include "localbridge.h"
 #include "platformclient.h"
 #include "securestore.h"
 #include "apphelpers.h"
@@ -106,7 +105,6 @@ private:
     QWidget *devicesPage = nullptr;
     QWidget *sessionsPage = nullptr;
     QWidget *settingsPage = nullptr;
-    QLabel *serviceState = nullptr;
     QWidget *pendingPanel = nullptr;
     QVBoxLayout *pendingLayout = nullptr;
     QWidget *activePanel = nullptr;
@@ -115,12 +113,9 @@ private:
     QLabel *mcpState = nullptr;
     QLabel *deviceState = nullptr;
     QTimer *sessionTimer = nullptr;
-    LocalBridge *bridge = nullptr;
     PlatformClient *platform = nullptr;
     UserQuestion *userQuestion = nullptr;
     QSet<QString> platformQuestionIds;
-    QJsonObject askLocalUser(const QJsonObject &input);
-    QJsonObject getLocalUserReply(const QJsonObject &input);
     bool allowsUserQuestion(const QString &sessionId);
     QLineEdit *platformAddress = nullptr;
     QCheckBox *platformTls = nullptr;
@@ -138,7 +133,7 @@ private:
     QHash<QString, QString> platformSessionByRequest;
     QHash<QString, QJsonObject> sessions;
     QHash<QString, QJsonObject> tasks;
-    // 截图推流：调度器 + 每会话序号/最近帧；本机模式把最新帧缓存在 Qt 内存。
+    // 截图推流：调度器 + 每会话序号/最近帧。
     yiuk::vision::PushScheduler pushScheduler;
     QTimer *pushTimer = nullptr;
     QThreadPool *pushPool = nullptr;
@@ -150,13 +145,6 @@ private:
         qint64 lastUnchangedAtMs = 0;
     };
     QHash<QString, PushSessionState> pushStates;
-    struct LocalPushedFrame {
-        QJsonObject meta;
-        QByteArray data;
-        qint64 verifiedAtMs = 0;
-        quint64 sequence = 0;
-    };
-    QHash<QString, LocalPushedFrame> localPushedFrames;
 #ifdef Q_OS_WIN
     quint64 lastPushInputTick = 0;
 #endif
@@ -225,13 +213,9 @@ private:
     void refreshSessionsPage();
     QString sessionConnectorCode(const QJsonObject &session) const;
     QString sessionTargetCode(const QJsonObject &session) const;
-    static QJsonObject localToolSuccessResult(const QJsonValue &data = {});
-    static QJsonObject localToolErrorResult(const QString &code, const QString &message);
     QString deviceId() const;
     static bool saveDeviceCode(const QString &digits);
     void onDeviceCodeAssigned(const QString &deviceId);
-    QJsonObject deviceRecord() const;
-    void startLocalBridge();
     void loadPlatformConfig();
     void savePlatformConfig();
     void saveAppRoutingConfig();
@@ -270,8 +254,6 @@ private:
     void onPushCaptureDone(const yiuk::vision::PushCaptureResult &result, bool ok);
     void notifyScreenshotPushDemand();
     void forgetScreenshotPushSession(const QString &sessionId);
-    QJsonObject localPushedScreenshotQuery(const QJsonObject &input);
-    QJsonObject localPushedScreenshotFetch(const QJsonObject &input);
     // 原生操作 vision.find：文本 / 图像定位，返回最近截图的坐标与 screenshot_id。
     QJsonObject runVisionFind(const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled);
     QJsonObject runVisionFindImage(const QString &sessionId, const QJsonObject &arguments,
@@ -313,21 +295,6 @@ private:
                                     const QString &workingDirectory, int timeoutSeconds);
     void startPlatformCommand(const QString &sessionId, const QString &requestId, const QString &command,
                                 const QString &workingDirectory, int timeoutSeconds);
-    QJsonObject invokeLocalTool(const QString &tool, const QJsonObject &input);
-    // /native：原生操作的异步入口（会话校验 + 走 NativeOperationDispatcher + 回信封）。
-    void runLocalNative(const QJsonObject &request, const std::function<void(const QJsonObject &)> &respond);
-    // 下面这几个是本机 bridge 的工具实现。它们看起来属于一个独立的 LocalToolHost，
-    // 但实际上要动到 18 个 MainWindow 成员（sessions/tasks/commandRunners、托盘、
-    // 审批弹窗、会话持久化、状态栏……）——抽类的代价是一个很肥的 host 接口，
-    // 而拆分后的收益只是头文件短几行。所以只把分发换成了 invokeLocalTool 里的表，
-    // 工具语义仍留在这里；真要拆，先给会话/任务状态找一个能独立于 UI 的宿主。
-    QJsonObject localListDevices(const QJsonObject &input);
-    QJsonObject localDeviceStatus(const QJsonObject &input);
-    // 本机工具共用的会话授权检查：过期、不存在、未批准或缺少权限时写入错误结果。
-    bool localSessionAllowed(const QString &sessionId, const QString &permission, QJsonObject *errorResult);
-    QJsonObject localCloseSession(const QJsonObject &input);
-    QJsonObject createLocalSessionRequest(const QJsonObject &input);
-    QJsonObject localSessionStatusResult(const QString &sessionId);
     void expireSessionIfNeeded(const QString &sessionId);
     void cancelSessionCommands(const QString &sessionId, const QString &status);
     void stopSessionWork(const QString &sessionId, const QString &commandStatus, bool discardUploads);
@@ -341,12 +308,7 @@ private:
     // 平台连接断开时调用，避免界面继续显示会话正在运行
     void interruptPlatformSessions();
     QString activeTaskSummary(const QString &sessionId) const;
-    QJsonObject downloadLocalFile(const QJsonObject &input);
-    QJsonObject uploadLocalFile(const QJsonObject &input);
-    QJsonObject startLocalCommand(const QJsonObject &input);
-    QJsonObject localCommandResultFromCursor(const QJsonObject &input);
-    QJsonObject cancelLocalCommand(const QJsonObject &input);
-    QJsonObject closeSessionAndStopTasks(const QString &sessionId);
+    void closeSessionAndStopTasks(const QString &sessionId);
     void appendActivity(const QString &sessionId, const QString &message,
                         ActivityKind kind = ActivityKind::Info);
     QString sessionStatusText(const QString &sessionId) const;

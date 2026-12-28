@@ -30,7 +30,6 @@ func protocolSessionInfo(sessionRecord *session.Session) protocol.SessionInfo {
 		Operator:       sessionRecord.OperatorLabel,
 		OperatorDevice: sessionRecord.OperatorSource,
 		Purpose:        sessionRecord.Purpose,
-		Permissions:    sessionRecord.PermissionList(),
 		Status:         string(sessionRecord.Status),
 		CreatedAt:      unixTimestampOrZero(sessionRecord.CreatedAt),
 		ExpiresAt:      unixTimestampOrZero(sessionRecord.ExpiresAt),

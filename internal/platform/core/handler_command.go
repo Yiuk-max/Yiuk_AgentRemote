@@ -6,7 +6,6 @@ import (
 
 	"agentremote/internal/platform/audit"
 	"agentremote/internal/platform/protocol"
-	"agentremote/internal/platform/session"
 	"agentremote/internal/platform/task"
 )
 
@@ -30,7 +29,7 @@ func (s *Service) handleExecuteCommand(caller *Caller, message protocol.Message)
 		return newProtocolError("INVALID_ARGUMENT", "timeout_seconds must be between 1 and 3600")
 	}
 	// 连接是否有权限执行命令，且绑定的设备仍然在线。
-	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID, session.PermissionExecuteCommand)
+	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID)
 	if err != nil {
 		return err
 	}

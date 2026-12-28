@@ -96,7 +96,7 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		arguments["timeout_seconds"] = seconds
 		input.TimeoutSeconds = seconds
 	}
-	// expect_* 只在显式要求时下发：不带这两个参数的请求与旧客户端逐字节一致。
+	// expect_* 只在显式要求时下发。
 	input.ExpectWindowTitle = strings.TrimSpace(input.ExpectWindowTitle)
 	expectTitle := input.ExpectWindowTitle
 	if expectTitle != "" {
@@ -149,7 +149,7 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		ForegroundVerified *bool  `json:"foreground_verified"`
 		ForegroundAfter    string `json:"foreground_after"`
 		ForegroundChanged  *bool  `json:"foreground_changed"`
-		// UIA InvokePattern 路径：action=invoke 时不移动鼠标；旧客户端缺省为空。
+		// UIA InvokePattern 路径：action=invoke 时不移动鼠标。
 		Action  string `json:"action"`
 		Invoked *bool  `json:"invoked"`
 	}
@@ -209,7 +209,7 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 	if result.Invoked != nil {
 		data["invoked"] = *result.Invoked
 	}
-	// nearby_* 只在客户端真的给了现场时才出现，旧客户端的返回形状保持不变。
+	// nearby_* 只在客户端给出未命中现场时出现。
 	if len(result.NearbyNames) > 0 {
 		data["nearby_names"] = result.NearbyNames
 	}

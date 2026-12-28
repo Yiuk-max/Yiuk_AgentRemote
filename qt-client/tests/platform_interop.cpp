@@ -225,7 +225,6 @@ int main(int argc, char *argv[]) {
     deviceConfig.allowInsecure = insecure;
     deviceConfig.pinnedFingerprint = pin;
     deviceConfig.caFile = caFile;
-    deviceConfig.enabled = true;
     deviceConfig.clientVersion = QStringLiteral("interop");
     deviceConfig.capabilities = QStringList{QStringLiteral("screen.capture"), QStringLiteral("screen.release"),
                                             QStringLiteral("vision.find"),
@@ -248,7 +247,6 @@ int main(int argc, char *argv[]) {
     const bool tls12 = qEnvironmentVariable("YIUK_PLATFORM_TLS12") == QLatin1String("1");
     deviceConfig.forceTls12 = tls12;
     operatorConfig.forceTls12 = tls12;
-    operatorConfig.enabled = true;
     operatorClient->setConfig(operatorConfig);
 
     bool deviceReady = false;
@@ -306,8 +304,7 @@ int main(int argc, char *argv[]) {
         sessionRequested = true;
         qInfo() << "both clients registered; requesting session";
         operatorClient->requestSession(deviceId, QStringLiteral("interop"),
-                                  QStringList{QStringLiteral("execute_command")},
-                                  device->config().temporaryPassword);
+                                       device->config().temporaryPassword);
     };
 
     QObject::connect(device, &PlatformClient::registered, &app, [&](const QJsonObject &) {

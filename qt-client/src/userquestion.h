@@ -10,7 +10,7 @@ class QWidget;
 class QLabel;
 class YiukDialog;
 
-// One ephemeral question window, shared by the platform and local bridge.
+// One ephemeral question window used by platform sessions.
 // Never writes question/answer text to disk or activity logs.
 class UserQuestion final : public QObject {
     Q_OBJECT

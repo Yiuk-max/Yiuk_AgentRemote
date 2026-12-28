@@ -30,7 +30,7 @@ func (s *Service) handleAskUser(caller *Caller, msg protocol.Message) error {
 	if err := s.requireIDs("session_id", msg.SessionID, "request_id", msg.RequestID); err != nil {
 		return err
 	}
-	record, err := s.authorizeForDevice(caller, msg.SessionID, session.PermissionExecuteCommand)
+	record, err := s.authorizeForDevice(caller, msg.SessionID)
 	if err != nil {
 		return err
 	}

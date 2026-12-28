@@ -54,6 +54,5 @@ QString SecureStore::unprotect(const QString &stored) {
     }
     if (stored.startsWith(kPlainPrefix))
         return QString::fromUtf8(QByteArray::fromBase64(stored.mid(kPlainPrefix.size()).toLatin1()));
-    // 为兼容旧数据，将没有前缀的值视为明文
-    return stored;
+    return QString();
 }

@@ -14,7 +14,7 @@ import (
 //
 // 两者都只走原生通道（window.list / window.at）：窗口枚举是设备本地能力，
 // 物理屏幕坐标、进程名、前台/最小化状态只能从设备端拿，脚本做不到。
-// 旧客户端返回 UNSUPPORTED_CLIENT，不回退假装"没有窗口"。
+// 设备不支持时返回 UNSUPPORTED_CLIENT，不回退假装"没有窗口"。
 
 const (
 	nativeListWindowsOperation   = "window.list"

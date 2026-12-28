@@ -10,7 +10,7 @@ func TestCodecRoundTrip(t *testing.T) {
 	in := Message{
 		Version: Version, BusinessType: BusinessAgentAssist, Type: TypeSessionStatus,
 		SessionID: "s1", DeviceID: "d1", Status: StatusApproved,
-		Session: &SessionInfo{SessionID: "s1", DeviceID: "d1", Status: StatusApproved, Permissions: []string{"execute_command"}},
+		Session: &SessionInfo{SessionID: "s1", DeviceID: "d1", Status: StatusApproved},
 	}
 	data, err := codec.Encode(in)
 	if err != nil {

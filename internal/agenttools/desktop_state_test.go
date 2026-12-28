@@ -1,11 +1,9 @@
 package agenttools
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestScreenGeometryScaleAndCoordinateFields(t *testing.T) {
@@ -116,48 +114,6 @@ func TestScreenshotIDsAreUnique(t *testing.T) {
 			t.Fatalf("duplicate id %q", id)
 		}
 		seen[id] = true
-	}
-}
-
-func TestScreenshotSlotSerializesAndThrottles(t *testing.T) {
-	core := NewCore(nil)
-	ctx := context.Background()
-	var started []time.Time
-	for i := 0; i < 3; i++ {
-		release, err := core.acquireScreenshotSlot(ctx, "s")
-		if err != nil {
-			t.Fatal(err)
-		}
-		started = append(started, time.Now())
-		release()
-	}
-	for i := 1; i < len(started); i++ {
-		if gap := started[i].Sub(started[i-1]); gap < minScreenshotInterval-50*time.Millisecond {
-			t.Fatalf("screenshot %d started only %v after the previous one", i, gap)
-		}
-	}
-
-	// 取消等待时必须立刻返回，而不是占着锁。
-	release, err := core.acquireScreenshotSlot(ctx, "s2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	cancelled, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, err := core.acquireScreenshotSlot(cancelled, "s2")
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		toolErr, ok := err.(*Error)
-		if !ok || toolErr.Code != "CANCELLED" {
-			t.Fatalf("expected CANCELLED, got %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("cancelled screenshot slot did not return")
 	}
 }
 

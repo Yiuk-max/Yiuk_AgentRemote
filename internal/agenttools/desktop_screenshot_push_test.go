@@ -47,7 +47,7 @@ func testPushedMeta() PushedScreenshotMeta {
 	return PushedScreenshotMeta{
 		FrameID: "abcdef012345", Sequence: 4, Format: "jpeg",
 		Width: 1280, Height: 720, ScreenWidth: 2560, ScreenHeight: 1440,
-		ScreenLeft: -1920, ScreenTop: 0, SizeBytes: 4, SHA256: "abc", CapturedAt: 100, VerifiedAt: 101,
+		ScreenLeft: -1920, ScreenTop: 0, SHA256: "abc", CapturedAt: 100, VerifiedAt: 101,
 	}
 }
 
@@ -98,19 +98,6 @@ func TestScreenshotMarksFalseFallsBackWhenPushUnavailable(t *testing.T) {
 	response := core.Call(context.Background(), Screenshot, json.RawMessage(`{"session_id":"s1","marks":false}`))
 	if response.OK || response.Code != "UNSUPPORTED_CLIENT" {
 		t.Fatalf("expected fallback to live path, got %#v", response)
-	}
-	// 旧设备/旧平台同样回退。
-	old := &fakePushedBackend{queryErr: &Error{Code: "UNSUPPORTED_CLIENT", Message: "old device"}}
-	core = NewCore(old)
-	response = core.Call(context.Background(), Screenshot, json.RawMessage(`{"session_id":"s1","marks":false}`))
-	if response.OK || response.Code != "UNSUPPORTED_CLIENT" {
-		t.Fatalf("old device should fall back to live path: %#v", response)
-	}
-	unknown := &fakePushedBackend{queryErr: &Error{Code: "UNKNOWN_MESSAGE", Message: "unsupported message type"}}
-	core = NewCore(unknown)
-	response = core.Call(context.Background(), Screenshot, json.RawMessage(`{"session_id":"s1","marks":false}`))
-	if response.OK || response.Code != "UNSUPPORTED_CLIENT" {
-		t.Fatalf("old platform should fall back to live path: %#v", response)
 	}
 	// 暂无推送帧同样回退到实时抓屏。
 	noFrame := &fakePushedBackend{status: "no_frame"}

@@ -220,8 +220,7 @@ bool MainWindow::sessionAllowsFileRead(const QString &sessionId) {
     if (!sessions.contains(sessionId)) return false;
     const QJsonObject session = sessions.value(sessionId);
     const QString status = session.value("status").toString();
-    if (status != "active" && status != "approved") return false;
-    return session.value("permissions").toArray().contains(QJsonValue(QStringLiteral("read_file")));
+    return status == "active" || status == "approved";
 }
 
 
@@ -371,8 +370,7 @@ void MainWindow::onPlatformFileDownloadRequested(const QString &sessionId, const
 bool MainWindow::sessionAllowsFileWrite(const QString &sessionId) {
     const QJsonObject session = sessions.value(sessionId);
     const QString status = session.value("status").toString();
-    if (status != "active" && status != "approved") return false;
-    return session.value("permissions").toArray().contains(QJsonValue(QStringLiteral("write_file")));
+    return status == "active" || status == "approved";
 }
 
 
@@ -686,7 +684,7 @@ void MainWindow::setupNativeOperations() {
     if (!browser) browser = new yiuk::browser::BrowserClient;
 
     // screen.capture：支持 max_width 缩放与 PNG/JPEG 落盘，但**仍然不回图片本体**：
-    // 图片走既有的文件下载通路，与旧客户端的 take_screenshot 行为一致。
+    // 图片走既有的文件下载通路。
     nativeOps->registerOperation(
         QStringLiteral("screen.capture"),
         [this](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
@@ -1087,7 +1085,7 @@ void MainWindow::setupNativeOperations() {
             return NativeOperationDispatcher::envelopeOk(QJsonObject{{QStringLiteral("released"), true}});
         });
 
-    // Both local and remote calls use the same session-bound references and device gate.
+    // All calls use the same session-bound references and device gate.
     const auto registerControls = [this](const QString &operation, auto handler) {
         nativeOps->registerOperation(operation,
             [this, handler, operation](const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled) {
@@ -1231,7 +1229,7 @@ void MainWindow::setupNativeOperations() {
     connect(nativeOps, &NativeOperationDispatcher::finished, this,
             [this](const QString &sessionId, const QString &requestId, const QString &status,
                    const QJsonObject &envelope) {
-        // The shared dispatcher also completes local bridge requests; never forward those to the platform.
+        // 只转发平台下发的原生请求。
         if (!nativeRequestIds.remove(requestId)) return;
         if (status == QLatin1String("cancelled") || status == QLatin1String("timed_out")) {
             // 平台已经把任务当成"未确认"：只回报终态，不再发信封。

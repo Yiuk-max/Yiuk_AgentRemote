@@ -197,7 +197,7 @@ func (c *Client) sendStreamingRequest(ctx context.Context, request protocol.Mess
 					toolErr.Hint = "session has expired; call request_connection to start a new session (do not retry the same session)"
 				}
 				if code == "SESSION_ORPHANED" {
-					// 旧客户端或旧协议没有持久恢复身份时，清楚提示可选恢复路径。
+					// 会话归属上一连接时，提示可选的恢复路径。
 					toolErr.Hint = "the session belongs to a previous connection; call list_sessions and takeover_session when using the same MCP recovery identity, otherwise close it or request a new session"
 				}
 				return message, toolErr

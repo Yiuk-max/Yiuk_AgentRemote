@@ -38,6 +38,8 @@ foreach ($file in @('Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Network.d
 # Only fresh executables and deployed runtimes are copied; never package a used data directory.
 if (Test-Path "$out\data") { throw 'Refusing to package runtime data' }
 Copy-Item "$PSScriptRoot\resources\delivery-readme.txt" "$out\README.txt"
+if (-not (Test-Path "$PSScriptRoot\resources\AGENTS.md")) { throw 'Missing resource: AGENTS.md' }
+Copy-Item "$PSScriptRoot\resources\AGENTS.md" "$out\AGENTS.md"
 Copy-Item "$PSScriptRoot\resources\AGENT_GUIDE.md" "$out\AGENT_GUIDE.md"
 New-Item -ItemType Directory -Path "$out\configs" -Force | Out-Null
 Copy-Item "$PSScriptRoot\..\configs\platform.local.yaml" "$out\configs\platform.local.yaml"

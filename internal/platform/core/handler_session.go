@@ -60,7 +60,6 @@ func (s *Service) handleRequestSession(caller *Caller, message protocol.Message)
 		OperatorLabel:        s.operatorDisplayName(caller),
 		OperatorSource:       caller.RemoteAddr,
 		Purpose:              message.Purpose,
-		Permissions:          message.Permissions,
 		PasswordVerified:     passwordVerified,
 	})
 	if err != nil {

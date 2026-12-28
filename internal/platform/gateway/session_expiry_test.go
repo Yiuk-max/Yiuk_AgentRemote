@@ -46,7 +46,7 @@ func TestOrphanedSessionReconnectAndCrossOperator(t *testing.T) {
 	operator1.auth(testOperatorPassword)
 	operator1.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: "device-orphan", TemporaryPassword: testDevicePassword,
-		Purpose: "orphan me", Permissions: []string{"execute_command"},
+		Purpose: "orphan me",
 	})
 	created := operator1.recv(protocol.TypeSessionCreated)
 	if created.Status != protocol.StatusApproved {
@@ -99,7 +99,7 @@ func TestExpiredSessionRejectsOperationsWithoutForwarding(t *testing.T) {
 	operator.auth(testOperatorPassword)
 	operator.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: "device-expiry", TemporaryPassword: testDevicePassword,
-		Purpose: "expire me", Permissions: []string{"execute_command"},
+		Purpose: "expire me",
 	})
 	created := operator.recv(protocol.TypeSessionCreated)
 	if created.Status != protocol.StatusApproved {

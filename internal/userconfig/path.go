@@ -1,9 +1,9 @@
 // Package userconfig resolves the per-user Yiuk configuration directory.
 //
-// The Qt client writes to %LOCALAPPDATA%\Yiuk\DeviceAssist and keeps the old
-// %APPDATA%\Yiuk\DeviceAssist location readable. Go's os.UserConfigDir returns
-// %APPDATA% on Windows, so CLI/MCP processes must check LOCALAPPDATA first to
-// see the file the GUI just wrote.
+// The Qt client prefers the portable data directory beside its executable and
+// falls back to %LOCALAPPDATA%\Yiuk\DeviceAssist when that directory is not
+// writable. Go's os.UserConfigDir returns %APPDATA% on Windows, so CLI/MCP
+// processes must check %LOCALAPPDATA% to see the file the GUI just wrote.
 package userconfig
 
 import (
@@ -34,8 +34,8 @@ func ProgramDataRoot() string {
 
 // Candidates returns the possible paths for name in preference order.
 //
-// 顺序：程序目录 data\（绿色版）→ %LOCALAPPDATA% → %APPDATA% → os.UserConfigDir。
-// 新写入落在第一个可写位置；后面的只用于读取旧配置（升级后仍能找到设备身份）。
+// 顺序：程序目录 data\（绿色版）→ 用户目录回退（Windows 为 %LOCALAPPDATA%，
+// 其它平台为 os.UserConfigDir）。
 func Candidates(name string) []string {
 	if name == "" {
 		return nil
@@ -57,11 +57,7 @@ func Candidates(name string) []string {
 		if root := os.Getenv("LOCALAPPDATA"); root != "" {
 			roots = append(roots, root)
 		}
-		if root := os.Getenv("APPDATA"); root != "" {
-			roots = append(roots, root)
-		}
-	}
-	if root, err := os.UserConfigDir(); err == nil {
+	} else if root, err := os.UserConfigDir(); err == nil {
 		roots = append(roots, root)
 	}
 	for _, root := range roots {

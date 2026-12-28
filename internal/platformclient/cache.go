@@ -20,9 +20,8 @@ type commandResultCache struct {
 
 // pushedScreenshotCache 暂存一次推送截图取图的分块（按分块序号排序）。
 type pushedScreenshotCache struct {
-	sessionID string
-	chunks    map[uint64][]byte
-	total     int64
+	chunks map[uint64][]byte
+	total  int64
 }
 
 // downloadCache 暂存一次文件下载的分块和平台返回的完整性信息。
@@ -167,7 +166,7 @@ func (c *Client) cachePushedScreenshotChunk(message protocol.Message) {
 	}
 	cache := c.cachedPushed[message.RequestID]
 	if cache == nil {
-		cache = &pushedScreenshotCache{sessionID: message.SessionID, chunks: make(map[uint64][]byte)}
+		cache = &pushedScreenshotCache{chunks: make(map[uint64][]byte)}
 		c.cachedPushed[message.RequestID] = cache
 	}
 	if _, exists := cache.chunks[message.Sequence]; exists {
@@ -288,7 +287,6 @@ func sessionToolResult(message protocol.Message) map[string]any {
 			"device_id":       message.Session.DeviceID,
 			"status":          message.Session.Status,
 			"purpose":         message.Session.Purpose,
-			"permissions":     message.Session.Permissions,
 			"expires_at":      message.Session.ExpiresAt,
 			"created_at":      message.Session.CreatedAt,
 			"close_reason":    message.Session.CloseReason,
