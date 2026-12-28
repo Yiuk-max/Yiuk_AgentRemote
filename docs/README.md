@@ -78,6 +78,13 @@ ctest --output-on-failure
 
 注意：MinGW GCC 13.1 编译 WinRT/UIA（`ocrlocator.cpp`）需要 `-fno-devirtualize`，避免纯虚调用优化问题。
 
+### 版本号规则
+
+版本号格式为 `MAJOR.MINOR.PATCH`（当前同步维护在 `qt-client/CMakeLists.txt` 与 `qt-client/installer/YiukDeviceAssist.iss`）：
+
+- **测试构建**：只递增最后一位版本号（`PATCH`，例如 `1.12.0` → `1.12.1`）。
+- **正式发布**：递增第二位版本号（`MINOR`，并将 `PATCH` 归零，例如 `1.12.x` → `1.13.0`）。
+
 ### 打包
 
 ```powershell

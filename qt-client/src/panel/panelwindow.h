@@ -72,12 +72,27 @@ private:
         bool valid = false;
     };
 
+    struct MorphLayout {
+        D2D1_RECT_F pill{};
+        float ballCx = 0.0f;
+        float radius = 0.0f;
+        float capsuleAlpha = 0.0f;
+        float expandFactor = 0.0f;
+        float contentAlpha = 0.0f;
+        float stopAlpha = 0.0f;
+    };
+
     static LRESULT CALLBACK WndProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
 
     void HandleProtocolLine(const std::wstring& line);
+    void ApplySessionState(SessionState nextState);
     void AppendEntry(Kind kind, const std::wstring& text);
     void SendToParent(const std::wstring& line) const;
+
+    void StartExpand();
+    void BeginClose();
+    void EnsureFastTimer();
 
     void StartPreview();
     void PreviewStep();
@@ -90,6 +105,8 @@ private:
 
     void UpdateMetrics();
     float S(float value) const { return value * scale; }
+    D2D1_RECT_F FullPillRect() const;
+    MorphLayout ComputeMorphLayout() const;
     D2D1_RECT_F PillRect() const;
     D2D1_RECT_F StopRect() const;
     bool InPill(POINT point) const;
@@ -99,17 +116,19 @@ private:
     void Tick();
     bool Present();
     void Draw();
-    void DrawCapsule();
-    void DrawFeed();
+    void DrawCapsule(const MorphLayout& layout);
+    void DrawFeed(const MorphLayout& layout);
     void DrawFeedLine(const Line& line, float left, float right, float centerY, float alpha);
-    void DrawDivider();
-    void DrawStop();
+    void DrawDivider(const MorphLayout& layout);
+    void DrawStop(const MorphLayout& layout);
 
     void ShowContextMenu();
     void ResetPosition();
     void LoadState();
     void SaveState();
     void DefaultPosition(POINT* point) const;
+    void ClampPosition(int* x, int* y) const;
+    bool IsInBottomRightQuadrant() const;
 
     HWND window = nullptr;
     PanelParams params;
@@ -122,6 +141,14 @@ private:
     Line previous;
     uint64_t transitionStart = 0;
     uint64_t now = 0;
+    uint64_t lastActionAt = 0;
+    uint64_t sessionEndedAt = 0;
+    float morphProgress = 0.0f;
+    float morphFrom = 0.0f;
+    float morphTarget = 1.0f;
+    uint64_t morphStart = 0;
+    bool closing = false;
+    bool readyToDestroy = false;
     bool fastTimer = false;
 
     bool hoverStop = false;

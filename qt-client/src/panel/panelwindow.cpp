@@ -10,6 +10,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "panelpipe.h"
@@ -25,6 +26,10 @@ constexpr UINT kMenuResetPos = 1;
 constexpr UINT kMenuClose = 2;
 
 constexpr uint64_t kTransitionMs = 220;
+constexpr uint64_t kMorphDurationMs = 340;
+constexpr uint64_t kIdleThinkingDelayMs = 30000;
+constexpr uint64_t kAutoCloseAfterEndMs = 20000;
+constexpr float kBallPhaseSplit = 0.28f;
 constexpr int kFastIntervalMs = 16;
 constexpr int kIdleIntervalMs = 250;
 
@@ -75,6 +80,32 @@ D2D1_COLOR_F KindInk(Kind kind, float alpha = 1.0f) {
 float EaseOutCubic(float t) {
     const float inv = 1.0f - std::max(0.0f, std::min(1.0f, t));
     return 1.0f - inv * inv * inv;
+}
+
+float Clamp01(float v) {
+    return std::max(0.0f, std::min(1.0f, v));
+}
+
+float CubicBezier(float x1, float y1, float x2, float y2, float t) {
+    if (t <= 0.0f) return 0.0f;
+    if (t >= 1.0f) return 1.0f;
+    const auto sample = [](float a1, float a2, float s) {
+        const float inv = 1.0f - s;
+        return 3.0f * inv * inv * s * a1 + 3.0f * inv * s * s * a2 + s * s * s;
+    };
+    float lo = 0.0f;
+    float hi = 1.0f;
+    for (int i = 0; i < 14; ++i) {
+        const float mid = 0.5f * (lo + hi);
+        if (sample(x1, x2, mid) < t) lo = mid;
+        else hi = mid;
+    }
+    return sample(y1, y2, 0.5f * (lo + hi));
+}
+
+// 退场离开曲线（Exit / Leave Curve）：cubic-bezier(0.4, 0.0, 1.0, 1.0)
+float ExitLeaveCurve(float t) {
+    return CubicBezier(0.4f, 0.0f, 1.0f, 1.0f, t);
 }
 
 std::wstring Unescape(const std::wstring& text) {
@@ -155,6 +186,13 @@ std::wstring BaseName(const std::wstring& raw) {
     if (sp != std::wstring::npos) s = s.substr(0, sp);
     if (s.size() > 18) s = s.substr(0, 15) + L"...";
     return s;
+}
+
+bool HasNonAscii(const std::wstring& s) {
+    for (const wchar_t ch : s) {
+        if (static_cast<unsigned int>(ch) > 0x7Eu) return true;
+    }
+    return false;
 }
 
 // 从命令串中拆出空格分词（支持引号）
@@ -352,9 +390,11 @@ bool SummarizeActivity(Kind& kind, const std::wstring& rawText, std::wstring& ou
     if (Contains(text, L"收到 Agent 协助请求") || Contains(lower, L"pending_approval")) {
         kind = Kind::Session; outText = L"waiting..."; return true;
     }
+    if (Contains(text, L"用户询问结束")) { kind = Kind::Info; outText = L"reply sent"; return true; }
     if (Contains(text, L"用户询问")) { kind = Kind::Session; outText = L"waiting reply..."; return true; }
     if (Contains(text, L"用户已拒绝")) { kind = Kind::Error; outText = L"failed auth"; return true; }
-    if (Contains(text, L"会话已断开") || Contains(text, L"会话中断") || Contains(text, L"会话已过期")) {
+    if (Contains(text, L"会话已断开") || Contains(text, L"会话中断") || Contains(text, L"会话已过期") ||
+        Contains(text, L"结束会话")) {
         kind = Kind::Info; outText = L"closed session"; return true;
     }
     if (Contains(text, L"平台会话状态：")) return false;
@@ -371,10 +411,11 @@ bool SummarizeActivity(Kind& kind, const std::wstring& rawText, std::wstring& ou
             kind = Kind::Success; outText = L"read done"; return true;
         }
     }
-    if (const size_t p = text.find(L"Agent 请求下载文件 "); p != std::wstring::npos) {
+    constexpr std::wstring_view kDownloadPrefix = L"Agent 请求下载文件 ";
+    if (const size_t p = text.find(kDownloadPrefix); p != std::wstring::npos) {
         kind = Kind::Download;
-        const std::wstring name = BaseName(text.substr(p + 11));
-        outText = name.empty() ? L"read file" : (L"read " + name);
+        const std::wstring name = BaseName(text.substr(p + kDownloadPrefix.size()));
+        outText = (name.empty() || HasNonAscii(name)) ? L"read file" : (L"read " + name);
         return true;
     }
 
@@ -390,10 +431,11 @@ bool SummarizeActivity(Kind& kind, const std::wstring& rawText, std::wstring& ou
             kind = Kind::Success; outText = L"upload done"; return true;
         }
     }
-    if (const size_t p = text.find(L"Agent 开始上传文件 "); p != std::wstring::npos) {
+    constexpr std::wstring_view kUploadPrefix = L"Agent 开始上传文件 ";
+    if (const size_t p = text.find(kUploadPrefix); p != std::wstring::npos) {
         kind = Kind::Upload;
-        const std::wstring name = BaseName(text.substr(p + 11));
-        outText = name.empty() ? L"upload file" : (L"upload " + name);
+        const std::wstring name = BaseName(text.substr(p + kUploadPrefix.size()));
+        outText = (name.empty() || HasNonAscii(name)) ? L"upload file" : (L"upload " + name);
         return true;
     }
 
@@ -449,8 +491,21 @@ bool SummarizeActivity(Kind& kind, const std::wstring& rawText, std::wstring& ou
     if (Contains(lower, L"think")) { kind = Kind::Info; outText = L"thinking..."; return true; }
     if (Contains(lower, L"wait")) { kind = Kind::Info; outText = L"waiting..."; return true; }
 
-    // 兜底：保留单行并截断
+    // 兜底：保证悬浮栏统一输出简洁英文，不残留半截中文
     std::wstring clean = CompactSingleLine(text);
+    if (HasNonAscii(clean)) {
+        switch (kind) {
+            case Kind::Upload:   outText = L"upload file"; break;
+            case Kind::Download: outText = L"read file"; break;
+            case Kind::Read:     outText = L"read"; break;
+            case Kind::Execute:  outText = L"run task"; break;
+            case Kind::Success:  outText = L"done"; break;
+            case Kind::Error:    outText = L"failed"; break;
+            case Kind::Session:  outText = L"session"; break;
+            default:             outText = L"working..."; break;
+        }
+        return true;
+    }
     if (clean.size() > 26) clean = clean.substr(0, 23) + L"...";
     outText = clean;
     return !outText.empty();
@@ -549,15 +604,27 @@ bool PanelWindow::Create(HINSTANCE instance) {
     dpi = static_cast<int>(QueryDpi(window));
     scale = static_cast<float>(dpi) / 96.0f;
     UpdateMetrics();
+    int clampedX = initialPos.x;
+    int clampedY = initialPos.y;
+    ClampPosition(&clampedX, &clampedY);
+    initialPos = POINT{clampedX, clampedY};
     SetWindowPos(window, HWND_TOPMOST, initialPos.x, initialPos.y, width, height, SWP_NOACTIVATE);
 
     ConfigureWindowFrame();
     if (!InitGraphics()) return false;
 
     now = GetTickCount64();
+    const SessionState initialState = params.state;
+    params.state = SessionState::None;
+    ApplySessionState(initialState);
+    morphProgress = 0.0f;
+    morphFrom = 0.0f;
+    morphTarget = 1.0f;
+    morphStart = now;
+    fastTimer = true;
     Present();
     ShowWindow(window, SW_SHOWNOACTIVATE);
-    SetTimer(window, kTimerTick, kIdleIntervalMs, nullptr);
+    SetTimer(window, kTimerTick, kFastIntervalMs, nullptr);
 
     if (!StartStdinReader(window)) StartPreview();
     return true;
@@ -732,7 +799,7 @@ bool PanelWindow::EnsureTextResources() {
 
 void PanelWindow::StartPreview() {
     preview = true;
-    params.state = SessionState::Active;
+    ApplySessionState(SessionState::Active);
     params.label = L"独立预览";
     params.status = L"远程协助进行中";
     previewIndex = 0;
@@ -788,6 +855,7 @@ LRESULT CALLBACK PanelWindow::WndProc(HWND window, UINT message, WPARAM wparam, 
 LRESULT PanelWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     switch (message) {
         case WM_NCHITTEST: {
+            if (closing || morphProgress < 0.15f) return HTTRANSPARENT;
             POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
             ScreenToClient(window, &point);
             return InPill(point) ? HTCLIENT : HTTRANSPARENT;
@@ -814,7 +882,10 @@ LRESULT PanelWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
                 const int dx = cur.x - dragOrigin.x;
                 const int dy = cur.y - dragOrigin.y;
                 if (std::abs(dx) > 2 || std::abs(dy) > 2) dragMoved = true;
-                SetWindowPos(window, HWND_TOPMOST, dragRect.left + dx, dragRect.top + dy, 0, 0,
+                int nx = dragRect.left + dx;
+                int ny = dragRect.top + dy;
+                ClampPosition(&nx, &ny);
+                SetWindowPos(window, HWND_TOPMOST, nx, ny, 0, 0,
                              SWP_NOSIZE | SWP_NOACTIVATE);
                 return 0;
             }
@@ -834,8 +905,9 @@ LRESULT PanelWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             }
             return 0;
         case WM_LBUTTONDOWN: {
+            if (closing) return 0;
             const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-            if (InStop(point)) {
+            if (morphProgress > 0.7f && InStop(point)) {
                 pressedStop = true;
                 SetCapture(window);
                 Present();
@@ -857,12 +929,13 @@ LRESULT PanelWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             if (pressedStop) {
                 pressedStop = false;
                 ReleaseCapture();
-                if (InStop(point)) {
+                if (!closing && InStop(point)) {
                     if (SessionActive() && !preview) {
                         SendToParent(L"STOP");
                         AppendEntry(Kind::Session, L"正在终止…");
                     } else {
-                        PostMessageW(window, WM_CLOSE, 0, 0);
+                        BeginClose();
+                        return 0;
                     }
                 }
                 Present();
@@ -885,7 +958,10 @@ LRESULT PanelWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             scale = static_cast<float>(dpi) / 96.0f;
             const auto* suggested = reinterpret_cast<const RECT*>(lparam);
             UpdateMetrics();
-            SetWindowPos(window, HWND_TOPMOST, suggested->left, suggested->top, width, height,
+            int nx = suggested->left;
+            int ny = suggested->top;
+            ClampPosition(&nx, &ny);
+            SetWindowPos(window, HWND_TOPMOST, nx, ny, width, height,
                          SWP_NOACTIVATE);
             ConfigureWindowFrame();
             ResizeSwapChain();
@@ -905,9 +981,13 @@ LRESULT PanelWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         case kMessageClosed:
-            PostMessageW(window, WM_CLOSE, 0, 0);
+            BeginClose();
             return 0;
         case WM_CLOSE:
+            if (!readyToDestroy) {
+                BeginClose();
+                return 0;
+            }
             KillTimer(window, kTimerTick);
             KillTimer(window, kTimerPreview);
             SaveState();
@@ -923,6 +1003,68 @@ LRESULT PanelWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     return DefWindowProcW(window, message, wparam, lparam);
 }
 
+void PanelWindow::ApplySessionState(SessionState nextState) {
+    const uint64_t ts = GetTickCount64();
+    const bool wasOpen = (params.state == SessionState::Active || params.state == SessionState::Pending);
+    params.state = nextState;
+
+    if (nextState == SessionState::Active) {
+        if (lastActionAt == 0 || !wasOpen) lastActionAt = ts;
+        sessionEndedAt = 0;
+        if (closing && !readyToDestroy) StartExpand();
+    } else if (nextState == SessionState::Pending) {
+        sessionEndedAt = 0;
+        if (closing && !readyToDestroy) StartExpand();
+    } else if (nextState == SessionState::Closed) {
+        lastActionAt = 0;
+        if (wasOpen || sessionEndedAt == 0) sessionEndedAt = ts;
+    } else {
+        lastActionAt = 0;
+        if (wasOpen) sessionEndedAt = ts;
+    }
+}
+
+void PanelWindow::EnsureFastTimer() {
+    if (!fastTimer && window) {
+        fastTimer = true;
+        SetTimer(window, kTimerTick, kFastIntervalMs, nullptr);
+    }
+}
+
+void PanelWindow::StartExpand() {
+    now = GetTickCount64();
+    closing = false;
+    readyToDestroy = false;
+    if (morphProgress >= 0.999f && morphTarget == 1.0f && morphStart == 0) return;
+    morphFrom = morphProgress;
+    morphTarget = 1.0f;
+    morphStart = now;
+    EnsureFastTimer();
+    Present();
+}
+
+void PanelWindow::BeginClose() {
+    if (readyToDestroy || closing) return;
+    now = GetTickCount64();
+    closing = true;
+    hoverStop = false;
+    pressedStop = false;
+    if (dragging) {
+        dragging = false;
+        ReleaseCapture();
+    }
+    if (morphProgress <= 0.005f) {
+        readyToDestroy = true;
+        if (window) PostMessageW(window, WM_CLOSE, 0, 0);
+        return;
+    }
+    morphFrom = morphProgress;
+    morphTarget = 0.0f;
+    morphStart = now;
+    EnsureFastTimer();
+    Present();
+}
+
 void PanelWindow::HandleProtocolLine(const std::wstring& line) {
     if (line.empty()) return;
     const std::vector<std::wstring> fields = SplitFields(line, 5);
@@ -931,14 +1073,14 @@ void PanelWindow::HandleProtocolLine(const std::wstring& line) {
             if (fields.size() >= 5) {
                 if (!fields[1].empty()) params.title = fields[1];
                 params.label = fields[2];
-                params.state = ParseState(fields[3]);
+                ApplySessionState(ParseState(fields[3]));
                 params.status = fields[4];
             }
             Present();
             return;
         case L'S':
             if (fields.size() >= 3) {
-                params.state = ParseState(fields[1]);
+                ApplySessionState(ParseState(fields[1]));
                 params.status = fields[2];
             }
             Present();
@@ -947,6 +1089,7 @@ void PanelWindow::HandleProtocolLine(const std::wstring& line) {
             current = Line{};
             previous = Line{};
             transitionStart = 0;
+            if (SessionActive()) lastActionAt = GetTickCount64();
             Present();
             return;
         case L'E':
@@ -955,10 +1098,12 @@ void PanelWindow::HandleProtocolLine(const std::wstring& line) {
             }
             return;
         case L'A':
+            if (params.state == SessionState::Closed) sessionEndedAt = GetTickCount64();
             ShowWindow(window, SW_SHOWNOACTIVATE);
             SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            Present();
+            if (closing && !readyToDestroy) StartExpand();
+            else Present();
             return;
         default:
             return;
@@ -966,19 +1111,17 @@ void PanelWindow::HandleProtocolLine(const std::wstring& line) {
 }
 
 void PanelWindow::AppendEntry(Kind kind, const std::wstring& rawText) {
+    now = GetTickCount64();
+    if (SessionActive() && !rawText.empty()) lastActionAt = now;
     std::wstring clean;
     if (!SummarizeActivity(kind, rawText, clean)) return;
-    now = GetTickCount64();
     previous = current.valid ? current : Line{};
     transitionStart = now;
     current.kind = kind;
     current.text = clean;
     current.valid = true;
 
-    if (!fastTimer && window) {
-        fastTimer = true;
-        SetTimer(window, kTimerTick, kFastIntervalMs, nullptr);
-    }
+    EnsureFastTimer();
     Present();
 }
 
@@ -1001,6 +1144,27 @@ void PanelWindow::Tick() {
     bool needRedraw = false;
     bool needFast = false;
 
+    if (morphStart > 0) {
+        const uint64_t elapsed = now >= morphStart ? (now - morphStart) : kMorphDurationMs;
+        if (elapsed < kMorphDurationMs) {
+            const float raw = static_cast<float>(elapsed) / static_cast<float>(kMorphDurationMs);
+            const float eased = ExitLeaveCurve(raw);
+            morphProgress = morphFrom + (morphTarget - morphFrom) * eased;
+            needRedraw = true;
+            needFast = true;
+        } else {
+            morphStart = 0;
+            morphProgress = morphTarget;
+            needRedraw = true;
+            if (closing && morphTarget <= 0.0f) {
+                Present();
+                readyToDestroy = true;
+                if (window) PostMessageW(window, WM_CLOSE, 0, 0);
+                return;
+            }
+        }
+    }
+
     if (transitionStart > 0) {
         const uint64_t elapsed = now >= transitionStart ? (now - transitionStart) : kTransitionMs;
         if (elapsed < kTransitionMs) {
@@ -1011,6 +1175,35 @@ void PanelWindow::Tick() {
             previous = Line{};
             needRedraw = true;
         }
+    }
+
+    // 会话进行中距离上次动作超过 30s 自动切换显示 thinking...
+    if (!closing && SessionActive() && lastActionAt > 0 && now >= lastActionAt &&
+        (now - lastActionAt) >= kIdleThinkingDelayMs) {
+        lastActionAt = now;
+        if (!current.valid) {
+            current.kind = Kind::Info;
+            current.text = L"thinking...";
+            current.valid = true;
+            needRedraw = true;
+        } else if (current.text != L"thinking...") {
+            previous = current;
+            transitionStart = now;
+            current.kind = Kind::Info;
+            current.text = L"thinking...";
+            current.valid = true;
+            needRedraw = true;
+            needFast = true;
+        }
+    }
+
+    // 结束会话后 20s 自动触发收起动画并关闭
+    if (!closing && !SessionActive() && params.state != SessionState::Pending &&
+        sessionEndedAt > 0 && now >= sessionEndedAt &&
+        (now - sessionEndedAt) >= kAutoCloseAfterEndMs) {
+        sessionEndedAt = 0;
+        BeginClose();
+        return;
     }
 
     if (needFast != fastTimer && window) {
@@ -1026,17 +1219,67 @@ void PanelWindow::UpdateMetrics() {
     height = static_cast<int>(std::lround(S(kPillHeight + kMargin * 2.0f)));
 }
 
-D2D1_RECT_F PanelWindow::PillRect() const {
+D2D1_RECT_F PanelWindow::FullPillRect() const {
     const float m = S(kMargin);
     return D2D1::RectF(m, m, static_cast<float>(width) - m, static_cast<float>(height) - m);
 }
 
+PanelWindow::MorphLayout PanelWindow::ComputeMorphLayout() const {
+    MorphLayout out;
+    const D2D1_RECT_F full = FullPillRect();
+    const float fullH = full.bottom - full.top;
+    const float fullR = fullH * 0.5f;
+    // 默认从中间球形展开/收起；仅当位于屏幕右下角 1/4 区域时向右收起/展开
+    const bool rightAnchor = IsInBottomRightQuadrant();
+    const float ballCx = rightAnchor ? (full.right - fullR) : ((full.left + full.right) * 0.5f);
+    const float ballCy = (full.top + full.bottom) * 0.5f;
+    out.ballCx = ballCx;
+    const float u = Clamp01(morphProgress);
+
+    if (u <= 0.002f) {
+        out.pill = D2D1::RectF(ballCx, ballCy, ballCx, ballCy);
+        return out;
+    }
+    if (u < kBallPhaseSplit) {
+        // 球形出现 / 缩小消失阶段：保持严格正圆（width == height == 2 * curR）
+        const float b = u / kBallPhaseSplit;
+        const float curR = fullR * b;
+        out.pill = D2D1::RectF(ballCx - curR, ballCy - curR, ballCx + curR, ballCy + curR);
+        out.radius = curR;
+        out.capsuleAlpha = Clamp01(b * 1.15f);
+        out.expandFactor = 0.0f;
+        out.contentAlpha = 0.0f;
+        out.stopAlpha = 0.0f;
+        return out;
+    }
+
+    // 胶囊横向展开 / 收拢阶段：居中锚点时向两侧对称展开/向中心收拢，右下角 1/4 时右端固定向右收拢
+    const float expand = (u - kBallPhaseSplit) / (1.0f - kBallPhaseSplit);
+    const float left0 = ballCx - fullR;
+    const float right0 = ballCx + fullR;
+    const float curLeft = left0 + (full.left - left0) * expand;
+    const float curRight = right0 + (full.right - right0) * expand;
+    out.pill = D2D1::RectF(curLeft, full.top, curRight, full.bottom);
+    out.radius = fullR;
+    out.capsuleAlpha = 1.0f;
+    out.expandFactor = expand;
+    out.contentAlpha = Clamp01((expand - 0.18f) / 0.52f);
+    out.stopAlpha = Clamp01((expand - 0.08f) / 0.42f);
+    return out;
+}
+
+D2D1_RECT_F PanelWindow::PillRect() const {
+    return ComputeMorphLayout().pill;
+}
+
 D2D1_RECT_F PanelWindow::StopRect() const {
-    const D2D1_RECT_F pill = PillRect();
+    const D2D1_RECT_F full = FullPillRect();
+    const MorphLayout layout = ComputeMorphLayout();
     const float d = S(22.0f);
-    const float x = pill.right - S(7.5f) - d;
-    const float y = pill.top + ((pill.bottom - pill.top) - d) * 0.5f;
-    return D2D1::RectF(x, y, x + d, y + d);
+    const float fullStopCx = full.right - S(7.5f) - d * 0.5f;
+    const float cx = layout.ballCx + (fullStopCx - layout.ballCx) * layout.expandFactor;
+    const float y = full.top + ((full.bottom - full.top) - d) * 0.5f;
+    return D2D1::RectF(cx - d * 0.5f, y, cx + d * 0.5f, y + d);
 }
 
 bool PanelWindow::InPill(POINT point) const {
@@ -1087,21 +1330,24 @@ bool PanelWindow::Present() {
 void PanelWindow::Draw() {
     d2dContext->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     d2dContext->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
-    DrawCapsule();
-    DrawFeed();
-    DrawDivider();
-    DrawStop();
+    const MorphLayout layout = ComputeMorphLayout();
+    if (layout.capsuleAlpha <= 0.004f || layout.radius <= 0.2f) return;
+    DrawCapsule(layout);
+    DrawFeed(layout);
+    DrawDivider(layout);
+    DrawStop(layout);
 }
 
-void PanelWindow::DrawCapsule() {
-    const D2D1_RECT_F pill = PillRect();
-    const float r = (pill.bottom - pill.top) * 0.5f;  // 完整两侧半圆胶囊
+void PanelWindow::DrawCapsule(const MorphLayout& layout) {
+    const D2D1_RECT_F pill = layout.pill;
+    const float r = layout.radius;
+    const float alpha = layout.capsuleAlpha;
 
     // 轻微柔和贴底阴影
     for (int i = 3; i >= 1; --i) {
         const float sp = static_cast<float>(i) * S(1.2f);
         const float drop = static_cast<float>(i) * S(0.55f);
-        const float a = (4 - i) * 0.06f;
+        const float a = (4 - i) * 0.06f * alpha;
         ComPtr<ID2D1SolidColorBrush> sb;
         if (SUCCEEDED(d2dContext->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, a), sb.Put()))) {
             const D2D1_ROUNDED_RECT sr = D2D1::RoundedRect(
@@ -1114,13 +1360,13 @@ void PanelWindow::DrawCapsule() {
 
     // Codex 同款纯黑底色 (#141414 = RGB 20,20,20)
     ComPtr<ID2D1SolidColorBrush> fillBrush;
-    if (SUCCEEDED(d2dContext->CreateSolidColorBrush(Rgba(20, 20, 20, 1.0f), fillBrush.Put()))) {
+    if (SUCCEEDED(d2dContext->CreateSolidColorBrush(Rgba(20, 20, 20, alpha), fillBrush.Put()))) {
         d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, r, r), fillBrush.Get());
     }
 
     // 与 Codex 一致的极弱边缘，不出现突兀白框
     ComPtr<ID2D1SolidColorBrush> borderBrush;
-    if (SUCCEEDED(d2dContext->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.025f), borderBrush.Put()))) {
+    if (SUCCEEDED(d2dContext->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.025f * alpha), borderBrush.Put()))) {
         const D2D1_ROUNDED_RECT inset = D2D1::RoundedRect(
             D2D1::RectF(pill.left + 0.5f, pill.top + 0.5f, pill.right - 0.5f, pill.bottom - 0.5f),
             std::max(0.0f, r - 0.5f), std::max(0.0f, r - 0.5f));
@@ -1128,16 +1374,21 @@ void PanelWindow::DrawCapsule() {
     }
 }
 
-void PanelWindow::DrawDivider() {
-    const D2D1_RECT_F pill = PillRect();
+void PanelWindow::DrawDivider(const MorphLayout& layout) {
+    if (layout.contentAlpha <= 0.01f) return;
+    const D2D1_RECT_F pill = layout.pill;
     const D2D1_RECT_F stop = StopRect();
     const float x = std::floor(stop.left - S(6.5f)) + 0.5f;
+    if (pill.left + S(12.0f) >= x) return;
     const float lineH = S(15.0f);
     const float y1 = (pill.top + pill.bottom - lineH) * 0.5f;
 
     // 与 Codex 中间竖线一致的低对比度细线
     ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(d2dContext->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.12f), brush.Put()))) return;
+    if (FAILED(d2dContext->CreateSolidColorBrush(
+            D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.12f * layout.contentAlpha), brush.Put()))) {
+        return;
+    }
 
     D2D1_STROKE_STYLE_PROPERTIES strokeProps = D2D1::StrokeStyleProperties(
         D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND);
@@ -1147,27 +1398,33 @@ void PanelWindow::DrawDivider() {
                          brush.Get(), 1.0f, strokeStyle.Get());
 }
 
-void PanelWindow::DrawFeed() {
+void PanelWindow::DrawFeed(const MorphLayout& layout) {
+    if (layout.contentAlpha <= 0.01f) return;
     if (!EnsureTextResources() || !textFormat) return;
 
-    const D2D1_RECT_F pill = PillRect();
+    const D2D1_RECT_F full = FullPillRect();
+    const D2D1_RECT_F pill = layout.pill;
     const D2D1_RECT_F stop = StopRect();
-    const float left = pill.left + S(15.0f);
-    const float right = stop.left - S(12.5f);
-    if (right <= left + S(12.0f)) return;
+    const float fullStopLeft = full.right - S(7.5f) - S(22.0f);
+    const float textLeft = full.left + S(15.0f);
+    const float textRight = fullStopLeft - S(12.5f);
+    const float clipLeft = std::max(textLeft, pill.left + S(12.0f));
+    const float clipRight = std::min(textRight, stop.left - S(12.5f));
+    if (clipRight <= clipLeft + S(6.0f)) return;
 
-    const D2D1_RECT_F clip = D2D1::RectF(left, pill.top + S(3.0f), right, pill.bottom - S(3.0f));
+    const D2D1_RECT_F clip = D2D1::RectF(clipLeft, pill.top + S(3.0f), clipRight, pill.bottom - S(3.0f));
     d2dContext->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
     const float centerY = (pill.top + pill.bottom) * 0.5f;
     const float travel = (pill.bottom - pill.top) * 0.90f;
+    const float baseAlpha = layout.contentAlpha;
 
     if (!current.valid) {
         Line idle;
         idle.kind = Kind::Info;
         idle.text = SessionActive() ? L"thinking..." : L"idle";
         idle.valid = true;
-        DrawFeedLine(idle, left, right, centerY, 0.72f);
+        DrawFeedLine(idle, textLeft, textRight, centerY, 0.72f * baseAlpha);
         d2dContext->PopAxisAlignedClip();
         return;
     }
@@ -1177,11 +1434,11 @@ void PanelWindow::DrawFeed() {
                           / static_cast<float>(kTransitionMs);
         const float p = EaseOutCubic(raw);
         if (previous.valid) {
-            DrawFeedLine(previous, left, right, centerY - travel * p, 1.0f - p);
+            DrawFeedLine(previous, textLeft, textRight, centerY - travel * p, (1.0f - p) * baseAlpha);
         }
-        DrawFeedLine(current, left, right, centerY + travel * (1.0f - p), p);
+        DrawFeedLine(current, textLeft, textRight, centerY + travel * (1.0f - p), p * baseAlpha);
     } else {
-        DrawFeedLine(current, left, right, centerY, 1.0f);
+        DrawFeedLine(current, textLeft, textRight, centerY, baseAlpha);
     }
 
     d2dContext->PopAxisAlignedClip();
@@ -1189,8 +1446,8 @@ void PanelWindow::DrawFeed() {
 
 void PanelWindow::DrawFeedLine(const Line& line, float left, float right, float centerY, float alpha) {
     if (alpha <= 0.01f || line.text.empty()) return;
-    const D2D1_RECT_F pill = PillRect();
-    const float halfH = (pill.bottom - pill.top) * 0.5f;
+    const D2D1_RECT_F full = FullPillRect();
+    const float halfH = (full.bottom - full.top) * 0.5f;
 
     ComPtr<ID2D1SolidColorBrush> textBrush;
     if (SUCCEEDED(d2dContext->CreateSolidColorBrush(KindInk(line.kind, alpha), textBrush.Put()))) {
@@ -1201,18 +1458,20 @@ void PanelWindow::DrawFeedLine(const Line& line, float left, float right, float 
     }
 }
 
-void PanelWindow::DrawStop() {
+void PanelWindow::DrawStop(const MorphLayout& layout) {
+    if (layout.stopAlpha <= 0.01f) return;
     const D2D1_RECT_F r = StopRect();
     const float cx = (r.left + r.right) * 0.5f;
     const float cy = (r.top + r.bottom) * 0.5f;
     const float radius = (r.right - r.left) * 0.5f;
+    const float a = layout.stopAlpha;
     const bool active = SessionActive();
 
     if (active) {
         // 圆中有方：悬停与按下仅变为稍白/提亮，不变红
-        const D2D1_COLOR_F circleColor = pressedStop ? Rgba(76, 76, 80, 1.0f)
-                                       : (hoverStop ? Rgba(60, 60, 64, 1.0f)
-                                                    : Rgba(40, 40, 42, 1.0f));
+        const D2D1_COLOR_F circleColor = pressedStop ? Rgba(76, 76, 80, a)
+                                       : (hoverStop ? Rgba(60, 60, 64, a)
+                                                    : Rgba(40, 40, 42, a));
         ComPtr<ID2D1SolidColorBrush> circleBrush;
         if (SUCCEEDED(d2dContext->CreateSolidColorBrush(circleColor, circleBrush.Put()))) {
             d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), circleBrush.Get());
@@ -1222,17 +1481,17 @@ void PanelWindow::DrawStop() {
         const D2D1_ROUNDED_RECT sq = D2D1::RoundedRect(
             D2D1::RectF(cx - halfSq, cy - halfSq, cx + halfSq, cy + halfSq),
             S(1.4f), S(1.4f));
-        const D2D1_COLOR_F sqColor = pressedStop ? Rgba(255, 255, 255, 1.0f)
-                                   : (hoverStop ? Rgba(245, 245, 247, 1.0f)
-                                                : Rgba(206, 206, 208, 1.0f));
+        const D2D1_COLOR_F sqColor = pressedStop ? Rgba(255, 255, 255, a)
+                                   : (hoverStop ? Rgba(245, 245, 247, a)
+                                                : Rgba(206, 206, 208, a));
         ComPtr<ID2D1SolidColorBrush> sqBrush;
         if (SUCCEEDED(d2dContext->CreateSolidColorBrush(sqColor, sqBrush.Put()))) {
             d2dContext->FillRoundedRectangle(sq, sqBrush.Get());
         }
     } else {
-        const D2D1_COLOR_F circleColor = pressedStop ? Rgba(72, 72, 76, 1.0f)
-                                       : (hoverStop ? Rgba(56, 56, 60, 1.0f)
-                                                    : Rgba(34, 34, 36, 1.0f));
+        const D2D1_COLOR_F circleColor = pressedStop ? Rgba(72, 72, 76, a)
+                                       : (hoverStop ? Rgba(56, 56, 60, a)
+                                                    : Rgba(34, 34, 36, a));
         ComPtr<ID2D1SolidColorBrush> circleBrush;
         if (SUCCEEDED(d2dContext->CreateSolidColorBrush(circleColor, circleBrush.Put()))) {
             d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), circleBrush.Get());
@@ -1240,7 +1499,7 @@ void PanelWindow::DrawStop() {
 
         ComPtr<ID2D1SolidColorBrush> xBrush;
         if (SUCCEEDED(d2dContext->CreateSolidColorBrush(
-                hoverStop ? Rgba(240, 240, 242, 1.0f) : Rgba(180, 180, 184, 1.0f), xBrush.Put()))) {
+                hoverStop ? Rgba(240, 240, 242, a) : Rgba(180, 180, 184, a), xBrush.Put()))) {
             D2D1_STROKE_STYLE_PROPERTIES sp = D2D1::StrokeStyleProperties(
                 D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND);
             ComPtr<ID2D1StrokeStyle> ss;
@@ -1257,7 +1516,7 @@ void PanelWindow::DrawStop() {
 void PanelWindow::ShowContextMenu() {
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
-    AppendMenuW(menu, MF_STRING, kMenuResetPos, L"重置位置到底部居中");
+    AppendMenuW(menu, MF_STRING, kMenuResetPos, L"重置位置到顶部居中");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kMenuClose, L"关闭悬浮栏");
     POINT point{};
@@ -1281,8 +1540,59 @@ void PanelWindow::DefaultPosition(POINT* point) const {
     info.cbSize = sizeof info;
     GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
     const RECT work = info.rcWork;
-    point->x = work.left + ((work.right - work.left) - width) / 2;
-    point->y = work.bottom - height - static_cast<int>(S(12.0f));
+    int x = work.left + ((work.right - work.left) - width) / 2;
+    int y = work.top + static_cast<int>(S(12.0f));
+    ClampPosition(&x, &y);
+    point->x = x;
+    point->y = y;
+}
+
+void PanelWindow::ClampPosition(int* x, int* y) const {
+    if (!x || !y) return;
+    const int w = std::max(1, width);
+    const int h = std::max(1, height);
+    const POINT corners[4] = {
+        {*x, *y},
+        {*x + w - 1, *y},
+        {*x, *y + h - 1},
+        {*x + w - 1, *y + h - 1},
+    };
+    bool allOnScreen = true;
+    for (const POINT& corner : corners) {
+        if (!MonitorFromPoint(corner, MONITOR_DEFAULTTONULL)) {
+            allOnScreen = false;
+            break;
+        }
+    }
+    if (allOnScreen) return;
+
+    const POINT center{*x + w / 2, *y + h / 2};
+    MONITORINFO info{};
+    info.cbSize = sizeof info;
+    const HMONITOR mon = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
+    if (!GetMonitorInfoW(mon, &info)) return;
+    const RECT bounds = info.rcMonitor;
+    const int minX = bounds.left;
+    const int maxX = std::max<int>(minX, bounds.right - w);
+    const int minY = bounds.top;
+    const int maxY = std::max<int>(minY, bounds.bottom - h);
+    *x = std::max(minX, std::min(maxX, *x));
+    *y = std::max(minY, std::min(maxY, *y));
+}
+
+bool PanelWindow::IsInBottomRightQuadrant() const {
+    RECT wndRect{initialPos.x, initialPos.y, initialPos.x + width, initialPos.y + height};
+    if (window && IsWindow(window)) {
+        GetWindowRect(window, &wndRect);
+    }
+    const POINT center{(wndRect.left + wndRect.right) / 2, (wndRect.top + wndRect.bottom) / 2};
+    MONITORINFO info{};
+    info.cbSize = sizeof info;
+    const HMONITOR mon = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
+    if (!GetMonitorInfoW(mon, &info)) return false;
+    const LONG midX = (info.rcMonitor.left + info.rcMonitor.right) / 2;
+    const LONG midY = (info.rcMonitor.top + info.rcMonitor.bottom) / 2;
+    return center.x >= midX && center.y >= midY;
 }
 
 void PanelWindow::LoadState() {
@@ -1297,9 +1607,9 @@ void PanelWindow::LoadState() {
     ReadFile(file, buffer, sizeof buffer - 1, &read, nullptr);
     CloseHandle(file);
     int x = 0, y = 0;
-    if (sscanf(buffer, "%d %d", &x, &y) != 2) return;
-    RECT check{x, y, x + width, y + height};
-    if (!MonitorFromRect(&check, MONITOR_DEFAULTTONULL)) return;
+    // v2 标识顶部居中新默认值启用后的坐标记录，避免旧版自动保存的底部坐标覆盖新默认位置
+    if (sscanf(buffer, "v2 %d %d", &x, &y) != 2) return;
+    ClampPosition(&x, &y);
     initialPos = POINT{x, y};
 }
 
@@ -1307,13 +1617,16 @@ void PanelWindow::SaveState() {
     if (!window) return;
     RECT rect{};
     GetWindowRect(window, &rect);
+    int x = rect.left;
+    int y = rect.top;
+    ClampPosition(&x, &y);
     const std::wstring path = StatePath();
     if (path.empty()) return;
     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return;
     char buffer[64] = {0};
-    const int length = snprintf(buffer, sizeof buffer, "%ld %ld\n", rect.left, rect.top);
+    const int length = snprintf(buffer, sizeof buffer, "v2 %d %d\n", x, y);
     DWORD written = 0;
     if (length > 0) WriteFile(file, buffer, static_cast<DWORD>(length), &written, nullptr);
     CloseHandle(file);

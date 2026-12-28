@@ -5,7 +5,9 @@
 #include <QCursor>
 #include <QDebug>
 #include <QEvent>
+#include <QIcon>
 #include <QScrollBar>
+#include <QSysInfo>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -23,21 +25,22 @@
 MainWindow::MainWindow() {
     setWindowTitle(QStringLiteral("Yiuk Device Assist ") + QStringLiteral(YIUK_CLIENT_VERSION));
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+    setAttribute(Qt::WA_TranslucentBackground, true);
     resize(960, 600);
     setMinimumSize(960, 600);
     setStyleSheet(R"(
-            /* 主窗口和所有弹窗共用同一白色底板
-               弹窗采用无边框样式并复用此窗口自绘的标题栏，不会回退到 Windows 原生边框
-               对话框窗口本身保持透明，由 #dialogCard 绘制白色表面和细边框，为投影留出空间 */
-            QMainWindow, QWidget#root { background: #ffffff; color: #182230; }
+            /* 主窗口采用透明底板，由 #root 绘制苹果风格 16px 大圆角白底与细边框
+               弹窗采用无边框样式并复用此窗口自绘的标题栏，不会回退到 Windows 原生边框 */
+            QMainWindow { background: transparent; color: #182230; }
+            QFrame#root { background: #ffffff; border: 1px solid #d5dde8; border-radius: 16px; color: #182230; }
             QDialog { background: transparent; color: #182230; }
-            QWidget#dialogCard { background: #ffffff; border: 1px solid #d5dde8; }
+            QWidget#dialogCard { background: #ffffff; border: 1px solid #d5dde8; border-radius: 14px; }
             QDialog QLabel { color: #182230; background: transparent; }
-            QDialog QPushButton { background: #ffffff; color: #263446; border: 1px solid #cfd7e2; border-radius: 6px; padding: 7px 14px; min-width: 72px; }
+            QDialog QPushButton { background: #ffffff; color: #263446; border: 1px solid #cfd7e2; border-radius: 10px; padding: 7px 14px; min-width: 72px; }
             QDialog QPushButton:hover { background: #f2f6fb; }
             QDialog QLineEdit#settingsField, QDialog QComboBox#settingsField { min-height: 20px; }
             QLabel { background: transparent; }
-            QFrame#sidebar { background: #f1f4f8; border: none; }
+            QFrame#sidebar { background: #f1f4f8; border: none; border-top-left-radius: 15px; border-bottom-left-radius: 15px; }
             QLabel#muted { color: #687588; }
             QLabel#eyebrow { color: #66758a; font-size: 13px; }
             QLabel#sectionTitle { font-size: 18px; font-weight: 650; }
@@ -67,13 +70,13 @@ MainWindow::MainWindow() {
             QScrollArea#sessionsScroll { border: none; background: transparent; }
             QFrame#sessionRow { background: #f7f9fc; border: 1px solid #e4eaf2; border-radius: 8px; }
             QLabel#settingsFieldLabel { color: #5f6d80; font-size: 13px; }
-            QPushButton { border: 1px solid #d6dde7; border-radius: 6px; background: #ffffff; padding: 8px 12px; color: #334155; }
+            QPushButton { border: 1px solid #d6dde7; border-radius: 10px; background: #ffffff; padding: 8px 12px; color: #334155; }
             QPushButton:hover { background: #f3f7fc; border-color: #b9c7d8; }
-            QPushButton#primary { background: #1479ed; border: 1px solid #1479ed; color: #ffffff; font-size: 15px; font-weight: 600; padding: 12px 24px; }
+            QPushButton#primary { background: #1479ed; border: 1px solid #1479ed; border-radius: 10px; color: #ffffff; font-size: 15px; font-weight: 600; padding: 12px 24px; }
             QPushButton#primary:hover { background: #096bd7; }
-            QPushButton#navItem { text-align: left; border: none; background: transparent; padding: 10px 12px; color: #536174; font-size: 14px; }
+            QPushButton#navItem { text-align: left; border: none; border-radius: 10px; background: transparent; padding: 10px 12px; color: #536174; font-size: 14px; }
             QPushButton#navItem:checked { background: #e2e9f2; color: #126fe0; font-weight: 600; }
-            QPushButton#subtle { border: none; padding: 5px 8px; color: #627086; }
+            QPushButton#subtle { border: none; border-radius: 10px; padding: 5px 8px; color: #627086; }
             QPushButton#passwordEye,
             QPushButton#passwordEye:hover,
             QPushButton#passwordEye:pressed,
@@ -85,12 +88,12 @@ MainWindow::MainWindow() {
                 padding: 0;
                 background: transparent;
             }
-            QPushButton#passwordEye:hover { background: #e8edf3; border-radius: 5px; }
-            QPushButton#passwordEye:pressed { background: #dce4ed; border-radius: 5px; }
-            QPushButton#passwordEye:checked { background: #e8f1fd; border-radius: 5px; }
+            QPushButton#passwordEye:hover { background: #e8edf3; border-radius: 8px; }
+            QPushButton#passwordEye:pressed { background: #dce4ed; border-radius: 8px; }
+            QPushButton#passwordEye:checked { background: #e8f1fd; border-radius: 8px; }
             QPushButton#passwordEye:checked:hover { background: #dceafd; }
             QPushButton#passwordEye::menu-indicator { image: none; }
-            QPushButton#toolIcon { border: 0; background: transparent; padding: 0; border-radius: 5px; }
+            QPushButton#toolIcon { border: 0; background: transparent; padding: 0; border-radius: 8px; }
             QPushButton#toolIcon:hover { background: #e9eef5; }
             QPushButton#toolIcon:pressed { background: #dce4ed; }
             QCheckBox { color: #5e6b7d; spacing: 8px; }
@@ -110,14 +113,15 @@ MainWindow::MainWindow() {
             QComboBox QAbstractItemView { background: #ffffff; border: 1px solid #e1e7ef; border-radius: 8px; padding: 4px; outline: 0; selection-background-color: #e8f1fd; selection-color: #126fe0; }
         )");
 
-    auto *root = new QWidget;
+    auto *root = new QFrame;
     root->setObjectName("root");
     auto *layout = new QHBoxLayout(root);
-    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setContentsMargins(1, 1, 1, 1);
     layout->setSpacing(0);
     layout->addWidget(createSidebar());
 
     auto *content = new QWidget;
+    content->setStyleSheet("background: transparent;");
     auto *contentLayout = new QVBoxLayout(content);
     contentLayout->setContentsMargins(0, 0, 0, 0);
     contentLayout->setSpacing(0);
@@ -134,7 +138,7 @@ MainWindow::MainWindow() {
     statusFooter = new QStatusBar(content);
     statusFooter->setSizeGripEnabled(false);
     statusFooter->setFixedHeight(28);
-    statusFooter->setStyleSheet("QStatusBar { background: #ffffff; border-top: 1px solid #e5eaf1; color: #69788d; font-size: 12px; padding-left: 12px; } QStatusBar::item { border: none; }");
+    statusFooter->setStyleSheet("QStatusBar { background: #ffffff; border-top: 1px solid #e5eaf1; border-bottom-right-radius: 15px; color: #69788d; font-size: 12px; padding-left: 12px; } QStatusBar::item { border: none; }");
     contentLayout->addWidget(statusFooter);
     layout->addWidget(content, 1);
     setCentralWidget(root);
@@ -273,12 +277,22 @@ QWidget *MainWindow::createSidebar() {
     layout->addWidget(makeLabel("YIUK", "font-size: 17px; font-weight: 800; color: #1677ed; padding: 0 4px;"));
     layout->addWidget(makeLabel("DEVICE ASSIST", "font-size: 10px; color: #8995a5; padding: 0 5px;"));
     layout->addSpacing(22);
-    auto *avatar = makeLabel("Y", "background: #2378ed; color: white; font-size: 20px; font-weight: 700; border-radius: 25px;");
+    auto *avatar = new QLabel;
     avatar->setAlignment(Qt::AlignCenter);
     avatar->setFixedSize(50, 50);
+    avatar->setPixmap(QIcon(QStringLiteral(":/icons/app.ico")).pixmap(50, 50));
     layout->addWidget(avatar, 0, Qt::AlignHCenter);
     layout->addWidget(makeLabel("本机设备", "font-size: 14px; font-weight: 600;"), 0, Qt::AlignHCenter);
-    layout->addWidget(makeLabel("Windows · 当前用户", "font-size: 11px; color: #8490a0;"), 0, Qt::AlignHCenter);
+    QString osLabel = QSysInfo::prettyProductName().trimmed();
+    if (osLabel.isEmpty()) {
+        osLabel = QStringLiteral("Windows");
+    } else if (!osLabel.startsWith(QLatin1String("Windows"), Qt::CaseInsensitive)) {
+        osLabel = QStringLiteral("Windows ") + osLabel;
+    }
+    auto *osInfoLabel = makeLabel(QStringLiteral("%1 · 当前用户").arg(osLabel), "font-size: 11px; color: #8490a0;");
+    osInfoLabel->setWordWrap(true);
+    osInfoLabel->setAlignment(Qt::AlignCenter);
+    layout->addWidget(osInfoLabel, 0, Qt::AlignHCenter);
     layout->addSpacing(18);
 
     navHome = navButton("主页", Glyph::Home, true);

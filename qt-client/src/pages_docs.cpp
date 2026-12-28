@@ -70,18 +70,32 @@ QWidget *MainWindow::createDocsPage() {
         "  }\n"
         "}").arg(mcpExeJson);
 
-    // 1. Agent / MCP 接入
+    // 0. 软件标题与口号
+    {
+        auto *hero = new QFrame;
+        hero->setObjectName("settingsCard");
+        auto *heroLayout = new QVBoxLayout(hero);
+        heroLayout->setContentsMargins(20, 16, 20, 16);
+        heroLayout->setSpacing(4);
+        auto *brand = makeLabel(QStringLiteral("Yiuk Device Assist"),
+                                "font-size: 20px; font-weight: 700; color: #182230;");
+        auto *slogan = makeLabel(QStringLiteral("一个面向 Agent 的远控软件"),
+                                 "font-size: 13.5px; color: #5f6d80;");
+        heroLayout->addWidget(brand);
+        heroLayout->addWidget(slogan);
+        content->addWidget(hero);
+    }
+
+    // 1. 第一步：接入 AI 助手（MCP）
     {
         QVBoxLayout *c = nullptr;
-        auto *card = makeDocSection("Agent / MCP 接入", &c);
-        c->addWidget(docText("复制提示词发给支持 MCP 的 Agent，按提示完成注册。请保持 yiuk-mcp.exe 在软件安装目录，不要单独复制。"));
+        auto *card = makeDocSection("接入 AI 助手（MCP）", &c);
+        c->addWidget(docText("点下面的按钮复制安装提示词，发给支持 MCP 的 AI 工具（如 Claude、Cursor 等），它会根据提示词里的软件安装位置、配置文件与文档说明（AGENTS.md、AGENT_GUIDE.md、platform-client.json）自动帮你配好。请不要把 yiuk-mcp.exe 单独挪走，保持它在软件安装目录里即可。"));
 
         auto *actions = new QHBoxLayout;
         actions->setContentsMargins(0, 2, 0, 0);
         actions->setSpacing(10);
-        auto *copyMcpPrompt = makePrimaryButton("复制 MCP 安装提示词", 36);
-        copyMcpPrompt->setIcon(glyphIcon(Glyph::Copy));
-        copyMcpPrompt->setIconSize(QSize(16, 16));
+        auto *copyMcpPrompt = makePrimaryButton("复制安装提示词", 36);
         actions->addWidget(copyMcpPrompt);
 
         auto *copyJson = makeButton("复制 JSON 配置");
@@ -110,41 +124,41 @@ QWidget *MainWindow::createDocsPage() {
         content->addWidget(card);
     }
 
-    // 2. 快速开始
+    // 2. 四步开始使用
     {
         QVBoxLayout *c = nullptr;
-        auto *card = makeDocSection("快速开始", &c);
+        auto *card = makeDocSection("四步开始使用", &c);
         c->setSpacing(6);
-        c->addWidget(docStep("1.", "连接平台：默认使用远程服务器 103.185.248.64:29564（TLS），首次连接按提示信任证书即可。"));
-        c->addWidget(docStep("2.", "注册 MCP：使用上方提示词或 JSON 配置 Agent，完成后重启或重新加载 Agent。"));
-        c->addWidget(docStep("3.", "发起会话：把主页的「设备码」交给协助者；同时提供「临时密码」可直接连接，否则需本机弹窗批准。"));
-        c->addWidget(docStep("4.", "实时查看与终止：会话开始后桌面底部出现悬浮栏，新命令向上顶出旧命令；连点两次「终止会话」即可结束。"));
+        c->addWidget(docStep("1.", "连接服务器：软件默认连向云端服务器 103.185.248.64:29564（全程加密），第一次连接时按提示信任证书就行。"));
+        c->addWidget(docStep("2.", "连接 AI 工具：用上面复制的提示词或 JSON 完成配置，然后重启一下你的 AI 工具让它生效。"));
+        c->addWidget(docStep("3.", "让 AI 连上电脑：把主页的「设备码」发给对方；如果只给设备码，每次连接时你需要在弹窗里点「批准」；如果连同「临时密码」一起给，对方就能直接连上不用再问。"));
+        c->addWidget(docStep("4.", "随时看进度、随时停：连接后屏幕顶部中间会出现一条小悬浮栏，滚动显示 AI 正在做什么。如果 AI 超过 30 秒没操作会自动显示 thinking...；想立刻断开时，点悬浮栏右边的方块按钮就行；会话结束后 20 秒悬浮栏会自动收起关闭。"));
         content->addWidget(card);
     }
 
-    // 3. 运行模式
+    // 3. 两种运行模式
     {
         QVBoxLayout *c = nullptr;
-        auto *card = makeDocSection("运行模式", &c);
+        auto *card = makeDocSection("两种运行模式", &c);
         c->setSpacing(6);
-        c->addWidget(docStep("•", "远程模式（默认）：TLS 加密，适合跨设备协助；无有效临时密码时需本机人工批准。"));
-        c->addWidget(docStep("•", "本地模式：在「设置 → 平台服务」切换，自动启动本机服务（127.0.0.1:29564），跳过会话审批弹窗；ask_user 仍会弹窗提问。"));
-        auto *note = makeLabel("切换模式时客户端会自动更新 platform-client.json，无需手动修改。",
+        c->addWidget(docStep("•", "远程模式（默认）：通过云端加密中转，适合帮别人或在另一台电脑上远程控制；没给临时密码时会弹窗等你批准。"));
+        c->addWidget(docStep("•", "本地模式：在「设置 → 平台服务」里切换。软件会在本机启动服务（127.0.0.1:29564），适合只用 AI 操作自己这台电脑，连上时不再弹批准窗（需要你回答的问题仍会弹窗）。"));
+        auto *note = makeLabel("切换模式后，软件会自动同步配置文件，不需要你手动改任何东西。",
                                "font-size: 12px; color: #5f6d80; padding-left: 26px;");
         note->setWordWrap(true);
         c->addWidget(note);
         content->addWidget(card);
     }
 
-    // 4. 常见问题
+    // 4. 小技巧与常见问题
     {
         QVBoxLayout *c = nullptr;
-        auto *card = makeDocSection("悬浮栏与常见问题", &c);
+        auto *card = makeDocSection("小技巧与常见问题", &c);
         c->setSpacing(6);
-        c->addWidget(docStep("•", "悬浮栏：按住空白处拖动位置（自动记忆），右键可重置到底部居中或关闭。"));
-        c->addWidget(docStep("•", "关闭主窗口：默认最小化到系统托盘，双击托盘图标恢复，右键选「退出」才会关闭。"));
-        c->addWidget(docStep("•", "识别不准：在「设置 → 软件交互规则」为指定 exe 选择控件优先、OCR 或截图坐标。"));
-        c->addWidget(docStep("•", "数据安全：运行数据保存在程序目录 data\\ 下，请勿转发包含 identity.json 的目录。"));
+        c->addWidget(docStep("•", "悬浮栏怎么挪位置：按住黑色胶囊可在屏幕内拖动（不会滑出屏幕外），下次打开会自动记住；右键可重置回顶部居中或关闭。"));
+        c->addWidget(docStep("•", "点了关闭窗口软件去哪了：默认会缩到右下角系统托盘继续运行，双击托盘图标就能重新打开；右键选「退出」才是真正关掉。"));
+        c->addWidget(docStep("•", "AI 点不准某个软件：可以在「设置 → 软件交互规则」里，为那个软件单独指定优先用控件识别、OCR 文字识别还是截图坐标。"));
+        c->addWidget(docStep("•", "注意保护隐私：本机身份数据存在程序目录的 data\\ 文件夹里，分享软件或打包时请不要把带有 identity.json 的文件夹发给别人。"));
         content->addWidget(card);
     }
 

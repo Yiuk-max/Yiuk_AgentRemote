@@ -57,17 +57,22 @@ QPushButton *makeButton(const QString &text, const QString &style) {
 QPushButton *makePrimaryButton(const QString &text, int height) {
     auto *button = makeButton(text);
     button->setObjectName("primary");
-    if (height > 0) {
-        // #primary 样式针对 48px 主按钮进行调校，这里只调整按钮尺寸
-        button->setStyleSheet("QPushButton#primary { padding: 4px 16px; }");
-        button->setFixedHeight(height);
-    }
+    const QString pad = height > 0 ? QStringLiteral("4px 16px") : QStringLiteral("12px 24px");
+    const QString fontSize = height > 0 ? QStringLiteral("14px") : QStringLiteral("15px");
+    button->setStyleSheet(QStringLiteral(
+        "QPushButton#primary { background: #1479ed; border: 1px solid #1479ed; border-radius: 10px; "
+        "color: #ffffff; font-size: %1; font-weight: 600; padding: %2; }"
+        "QPushButton#primary:hover { background: #096bd7; border-color: #096bd7; }"
+        "QPushButton#primary:pressed { background: #0759b5; border-color: #0759b5; }"
+        "QPushButton#primary:disabled { background: #cbd5e1; border-color: #cbd5e1; color: #f8fafc; }")
+        .arg(fontSize, pad));
+    if (height > 0) button->setFixedHeight(height);
     return button;
 }
 
 QPushButton *makeDangerButton(const QString &text, int height) {
     auto *button = makeButton(text,
-        "QPushButton { color: #a52b2b; border: 1px solid #e8bcbc; border-radius: 6px; "
+        "QPushButton { color: #a52b2b; border: 1px solid #e8bcbc; border-radius: 10px; "
         "padding: 7px 12px; background: #ffffff; } QPushButton:hover { background: #fff0f0; }");
     if (height > 0) button->setFixedHeight(height);
     return button;

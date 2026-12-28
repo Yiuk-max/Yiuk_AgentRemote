@@ -10,9 +10,9 @@
 TitleBar::TitleBar(QWidget *parent, const QString &title)
     : QWidget(parent), dialogMode(!title.isEmpty()) {
     setFixedHeight(dialogMode ? 40 : 42);
-    setStyleSheet("background: #ffffff;");
+    setStyleSheet("background: transparent;");
     auto *layout = new QHBoxLayout(this);
-    layout->setContentsMargins(dialogMode ? 16 : 12, 0, 6, 0);
+    layout->setContentsMargins(dialogMode ? 16 : 12, 0, dialogMode ? 6 : 10, 0);
     layout->setSpacing(dialogMode ? 6 : 2);
     if (dialogMode) {
         // 字体层级与页面标题一致，但小于窗口品牌标签；关闭按钮复用主窗口的图标
@@ -62,9 +62,9 @@ QPushButton *TitleBar::windowButton(Glyph glyph, const QString &kind, const QStr
     // pressing Enter in a dialog should never close it behind the user's back.
     button->setAutoDefault(false);
     button->setDefault(false);
-    button->setFixedSize(38, 30);
+    button->setFixedSize(34, 28);
     button->setStyleSheet(kind == "close"
-        ? "QPushButton { border: 0; background: transparent; padding: 0; min-width: 0; } QPushButton:hover { background: #e81123; border-radius: 4px; }"
-        : "QPushButton { border: 0; background: transparent; padding: 0; min-width: 0; } QPushButton:hover { background: #edf1f5; border-radius: 4px; }");
+        ? "QPushButton { border: 0; border-radius: 8px; background: transparent; padding: 0; min-width: 0; } QPushButton:hover { background: #e81123; border-radius: 8px; }"
+        : "QPushButton { border: 0; border-radius: 8px; background: transparent; padding: 0; min-width: 0; } QPushButton:hover { background: #edf1f5; border-radius: 8px; }");
     return button;
 }

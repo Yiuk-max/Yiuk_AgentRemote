@@ -15,9 +15,16 @@
 #include <QSslConfiguration>
 #include <QSslSocket>
 #include <QSignalBlocker>
+#include <QSysInfo>
 #include <QtEndian>
 #include <QUrl>
 #include <limits>
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 constexpr int kProtocolVersion = 1;
@@ -42,6 +49,47 @@ QString makeTemporaryPassword() {
     for (int i = 0; i < 32; ++i)
         password.append(QLatin1Char(alphabet[QRandomGenerator::system()->bounded(alphabetSize)]));
     return password;
+}
+
+QString detectOSVersion() {
+    return QSysInfo::prettyProductName().trimmed();
+}
+
+QString detectMemorySize() {
+#ifdef Q_OS_WIN
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof(status);
+    if (!GlobalMemoryStatusEx(&status) || status.ullTotalPhys == 0) return {};
+    constexpr double kBytesPerGB = 1024.0 * 1024.0 * 1024.0;
+    const double gb = static_cast<double>(status.ullTotalPhys) / kBytesPerGB;
+    if (gb >= 1.0) return QStringLiteral("%1 GB").arg(qRound(gb));
+    constexpr double kBytesPerMB = 1024.0 * 1024.0;
+    const double mb = static_cast<double>(status.ullTotalPhys) / kBytesPerMB;
+    return QStringLiteral("%1 MB").arg(qRound(mb));
+#else
+    return {};
+#endif
+}
+
+QString detectGPUModel() {
+#ifdef Q_OS_WIN
+    QString fallback;
+    DISPLAY_DEVICEW dd{};
+    dd.cb = sizeof(dd);
+    for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &dd, 0); ++i) {
+        if (dd.StateFlags & DISPLAY_DEVICE_MIRRORING_DRIVER) continue;
+        const QString name = QString::fromWCharArray(dd.DeviceString).trimmed();
+        if (name.isEmpty()) continue;
+        if (dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) {
+            if (!name.contains(QLatin1String("Microsoft Basic Display"), Qt::CaseInsensitive))
+                return name;
+        }
+        if (fallback.isEmpty()) fallback = name;
+    }
+    return fallback;
+#else
+    return {};
+#endif
 }
 } // namespace
 
@@ -588,7 +636,7 @@ void PlatformClient::dispatchPlatformMessage(const QJsonObject &message) {
             serverCapabilities_.insert(capability.toString());
         authenticated_ = true;
         setState(QStringLiteral("authenticating"));
-        sendProtocolMessage(QJsonObject{
+        QJsonObject registerMessage{
             {QStringLiteral("type"), QStringLiteral("register_device")},
             {QStringLiteral("device_id"), config_.deviceId},
             {QStringLiteral("device_name"), config_.deviceName},
@@ -599,7 +647,14 @@ void PlatformClient::dispatchPlatformMessage(const QJsonObject &message) {
             // 能力与版本：平台存进设备快照，用于判断是否下发 execute_native。
             {QStringLiteral("client_version"), config_.clientVersion},
             {QStringLiteral("capabilities"), QJsonArray::fromStringList(config_.capabilities)},
-        });
+        };
+        const QString osVersion = detectOSVersion();
+        const QString memorySize = detectMemorySize();
+        const QString gpuModel = detectGPUModel();
+        if (!osVersion.isEmpty()) registerMessage.insert(QStringLiteral("os_version"), osVersion);
+        if (!memorySize.isEmpty()) registerMessage.insert(QStringLiteral("memory_size"), memorySize);
+        if (!gpuModel.isEmpty()) registerMessage.insert(QStringLiteral("gpu_model"), gpuModel);
+        sendProtocolMessage(registerMessage);
         return;
     }
     if (type == QLatin1String("device_registered")) {

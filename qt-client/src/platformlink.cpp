@@ -93,26 +93,37 @@ QString MainWindow::mcpExecutablePath() const {
 
 
 QString MainWindow::mcpSetupPromptText() const {
+    const QString installDir = QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
     const QString sourceExe = QDir::toNativeSeparators(mcpExecutablePath());
     const QString clientConfig = QDir::toNativeSeparators(yiukConfigPath("platform-client.json"));
     const QString agentGuide = QDir::toNativeSeparators(
         QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("AGENT_GUIDE.md")));
     const QString agentRules = QDir::toNativeSeparators(
         QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("AGENTS.md")));
+    const QString readmeFile = QDir::toNativeSeparators(
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("README.txt")));
+    const QString mcpExeJson = QDir::fromNativeSeparators(mcpExecutablePath());
     return QStringLiteral(
-        "请帮我把 Yiuk AgentRemote 的 MCP Server 接入当前 Agent。\n\n"
-        "MCP Server 可执行文件（必须保持在软件安装位置）：\n%1\n\n"
-        "操作规则（必须优先阅读并遵守）：\n%4\n\n"
-        "AI 使用文档（建议先阅读）：\n%3\n\n"
-        "请按以下步骤操作：\n"
-        "1. 检查软件安装位置里的 yiuk-mcp.exe 存在；不要复制或移动它到其他目录，保持 MCP 在软件安装位置。\n"
-        "2. 按当前 Agent 的 MCP 配置格式注册一个名为 agentremote 的 stdio MCP Server；command 必须指向软件安装位置里的 yiuk-mcp.exe（即 %1），args 为空。不要假设 MCP 配置格式或路径对所有 Agent 通用；先识别当前 Agent 并使用它自己的注册方式。\n"
-        "3. 平台连接配置由 Yiuk 客户端自动维护，位置为：\n%2\n"
-        "   其中包含平台地址、TLS/明文（allow_plaintext）设置；玩家密码由客户端与 MCP 内置，不需要填写。客户端切换「远程模式」或「本地模式（127.0.0.1:29564，自动批准会话、跳过审批弹窗）」时会自动更新该文件。\n"
-        "4. 先阅读 %4 了解操作规则，再阅读 %3 了解完整工具用法与约束，检查 MCP 配置语法并告知我如何重启/重新加载当前 Agent 以启用工具。不要擅自修改平台地址、凭据或 TLS 安全选项。\n\n"
-        "核心能力覆盖：设备与会话（list_devices、get_device_status、request_connection、get_session_status、close_session、takeover_session）、命令与文件（run_command、execute_command、get_command_result、cancel_command、download_file、upload_file、list_dir、stat_path）、窗口与桌面控制（list_windows、inspect_window、act_on_element、run_steps、take_screenshot、click、type_text、press_keys、find_on_screen、click_target）、浏览器 CDP（browser_open、browser_targets、browser_snapshot、browser_act）以及人工协同（ask_user、get_user_reply）。\n"
-        "远程模式下无有效临时密码需等待设备所有者批准；本地模式下不带密码的 request_connection 会自动批准，但 ask_user 仍会向人提问。"
-    ).arg(sourceExe, clientConfig, agentGuide, agentRules);
+        "请帮我把 Yiuk Device Assist（一个面向 Agent 的远控软件）接入当前 Agent。\n\n"
+        "一、软件安装位置\n"
+        "%1\n\n"
+        "二、关键文件与文档名称（请按名称和路径查找）\n"
+        "- MCP Server 可执行文件（yiuk-mcp.exe，必须保持在安装位置）：%2\n"
+        "- 平台连接配置文件（platform-client.json，由客户端自动维护）：%3\n"
+        "- 给 AI 看的操作规则文档（AGENTS.md，必须先阅读并遵守）：%4\n"
+        "- 给 AI 看的接入与工具使用文档（AGENT_GUIDE.md，建议完整阅读）：%5\n"
+        "- 软件说明文档（README.txt）：%6\n"
+        "- 同目录其他程序：yiuk-device-assist.exe（主软件）、yiuk-activity-panel.exe（悬浮 Dock，自动拉起，无需手动运行）\n\n"
+        "三、配置步骤\n"
+        "1. 确认安装位置 %1 存在，且其中的 yiuk-mcp.exe、AGENTS.md、AGENT_GUIDE.md 均存在；不要复制或移动 yiuk-mcp.exe 到其他目录。\n"
+        "2. 识别当前 Agent 自己的 MCP 注册方式，将下面的 stdio MCP Server 注册进去（名称推荐 yiuk，args 为空）：\n"
+        "   {\"mcpServers\":{\"yiuk\":{\"command\":\"%7\",\"args\":[]}}}\n"
+        "3. 连接配置由客户端自动写入 %3（platform-client.json），包含平台地址和 TLS/明文（allow_plaintext）设置；玩家密码已内置，无需手动填写。客户端切换「远程模式」或「本地模式（127.0.0.1:29564，自动批准会话）」时会自动更新该文件。不要擅自修改地址、凭据或 TLS 安全选项。\n"
+        "4. 先阅读 AGENTS.md，再阅读 AGENT_GUIDE.md 了解完整工具用法与约束，最后校验配置语法并告诉我如何重启/重新加载当前 Agent 使工具生效。\n\n"
+        "四、能力概览\n"
+        "设备与会话（list_devices、get_device_status、request_connection、get_session_status、close_session、takeover_session）、命令与文件（run_command、execute_command、get_command_result、cancel_command、download_file、upload_file、list_dir、stat_path）、窗口与桌面控制（list_windows、inspect_window、act_on_element、run_steps、take_screenshot、click、type_text、press_keys、find_on_screen、click_target）、浏览器 CDP（browser_open、browser_targets、browser_snapshot、browser_act）以及人工协同（ask_user、get_user_reply）。\n"
+        "说明：远程模式下无有效临时密码需等待本机弹窗批准；本地模式下不带密码的 request_connection 会自动批准，但 ask_user 仍会弹窗向人提问。不要将包含 identity.json 的 data 目录外发。"
+    ).arg(installDir, sourceExe, clientConfig, agentRules, agentGuide, readmeFile, mcpExeJson);
 }
 
 
