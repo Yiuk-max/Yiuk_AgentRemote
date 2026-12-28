@@ -122,11 +122,10 @@ MainWindow::MainWindow() {
     contentLayout->setContentsMargins(0, 0, 0, 0);
     contentLayout->setSpacing(0);
     contentLayout->addWidget(new TitleBar(content));
-    savedDevices = QSettings().value("savedDevices").toStringList();
     loadSessionState();
     pages = new QStackedWidget;
     pages->addWidget(createHomePage());
-    pages->addWidget(createDevicesPage());
+    pages->addWidget(createDocsPage());
     pages->addWidget(createSessionsPage());
     pages->addWidget(createSettingsPage());
     contentLayout->addWidget(pages, 1);
@@ -283,15 +282,15 @@ QWidget *MainWindow::createSidebar() {
     layout->addSpacing(18);
 
     navHome = navButton("主页", Glyph::Home, true);
-    navDevices = navButton("我的设备", Glyph::Devices);
+    navDocs = navButton("使用文档", Glyph::Doc);
     navHistory = navButton("会话记录", Glyph::History);
     navSettings = navButton("设置", Glyph::Settings);
     layout->addWidget(navHome);
-    layout->addWidget(navDevices);
+    layout->addWidget(navDocs);
     layout->addWidget(navHistory);
     layout->addWidget(navSettings);
     connect(navHome, &QPushButton::clicked, this, [this] { showPage(0); });
-    connect(navDevices, &QPushButton::clicked, this, [this] { refreshDevicesPage(); showPage(1); });
+    connect(navDocs, &QPushButton::clicked, this, [this] { showPage(1); });
     connect(navHistory, &QPushButton::clicked, this, [this] { refreshSessionsPage(); showPage(2); });
     connect(navSettings, &QPushButton::clicked, this, [this] { showPage(3); });
     layout->addSpacing(14);
@@ -402,84 +401,10 @@ QWidget *MainWindow::pageShell(const QString &title, const QString &subtitle, QV
 }
 
 
-QWidget *MainWindow::deviceRow(const QString &code, const QString &name, bool local) {
-    auto *row = new QFrame;
-    row->setObjectName("identityPanel");
-    row->setFixedHeight(72);
-    auto *layout = new QHBoxLayout(row);
-    layout->setContentsMargins(16, 8, 16, 8);
-    layout->setSpacing(14);
-    auto *state = makeLabel(local ? "● 在线" : "● 未连接", local ? "font-size: 12px; color: #16825d;" : "font-size: 12px; color: #687588;");
-    state->setFixedWidth(65);
-    layout->addWidget(state);
-    auto *details = new QVBoxLayout;
-    details->setSpacing(3);
-    auto *nameLabel = makeLabel(name, "font-size: 14px; font-weight: 650; color: #263446;");
-    auto *codeLabel = makeLabel(code, "font-size: 12px; color: #687588;");
-    details->addWidget(nameLabel);
-    details->addWidget(codeLabel);
-    layout->addLayout(details, 1);
-    auto *action = makeButton(local ? "复制" : "连接");
-    action->setToolTip(local ? "复制设备码" : "连接设备");
-    layout->addWidget(action);
-    QPushButton *favorite = nullptr;
-    if (!local) {
-        favorite = iconButton(Glyph::Star, "从收藏中移除");
-        favorite->setIcon(starIcon(true));
-        layout->insertWidget(layout->count() - 1, favorite);
-        connect(favorite, &QPushButton::clicked, this, [this, code] {
-            savedDevices = QSettings().value("savedDevices").toStringList();
-            savedDevices.removeAll(code);
-            QSettings().setValue("savedDevices", savedDevices);
-            refreshDevicesPage();
-            showStatusMessage("设备已从收藏中移除", 1800);
-        });
-    }
-    if (local) {
-        connect(action, &QPushButton::clicked, this, [this] { copyToClipboard(deviceCode, "设备码已复制"); });
-    } else {
-        // 始终允许点击
-        // 之前根据侧边栏状态标签启用该行，但平台连接前创建的行会保留过期状态，导致“发起协助”一直处于灰显
-        // 查找设备时已经会告知用户平台是否离线
-        auto startAssist = [this, code] {
-            QString digits;
-            for (const QChar ch : code) if (ch.isDigit()) digits += ch;
-            lookupDeviceBeforeConnecting(digits);
-        };
-        connect(action, &QPushButton::clicked, this, startAssist);
-        auto showContextMenu = [this, row, code, startAssist] {
-            QMenu menu(row);
-            auto *connectAction = menu.addAction("发起连接");
-            auto *deleteAction = menu.addAction("从收藏中移除");
-            QAction *chosen = menu.exec(QCursor::pos());
-            if (chosen == connectAction) {
-                startAssist();
-            } else if (chosen == deleteAction) {
-                savedDevices.removeAll(code);
-                QSettings().setValue("savedDevices", savedDevices);
-                refreshDevicesPage();
-                showStatusMessage("设备已从收藏中移除", 1800);
-            }
-        };
-        auto attachContextMenu = [this, showContextMenu](QWidget *widget) {
-            widget->setContextMenuPolicy(Qt::CustomContextMenu);
-            connect(widget, &QWidget::customContextMenuRequested, this,
-                    [showContextMenu](const QPoint &) { showContextMenu(); });
-        };
-        attachContextMenu(row);
-        attachContextMenu(state);
-        attachContextMenu(nameLabel);
-        attachContextMenu(codeLabel);
-        attachContextMenu(action);
-    }
-    return row;
-}
-
-
 void MainWindow::showPage(int index) {
     pages->setCurrentIndex(index);
     navHome->setChecked(index == 0);
-    navDevices->setChecked(index == 1);
+    navDocs->setChecked(index == 1);
     navHistory->setChecked(index == 2);
     navSettings->setChecked(index == 3);
     if (index == 3 && settingsPage) {
@@ -489,18 +414,6 @@ void MainWindow::showPage(int index) {
                 scroll->verticalScrollBar()->setValue(0);
         });
     }
-}
-
-
-void MainWindow::refreshDevicesPage() {
-    if (deviceIdValue) deviceIdValue->setText(deviceCode);
-    savedDevices = QSettings().value("savedDevices").toStringList();
-    if (!deviceListLayout) return;
-    clearLayout(deviceListLayout);
-    deviceListLayout->addWidget(deviceRow(deviceCode, "本机设备", true));
-    for (const QString &code : savedDevices)
-        deviceListLayout->addWidget(deviceRow(code, "已添加设备", false));
-    deviceListLayout->addStretch(1);
 }
 
 
@@ -601,7 +514,6 @@ void MainWindow::onDeviceCodeAssigned(const QString &assignedId) {
     deviceCode = formatted;
     if (homeDeviceCodeValue) homeDeviceCodeValue->setText(formatted);
     saveDeviceCode(digits);
-    refreshDevicesPage();
     QTimer::singleShot(0, this, [this, formatted] {
         showInfoMessage(this, QStringLiteral("设备码已更新"),
                         QStringLiteral("本机设备码现为 %1，请告知需要连接本机的人。").arg(formatted));

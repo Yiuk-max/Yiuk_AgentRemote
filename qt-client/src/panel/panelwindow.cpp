@@ -1,14 +1,16 @@
 #include "panelwindow.h"
 
+#include <dwmapi.h>
 #include <windowsx.h>
-#include <shlobj.h>
-#include <shellapi.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <cwchar>
+#include <cwctype>
 #include <string>
+#include <vector>
 
 #include "panelpipe.h"
 #include "resource.h"
@@ -16,81 +18,63 @@
 namespace yiuk {
 namespace {
 
-const wchar_t* kWindowClass = L"YiukActivityPanel";
-constexpr UINT kTrayIconMessage = WM_APP + 3;
-constexpr UINT kTrayMenuRestore = 1;
-constexpr UINT kTrayMenuClose = 2;
+const wchar_t* kWindowClass = L"YiukActivityDock";
+constexpr UINT_PTR kTimerTick = 1;
+constexpr UINT_PTR kTimerPreview = 2;
+constexpr UINT kMenuResetPos = 1;
+constexpr UINT kMenuClose = 2;
 
-// 深色且略带冷色调的底板，确保面板在任何桌面壁纸上都清晰可读
-// 文字颜色沿用 pi 的深色主题标记：紫色表示会话生命周期，绿色表示命令，蓝色表示读取，兰紫色表示下载，弱化色表示输出，红色表示错误
-const Gdiplus::Color kCardFill(210, 20, 23, 30);
-const Gdiplus::Color kTitleInk(235, 238, 245);
-const Gdiplus::Color kMutedInk(151, 161, 178);
-const Gdiplus::Color kDimInk(107, 117, 134);
-const Gdiplus::Color kIconInk(205, 204, 212, 226);
+constexpr uint64_t kTransitionMs = 220;
+constexpr int kFastIntervalMs = 16;
+constexpr int kIdleIntervalMs = 250;
 
-// 正文颜色接近类型对应的色相，但会调亮至接近白色，确保充满命令和路径的屏幕仍易于阅读
-Gdiplus::Color KindInk(Kind kind) {
+// 与 Codex 悬浮胶囊一致的比例（96 DPI 基准）：两侧完整半圆胶囊圆角（radius = kPillHeight / 2）
+constexpr float kPillWidth = 186.0f;
+constexpr float kPillHeight = 36.0f;
+constexpr float kMargin = 6.0f;
+
+#ifndef DWMWA_NCRENDERING_POLICY
+#define DWMWA_NCRENDERING_POLICY 2
+#endif
+#ifndef DWMNCRP_DISABLED
+#define DWMNCRP_DISABLED 1
+#endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_DONOTROUND
+#define DWMWCP_DONOTROUND 1
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWA_COLOR_NONE
+#define DWMWA_COLOR_NONE 0xFFFFFFFEu
+#endif
+
+D2D1_COLOR_F Rgba(uint8_t r, uint8_t g, uint8_t b, float a = 1.0f) {
+    return D2D1::ColorF(r / 255.0f, g / 255.0f, b / 255.0f, std::max(0.0f, std::min(1.0f, a)));
+}
+
+// 严格收敛为 pi dark 主题的 7 色体系：白色、浅白(#dee0e1)、灰色(#9da5a9)、蓝色(#69add0)、紫色(#a798d7)、黄色(#cd9a22)、红色(#ea7f81)
+D2D1_COLOR_F KindInk(Kind kind, float alpha = 1.0f) {
     switch (kind) {
-        case Kind::Session: return Gdiplus::Color(255, 231, 214, 243);
-        case Kind::Execute: return Gdiplus::Color(255, 198, 237, 217);
-        case Kind::Read: return Gdiplus::Color(255, 201, 214, 248);
-        case Kind::Download: return Gdiplus::Color(255, 239, 210, 246);
-        case Kind::Upload: return Gdiplus::Color(255, 252, 238, 214);
-        case Kind::Error: return Gdiplus::Color(255, 246, 190, 176);
-        case Kind::Success: return Gdiplus::Color(255, 191, 236, 214);
-        case Kind::Output: return Gdiplus::Color(255, 157, 167, 184);
+        case Kind::Execute:  return Rgba(244, 245, 246, alpha);  // 白色：执行命令
+        case Kind::Success:  return Rgba(222, 224, 225, alpha);  // 浅白 (pi text #dee0e1)：完成
+        case Kind::Session:  return Rgba(167, 152, 215, alpha);  // 紫色 (pi violet #a798d7)：会话
+        case Kind::Read:
+        case Kind::Download: return Rgba(105, 173, 208, alpha);  // 蓝色 (pi blue #69add0)：读取 / 下载
+        case Kind::Upload:   return Rgba(205, 154,  34, alpha);  // 黄色 (pi yellow #cd9a22)：上传 / 写入
+        case Kind::Error:    return Rgba(234, 127, 129, alpha);  // 红色 (pi red #ea7f81)：错误
+        case Kind::Output:
         case Kind::Info:
-        default: return Gdiplus::Color(255, 146, 156, 173);
+        default:             return Rgba(157, 165, 169, alpha);  // 灰色 (pi muted #9da5a9)：输出 / 常规信息
     }
 }
 
-std::wstring KindLabel(Kind kind) {
-    switch (kind) {
-        case Kind::Session: return L"会话";
-        case Kind::Execute: return L"执行";
-        case Kind::Read: return L"读取";
-        case Kind::Download: return L"下载";
-        case Kind::Upload: return L"上传";
-        case Kind::Error: return L"错误";
-        case Kind::Success: return L"完成";
-        case Kind::Output: return L"输出";
-        case Kind::Info:
-        default: return L"信息";
-    }
-}
-
-HCURSOR ResizeCursor(int zone) {
-    switch (zone) {
-        case 1: case 2: return LoadCursorW(nullptr, IDC_SIZEWE);
-        case 4: case 8: return LoadCursorW(nullptr, IDC_SIZENS);
-        case 5: case 10: return LoadCursorW(nullptr, IDC_SIZENWSE);
-        case 6: case 9: return LoadCursorW(nullptr, IDC_SIZENESW);
-        default: return nullptr;
-    }
-}
-
-void AddRoundRect(Gdiplus::GraphicsPath& path, const Gdiplus::RectF& rect, float radius) {
-    const float limit = std::min(rect.Width, rect.Height) * 0.5f;
-    const float r = std::max(0.0f, std::min(radius, limit));
-    if (r <= 0.01f) {
-        path.AddRectangle(rect);
-        return;
-    }
-    const float d = r * 2.0f;
-    path.AddArc(rect.X, rect.Y, d, d, 180.0f, 90.0f);
-    path.AddArc(rect.X + rect.Width - d, rect.Y, d, d, 270.0f, 90.0f);
-    path.AddArc(rect.X + rect.Width - d, rect.Y + rect.Height - d, d, d, 0.0f, 90.0f);
-    path.AddArc(rect.X, rect.Y + rect.Height - d, d, d, 90.0f, 90.0f);
-    path.CloseFigure();
-}
-
-void FillRoundRect(Gdiplus::Graphics& graphics, const Gdiplus::RectF& rect, float radius,
-                   const Gdiplus::Color& color) {
-    Gdiplus::GraphicsPath path;
-    AddRoundRect(path, rect, radius);
-    Gdiplus::SolidBrush brush(color);
-    graphics.FillPath(&brush, &path);
+float EaseOutCubic(float t) {
+    const float inv = 1.0f - std::max(0.0f, std::min(1.0f, t));
+    return 1.0f - inv * inv * inv;
 }
 
 std::wstring Unescape(const std::wstring& text) {
@@ -99,13 +83,31 @@ std::wstring Unescape(const std::wstring& text) {
     for (size_t i = 0; i < text.size(); ++i) {
         if (text[i] == L'\\' && i + 1 < text.size()) {
             const wchar_t next = text[++i];
-            if (next == L'n') out.push_back(L'\n');
-            else if (next == L't') out.push_back(L' ');
+            if (next == L'n' || next == L'r' || next == L't') out.push_back(L' ');
             else out.push_back(next);
         } else {
             out.push_back(text[i]);
         }
     }
+    return out;
+}
+
+std::wstring CompactSingleLine(const std::wstring& text) {
+    std::wstring out;
+    out.reserve(std::min<size_t>(text.size(), 120));
+    bool lastSpace = true;
+    for (const wchar_t ch : text) {
+        const bool ws = (ch == L' ' || ch == L'\t' || ch == L'\r' || ch == L'\n');
+        if (ws) {
+            if (!lastSpace && !out.empty()) out.push_back(L' ');
+            lastSpace = true;
+        } else {
+            out.push_back(ch);
+            lastSpace = false;
+        }
+        if (out.size() >= 120) break;
+    }
+    while (!out.empty() && out.back() == L' ') out.pop_back();
     return out;
 }
 
@@ -122,24 +124,337 @@ std::vector<std::wstring> SplitFields(const std::wstring& line, size_t limit) {
     return fields;
 }
 
-// 缩短标题栏标签，避免较长的操作端名称延伸到窗口按钮下方
-std::wstring Elide(const TextMetrics& metrics, const std::wstring& text, int maxWidth) {
-    if (maxWidth <= 0) return std::wstring();
-    if (metrics.Measure(text) <= maxWidth) return text;
-    const std::wstring ellipsis = L"…";
-    const int ellipsisWidth = metrics.Measure(ellipsis);
-    int width = 0;
-    size_t cut = 0;
-    while (cut < text.size()) {
-        size_t units = 1;
-        const int advance = metrics.Advance(text, cut, &units);
-        if (width + advance + ellipsisWidth > maxWidth) break;
-        width += advance;
-        cut += units;
-    }
-    return text.substr(0, cut) + ellipsis;
+std::wstring ToLower(std::wstring s) {
+    for (wchar_t& ch : s) ch = static_cast<wchar_t>(towlower(ch));
+    return s;
 }
 
+bool Contains(const std::wstring& haystack, const wchar_t* needle) {
+    return haystack.find(needle) != std::wstring::npos;
+}
+
+std::wstring Trim(const std::wstring& s) {
+    size_t a = 0;
+    while (a < s.size() && (s[a] == L' ' || s[a] == L'\t' || s[a] == L'\r' || s[a] == L'\n' ||
+                            s[a] == L'"' || s[a] == L'\'')) ++a;
+    size_t b = s.size();
+    while (b > a && (s[b - 1] == L' ' || s[b - 1] == L'\t' || s[b - 1] == L'\r' || s[b - 1] == L'\n' ||
+                     s[b - 1] == L'"' || s[b - 1] == L'\'' || s[b - 1] == L';')) --b;
+    return s.substr(a, b - a);
+}
+
+std::wstring BaseName(const std::wstring& raw) {
+    std::wstring s = Trim(raw);
+    const size_t q = s.find(L'(');
+    if (q != std::wstring::npos) s = Trim(s.substr(0, q));
+    const size_t q2 = s.find(L'（');
+    if (q2 != std::wstring::npos) s = Trim(s.substr(0, q2));
+    const size_t slash = s.find_last_of(L"\\/");
+    if (slash != std::wstring::npos && slash + 1 < s.size()) s = s.substr(slash + 1);
+    const size_t sp = s.find(L' ');
+    if (sp != std::wstring::npos) s = s.substr(0, sp);
+    if (s.size() > 18) s = s.substr(0, 15) + L"...";
+    return s;
+}
+
+// 从命令串中拆出空格分词（支持引号）
+std::vector<std::wstring> Tokenize(const std::wstring& cmd) {
+    std::vector<std::wstring> tokens;
+    size_t i = 0;
+    while (i < cmd.size() && tokens.size() < 8) {
+        while (i < cmd.size() && (cmd[i] == L' ' || cmd[i] == L'\t')) ++i;
+        if (i >= cmd.size()) break;
+        if (cmd[i] == L'|' || cmd[i] == L';') break;
+        wchar_t quote = 0;
+        if (cmd[i] == L'"' || cmd[i] == L'\'') quote = cmd[i++];
+        std::wstring tok;
+        while (i < cmd.size()) {
+            if (quote && cmd[i] == quote) { ++i; break; }
+            if (!quote && (cmd[i] == L' ' || cmd[i] == L'\t' || cmd[i] == L'|' || cmd[i] == L';')) break;
+            tok.push_back(cmd[i++]);
+        }
+        if (!tok.empty()) tokens.push_back(tok);
+    }
+    return tokens;
+}
+
+std::wstring FirstTargetArg(const std::vector<std::wstring>& tokens) {
+    for (size_t i = 1; i < tokens.size(); ++i) {
+        const std::wstring& t = tokens[i];
+        if (t.empty() || t[0] == L'-' || t[0] == L'/') continue;
+        return BaseName(t);
+    }
+    return std::wstring();
+}
+
+std::wstring ExtractCoords(const std::wstring& s) {
+    // 提取形如 (123, 456) 或 123,456 的坐标
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (!iswdigit(s[i])) continue;
+        size_t j = i;
+        while (j < s.size() && iswdigit(s[j])) ++j;
+        if (j - i > 5 || j >= s.size()) { i = j; continue; }
+        size_t k = j;
+        while (k < s.size() && s[k] == L' ') ++k;
+        if (k >= s.size() || (s[k] != L',' && s[k] != L'，')) { i = j; continue; }
+        ++k;
+        while (k < s.size() && s[k] == L' ') ++k;
+        size_t m = k;
+        while (m < s.size() && iswdigit(s[m])) ++m;
+        if (m > k && m - k <= 5) {
+            return s.substr(i, j - i) + L"," + s.substr(k, m - k);
+        }
+        i = m;
+    }
+    return std::wstring();
+}
+
+std::wstring SummarizeCommand(Kind& kind, const std::wstring& rawCmd) {
+    std::wstring cmd = Trim(rawCmd);
+    // 跳过多行脚本前面的空行/注释
+    size_t pos = 0;
+    while (pos < cmd.size()) {
+        size_t eol = cmd.find(L'\n', pos);
+        if (eol == std::wstring::npos) eol = cmd.size();
+        std::wstring line = Trim(cmd.substr(pos, eol - pos));
+        if (!line.empty() && line[0] != L'#') {
+            cmd = line;
+            break;
+        }
+        pos = eol + 1;
+    }
+    const auto tokens = Tokenize(cmd);
+    if (tokens.empty()) return L"run cmd";
+
+    const std::wstring firstRaw = BaseName(tokens[0]);
+    const std::wstring first = ToLower(firstRaw);
+    const std::wstring arg = FirstTargetArg(tokens);
+    const auto withArg = [&](const wchar_t* verb) {
+        return arg.empty() ? std::wstring(verb) : (std::wstring(verb) + L" " + arg);
+    };
+
+    if (first == L"remove-item" || first == L"rm" || first == L"del" || first == L"erase" ||
+        first == L"rmdir" || first == L"rd" || first == L"ri") {
+        kind = Kind::Upload;
+        return withArg(L"delete");
+    }
+    if (first == L"start-process" || first == L"invoke-item" || first == L"explorer" ||
+        first == L"explorer.exe" || first == L"start" || first == L"ii") {
+        kind = Kind::Execute;
+        return withArg(L"open");
+    }
+    if (first == L"get-content" || first == L"cat" || first == L"type" || first == L"gc" ||
+        first == L"head" || first == L"tail" || first == L"more") {
+        kind = Kind::Read;
+        return withArg(L"read");
+    }
+    if (first == L"get-childitem" || first == L"ls" || first == L"dir" || first == L"gci") {
+        kind = Kind::Read;
+        return withArg(L"list");
+    }
+    if (first == L"set-content" || first == L"out-file" || first == L"add-content" ||
+        first == L"new-item" || first == L"mkdir" || first == L"md" || first == L"sc" || first == L"ni") {
+        kind = Kind::Upload;
+        return withArg(L"write");
+    }
+    if (first == L"copy-item" || first == L"cp" || first == L"copy" || first == L"xcopy" || first == L"robocopy") {
+        kind = Kind::Upload;
+        return withArg(L"copy");
+    }
+    if (first == L"move-item" || first == L"mv" || first == L"move" || first == L"rename-item" || first == L"ren") {
+        kind = Kind::Upload;
+        return withArg(L"move");
+    }
+    if (first == L"stop-process" || first == L"taskkill" || first == L"kill" || first == L"spps") {
+        kind = Kind::Execute;
+        return withArg(L"kill");
+    }
+    if (first == L"compress-archive" || first == L"tar" || first == L"zip" || first == L"7z") {
+        kind = Kind::Upload;
+        return withArg(L"pack");
+    }
+    if (first == L"expand-archive" || first == L"unzip") {
+        kind = Kind::Execute;
+        return withArg(L"unzip");
+    }
+    if (first == L"invoke-webrequest" || first == L"invoke-restmethod" || first == L"curl" ||
+        first == L"curl.exe" || first == L"wget" || first == L"iwr" || first == L"irm") {
+        kind = Kind::Download;
+        return withArg(L"fetch");
+    }
+    if (first == L"start-sleep" || first == L"sleep" || first == L"timeout") {
+        kind = Kind::Info;
+        return L"waiting...";
+    }
+    if (first == L"git" || first == L"git.exe") {
+        kind = Kind::Execute;
+        return arg.empty() ? L"git" : (L"git " + ToLower(arg));
+    }
+    if (first == L"cmake" || first == L"ninja" || first == L"make" || first == L"cargo" ||
+        first == L"msbuild") {
+        kind = Kind::Execute;
+        return withArg(L"build");
+    }
+    if (first == L"go" || first == L"python" || first == L"python.exe" || first == L"py" ||
+        first == L"node" || first == L"npm" || first == L"pwsh" || first == L"powershell") {
+        kind = Kind::Execute;
+        return arg.empty() ? (L"run " + first) : (first + L" " + arg);
+    }
+
+    kind = Kind::Execute;
+    return firstRaw.empty() ? L"run cmd" : (L"run " + firstRaw);
+}
+
+std::wstring SummarizeNativeOp(Kind& kind, const std::wstring& opRaw, const std::wstring& fullText) {
+    const std::wstring op = ToLower(Trim(opRaw));
+    const std::wstring coords = ExtractCoords(fullText);
+
+    if (Contains(op, L"click_target") || Contains(op, L"click")) {
+        kind = Kind::Execute;
+        return coords.empty() ? L"click" : (L"click " + coords);
+    }
+    if (Contains(op, L"drag")) { kind = Kind::Execute; return L"drag"; }
+    if (Contains(op, L"type_text") || Contains(op, L"type")) { kind = Kind::Execute; return L"type text"; }
+    if (Contains(op, L"press_keys") || Contains(op, L"key")) { kind = Kind::Execute; return L"press keys"; }
+    if (Contains(op, L"screenshot")) { kind = Kind::Read; return L"screenshot"; }
+    if (Contains(op, L"list_windows")) { kind = Kind::Read; return L"list windows"; }
+    if (Contains(op, L"inspect_window") || Contains(op, L"inspect")) { kind = Kind::Read; return L"read ui"; }
+    if (Contains(op, L"find_image") || Contains(op, L"find")) { kind = Kind::Read; return L"find screen"; }
+    if (Contains(op, L"save_template")) { kind = Kind::Upload; return L"save template"; }
+    if (Contains(op, L"wait")) { kind = Kind::Info; return L"waiting..."; }
+    if (Contains(op, L"browser.open") || op == L"open") { kind = Kind::Execute; return L"open browser"; }
+    if (Contains(op, L"browser.targets")) { kind = Kind::Read; return L"list tabs"; }
+    if (Contains(op, L"browser.snapshot")) { kind = Kind::Read; return L"read page"; }
+    if (Contains(op, L"browser.act")) { kind = Kind::Execute; return L"browser act"; }
+    if (Contains(op, L"act_on_element")) { kind = Kind::Execute; return L"act ui"; }
+    if (Contains(op, L"window_action")) { kind = Kind::Execute; return L"window act"; }
+
+    const size_t dot = op.find_last_of(L'.');
+    const std::wstring shortOp = (dot != std::wstring::npos && dot + 1 < op.size()) ? op.substr(dot + 1) : op;
+    kind = Kind::Execute;
+    return shortOp.empty() ? L"action" : shortOp;
+}
+
+// 过滤噪音并把原始协议日志浓缩为简洁的 "动作 内容"
+bool SummarizeActivity(Kind& kind, const std::wstring& rawText, std::wstring& outText) {
+    std::wstring text = Trim(rawText);
+    if (text.empty()) return false;
+    const std::wstring lower = ToLower(text);
+
+    // 1. 噪音过滤：跳过重复启动行
+    if (Contains(text, L"本机已启动 PowerShell 任务")) return false;
+
+    // 2. 会话生命周期
+    if (Contains(text, L"正在终止")) { kind = Kind::Info; outText = L"stopping..."; return true; }
+    if (Contains(text, L"用户已批准") || Contains(text, L"直接连接") || Contains(text, L"会话已连接")) {
+        kind = Kind::Session; outText = L"start session"; return true;
+    }
+    if (Contains(text, L"收到 Agent 协助请求") || Contains(lower, L"pending_approval")) {
+        kind = Kind::Session; outText = L"waiting..."; return true;
+    }
+    if (Contains(text, L"用户询问")) { kind = Kind::Session; outText = L"waiting reply..."; return true; }
+    if (Contains(text, L"用户已拒绝")) { kind = Kind::Error; outText = L"failed auth"; return true; }
+    if (Contains(text, L"会话已断开") || Contains(text, L"会话中断") || Contains(text, L"会话已过期")) {
+        kind = Kind::Info; outText = L"closed session"; return true;
+    }
+    if (Contains(text, L"平台会话状态：")) return false;
+
+    // 3. 文件下载（read）
+    if (Contains(text, L"文件下载")) {
+        if (Contains(text, L"失败") || Contains(text, L"被拒绝") || Contains(text, L"已停止")) {
+            kind = Kind::Error; outText = L"failed read"; return true;
+        }
+        if (Contains(text, L"取消")) {
+            kind = Kind::Info; outText = L"cancel read"; return true;
+        }
+        if (Contains(text, L"完成")) {
+            kind = Kind::Success; outText = L"read done"; return true;
+        }
+    }
+    if (const size_t p = text.find(L"Agent 请求下载文件 "); p != std::wstring::npos) {
+        kind = Kind::Download;
+        const std::wstring name = BaseName(text.substr(p + 11));
+        outText = name.empty() ? L"read file" : (L"read " + name);
+        return true;
+    }
+
+    // 4. 文件上传（upload / write）
+    if (Contains(text, L"文件上传")) {
+        if (Contains(text, L"失败") || Contains(text, L"被拒绝") || Contains(text, L"已停止")) {
+            kind = Kind::Error; outText = L"failed upload"; return true;
+        }
+        if (Contains(text, L"取消")) {
+            kind = Kind::Info; outText = L"cancel upload"; return true;
+        }
+        if (Contains(text, L"完成")) {
+            kind = Kind::Success; outText = L"upload done"; return true;
+        }
+    }
+    if (const size_t p = text.find(L"Agent 开始上传文件 "); p != std::wstring::npos) {
+        kind = Kind::Upload;
+        const std::wstring name = BaseName(text.substr(p + 11));
+        outText = name.empty() ? L"upload file" : (L"upload " + name);
+        return true;
+    }
+
+    // 5. PowerShell 命令执行
+    if (const size_t ps = text.find(L"PowerShell>"); ps != std::wstring::npos) {
+        outText = SummarizeCommand(kind, text.substr(ps + 11));
+        return true;
+    }
+    if (Contains(text, L"已超时")) { kind = Kind::Error; outText = L"failed timeout"; return true; }
+    if (Contains(text, L"Agent 请求停止任务")) { kind = Kind::Info; outText = L"stop task"; return true; }
+
+    // 6. 原生操作
+    if (const size_t p = text.find(L"Agent 请求原生操作 "); p != std::wstring::npos) {
+        outText = SummarizeNativeOp(kind, text.substr(p + 13), text);
+        return true;
+    }
+    if (const size_t p = text.find(L"原生操作 "); p != std::wstring::npos) {
+        if (Contains(text, L"\"ok\":false")) {
+            kind = Kind::Error; outText = L"failed action"; return true;
+        }
+        if (Contains(text, L"已完成 ") && Contains(text, L" 步")) {
+            kind = Kind::Success; outText = L"done steps"; return true;
+        }
+        if (Contains(text, L"已读取 ") && Contains(text, L" 个控件")) {
+            kind = Kind::Read; outText = L"read ui"; return true;
+        }
+        // 过滤掉完成后的长 JSON 回包，避免把当前动作顶没
+        return false;
+    }
+
+    // 7. 跳过纯命令行大段输出噪音
+    if (kind == Kind::Output) return false;
+
+    // 8. 通用失败 / 动作兜底
+    if (Contains(text, L"失败") || Contains(text, L"被拒绝") || Contains(text, L"错误") ||
+        Contains(lower, L"failed") || Contains(lower, L"error")) {
+        kind = Kind::Error;
+        if (Contains(text, L"打开")) outText = L"failed open";
+        else if (Contains(text, L"执行")) outText = L"failed run";
+        else if (Contains(text, L"读取")) outText = L"failed read";
+        else if (Contains(text, L"删除")) outText = L"failed delete";
+        else outText = L"failed";
+        return true;
+    }
+
+    // 原生操作分发器发出的简短摘要（如 click/type/open）
+    if (Contains(lower, L"click")) {
+        const std::wstring coords = ExtractCoords(text);
+        kind = Kind::Execute;
+        outText = coords.empty() ? L"click" : (L"click " + coords);
+        return true;
+    }
+    if (Contains(lower, L"think")) { kind = Kind::Info; outText = L"thinking..."; return true; }
+    if (Contains(lower, L"wait")) { kind = Kind::Info; outText = L"waiting..."; return true; }
+
+    // 兜底：保留单行并截断
+    std::wstring clean = CompactSingleLine(text);
+    if (clean.size() > 26) clean = clean.substr(0, 23) + L"...";
+    outText = clean;
+    return !outText.empty();
+}
 Kind ParseKind(const std::wstring& token) {
     if (token == L"session") return Kind::Session;
     if (token == L"exec") return Kind::Execute;
@@ -171,7 +486,6 @@ UINT QueryDpi(HWND window) {
 }
 
 std::wstring StatePath() {
-    // 与主程序同一套约定：<exe 目录>\data\activity-panel.state（绿色目录自包含）。
     wchar_t module[MAX_PATH] = {0};
     if (GetModuleFileNameW(nullptr, module, MAX_PATH) == 0) return std::wstring();
     std::wstring directory = module;
@@ -179,20 +493,8 @@ std::wstring StatePath() {
     if (slash == std::wstring::npos) return std::wstring();
     directory = directory.substr(0, slash) + L"\\data";
     CreateDirectoryW(directory.c_str(), nullptr);
-    directory += L"\\activity-panel.state";
+    directory += L"\\activity-dock.state";
     return directory;
-}
-
-// 日志中不显示制表符字形，因此条目中出现制表符时会将其扩展为空格
-std::wstring ExpandTabs(const std::wstring& text) {
-    if (text.find(L'\t') == std::wstring::npos) return text;
-    std::wstring out;
-    out.reserve(text.size() + 8);
-    for (const wchar_t ch : text) {
-        if (ch == L'\t') out.append(L"    ");
-        else out.push_back(ch);
-    }
-    return out;
 }
 
 }  // namespace
@@ -200,75 +502,273 @@ std::wstring ExpandTabs(const std::wstring& text) {
 PanelWindow::PanelWindow(PanelParams panelParams) : params(std::move(panelParams)) {}
 
 PanelWindow::~PanelWindow() {
-    surface.reset();
-    // DIB 仍选入内存 DC，因此先释放 DC
-    if (memoryDC) DeleteDC(memoryDC);
-    if (dib) DeleteObject(dib);
+    ReleaseDeviceResources();
+}
+
+void PanelWindow::ReleaseDeviceResources() {
+    targetBitmap.Reset();
+    dcompVisual.Reset();
+    dcompTarget.Reset();
+    dcompDevice.Reset();
+    swapChain.Reset();
+    d2dContext.Reset();
+    d2dDevice.Reset();
+    d3dDevice.Reset();
+    swapWidth = 0;
+    swapHeight = 0;
 }
 
 bool PanelWindow::Create(HINSTANCE instance) {
     dpi = static_cast<int>(QueryDpi(nullptr));
-    taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
+    scale = static_cast<float>(dpi) / 96.0f;
+    UpdateMetrics();
     LoadState();
 
     WNDCLASSEXW cls{};
     cls.cbSize = sizeof cls;
-    cls.style = CS_DBLCLKS | CS_HREDRAW | CS_VREDRAW;
+    cls.style = CS_DBLCLKS;
     cls.lpfnWndProc = &PanelWindow::WndProc;
     cls.hInstance = instance;
     cls.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(IDI_YIUK_APP));
     cls.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_YIUK_APP),
         IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
     cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    cls.hbrBackground = nullptr;
     cls.lpszClassName = kWindowClass;
     if (!RegisterClassExW(&cls) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
 
-    const int width = initialRect.right - initialRect.left;
-    const int height = initialRect.bottom - initialRect.top;
-    window = CreateWindowExW(WS_EX_LAYERED | WS_EX_APPWINDOW, kWindowClass,
-                             params.title.c_str(), WS_POPUP,
-                             initialRect.left, initialRect.top, width, height, nullptr, nullptr, instance,
-                             this);
+    window = CreateWindowExW(
+        WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        kWindowClass,
+        params.title.c_str(),
+        WS_POPUP,
+        initialPos.x, initialPos.y, width, height,
+        nullptr, nullptr, instance, this);
     if (!window) return false;
 
     dpi = static_cast<int>(QueryDpi(window));
-    GetWindowRect(window, &restoreRect);
+    scale = static_cast<float>(dpi) / 96.0f;
     UpdateMetrics();
-    Relayout();
+    SetWindowPos(window, HWND_TOPMOST, initialPos.x, initialPos.y, width, height, SWP_NOACTIVATE);
+
+    ConfigureWindowFrame();
+    if (!InitGraphics()) return false;
+
+    now = GetTickCount64();
     Present();
-    if (!IsWindowVisible(window)) ShowWindow(window, SW_SHOW);
-    AddTrayIcon();
-    if (!StartStdinReader(window)) SeedPreviewData();
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    SetTimer(window, kTimerTick, kIdleIntervalMs, nullptr);
+
+    if (!StartStdinReader(window)) StartPreview();
     return true;
 }
 
-// 直接双击运行时没有父客户端的管道，面板用一组固定的样例条目展示配色与排版；
-// 由客户端启动时这里不会执行，显示的是真实活动记录
-void PanelWindow::SeedPreviewData() {
-    HandleProtocolLine(L"H|远程协助活动|独立预览|active|样例数据");
-    HandleProtocolLine(L"E|session|14:32:08|会话已连接，正在执行远程协助");
-    HandleProtocolLine(L"E|read|14:32:10|读取项目配置与客户端源码");
-    HandleProtocolLine(L"E|exec|14:32:13|PowerShell -File inspect.ps1");
-    HandleProtocolLine(L"E|out|14:32:14|找到 12 个活动任务，面板正在更新");
-    HandleProtocolLine(L"E|err|14:32:16|示例：读取被拒绝，路径不在允许范围");
-    HandleProtocolLine(L"E|file|14:32:19|已生成 Release 预览版本");
-    HandleProtocolLine(L"E|ok|14:32:21|面板子进程启动成功");
-    Present();
+// 禁用 DWM 外层矩形边框与外层阴影，使胶囊半圆外侧 100% 透明且仅由 Direct2D 绘制完整半圆胶囊
+void PanelWindow::ConfigureWindowFrame() {
+    if (!window) return;
+    DWORD ncrp = DWMNCRP_DISABLED;
+    DwmSetWindowAttribute(window, DWMWA_NCRENDERING_POLICY, &ncrp, sizeof(ncrp));
+    DWORD corner = DWMWCP_DONOTROUND;
+    DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
+    COLORREF noBorder = DWMWA_COLOR_NONE;
+    DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &noBorder, sizeof(noBorder));
+}
+
+bool PanelWindow::InitGraphics() {
+    if (!d2dFactory) {
+        D2D1_FACTORY_OPTIONS options{};
+        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                                     __uuidof(ID2D1Factory1), &options,
+                                     reinterpret_cast<void**>(d2dFactory.Put())))) {
+            return false;
+        }
+    }
+    if (!dwriteFactory) {
+        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+                                       __uuidof(IDWriteFactory),
+                                       reinterpret_cast<IUnknown**>(dwriteFactory.Put())))) {
+            return false;
+        }
+    }
+
+    ReleaseDeviceResources();
+
+    const D3D_FEATURE_LEVEL levels[] = {
+        D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
+        D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0
+    };
+    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED;
+    HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags,
+                                   levels, ARRAYSIZE(levels), D3D11_SDK_VERSION,
+                                   d3dDevice.Put(), nullptr, nullptr);
+    if (FAILED(hr)) {
+        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags,
+                               levels, ARRAYSIZE(levels), D3D11_SDK_VERSION,
+                               d3dDevice.Put(), nullptr, nullptr);
+        if (FAILED(hr)) return false;
+    }
+
+    ComPtr<IDXGIDevice> dxgiDevice;
+    if (FAILED(d3dDevice->QueryInterface(__uuidof(IDXGIDevice),
+                                         reinterpret_cast<void**>(dxgiDevice.Put())))) {
+        return false;
+    }
+
+    if (FAILED(d2dFactory->CreateDevice(dxgiDevice.Get(), d2dDevice.Put()))) return false;
+    if (FAILED(d2dDevice->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, d2dContext.Put()))) return false;
+    d2dContext->SetDpi(96.0f, 96.0f);
+    d2dContext->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+
+    ComPtr<IDXGIAdapter> adapter;
+    if (FAILED(dxgiDevice->GetAdapter(adapter.Put()))) return false;
+    ComPtr<IDXGIFactory2> dxgiFactory;
+    if (FAILED(adapter->GetParent(__uuidof(IDXGIFactory2),
+                                  reinterpret_cast<void**>(dxgiFactory.Put())))) {
+        return false;
+    }
+
+    DXGI_SWAP_CHAIN_DESC1 desc{};
+    desc.Width = static_cast<UINT>(std::max(1, width));
+    desc.Height = static_cast<UINT>(std::max(1, height));
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 2;
+    desc.SampleDesc.Count = 1;
+    desc.Scaling = DXGI_SCALING_STRETCH;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    desc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+
+    if (FAILED(dxgiFactory->CreateSwapChainForComposition(dxgiDevice.Get(), &desc, nullptr, swapChain.Put()))) {
+        return false;
+    }
+    swapWidth = width;
+    swapHeight = height;
+
+    ComPtr<IDXGISurface> surface;
+    if (FAILED(swapChain->GetBuffer(0, __uuidof(IDXGISurface),
+                                    reinterpret_cast<void**>(surface.Put())))) {
+        return false;
+    }
+
+    const D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        96.0f, 96.0f);
+    if (FAILED(d2dContext->CreateBitmapFromDxgiSurface(surface.Get(), &bp, targetBitmap.Put()))) {
+        return false;
+    }
+    d2dContext->SetTarget(targetBitmap.Get());
+
+    if (FAILED(DCompositionCreateDevice(dxgiDevice.Get(), __uuidof(IDCompositionDevice),
+                                        reinterpret_cast<void**>(dcompDevice.Put())))) {
+        return false;
+    }
+    if (FAILED(dcompDevice->CreateTargetForHwnd(window, TRUE, dcompTarget.Put()))) return false;
+    if (FAILED(dcompDevice->CreateVisual(dcompVisual.Put()))) return false;
+    if (FAILED(dcompVisual->SetContent(swapChain.Get()))) return false;
+    if (FAILED(dcompTarget->SetRoot(dcompVisual.Get()))) return false;
+    if (FAILED(dcompDevice->Commit())) return false;
+
+    EnsureTextResources();
+    return true;
+}
+
+bool PanelWindow::ResizeSwapChain() {
+    if (!swapChain || !d2dContext) return InitGraphics();
+    if (swapWidth == width && swapHeight == height && targetBitmap) return true;
+
+    d2dContext->SetTarget(nullptr);
+    targetBitmap.Reset();
+
+    const HRESULT hr = swapChain->ResizeBuffers(
+        2, static_cast<UINT>(std::max(1, width)), static_cast<UINT>(std::max(1, height)),
+        DXGI_FORMAT_B8G8R8A8_UNORM, 0);
+    if (FAILED(hr)) return InitGraphics();
+
+    swapWidth = width;
+    swapHeight = height;
+
+    ComPtr<IDXGISurface> surface;
+    if (FAILED(swapChain->GetBuffer(0, __uuidof(IDXGISurface),
+                                    reinterpret_cast<void**>(surface.Put())))) {
+        return false;
+    }
+    const D2D1_BITMAP_PROPERTIES1 bp = D2D1::BitmapProperties1(
+        D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+        96.0f, 96.0f);
+    if (FAILED(d2dContext->CreateBitmapFromDxgiSurface(surface.Get(), &bp, targetBitmap.Put()))) {
+        return false;
+    }
+    d2dContext->SetTarget(targetBitmap.Get());
+    EnsureTextResources();
+    return true;
+}
+
+bool PanelWindow::EnsureTextResources() {
+    if (!dwriteFactory) return false;
+    const float fontPx = S(12.2f);
+    if (textFormat && std::abs(fontPx - cachedFontPx) < 0.05f) return true;
+
+    textFormat.Reset();
+    if (FAILED(dwriteFactory->CreateTextFormat(
+            L"Microsoft YaHei UI", nullptr,
+            DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+            fontPx, L"zh-CN", textFormat.Put()))) {
+        return false;
+    }
+    textFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    textFormat->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+
+    ComPtr<IDWriteInlineObject> ellipsis;
+    if (SUCCEEDED(dwriteFactory->CreateEllipsisTrimmingSign(textFormat.Get(), ellipsis.Put()))) {
+        DWRITE_TRIMMING trimming{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        textFormat->SetTrimming(&trimming, ellipsis.Get());
+    }
+    cachedFontPx = fontPx;
+    return true;
+}
+
+void PanelWindow::StartPreview() {
+    preview = true;
+    params.state = SessionState::Active;
+    params.label = L"独立预览";
+    params.status = L"远程协助进行中";
+    previewIndex = 0;
+    PreviewStep();
+    SetTimer(window, kTimerPreview, 2200, nullptr);
+}
+
+void PanelWindow::PreviewStep() {
+    static const struct {
+        Kind kind;
+        const wchar_t* text;
+    } kSamples[] = {
+        {Kind::Session,  L"本机用户已批准 Agent 会话"},
+        {Kind::Download, L"Agent 请求下载文件 C:\\Temp\\backup.zip（1024 字节）"},
+        {Kind::Execute,  L"Agent 开始执行任务 12345678\nPowerShell> Remove-Item C:\\Temp\\old.log"},
+        {Kind::Execute,  L"Agent 请求原生操作 desktop.click (640, 360)"},
+        {Kind::Info,     L"thinking..."},
+        {Kind::Info,     L"waiting..."},
+        {Kind::Upload,   L"Agent 开始上传文件 patch.zip（2048 字节）→ C:\\work\\patch.zip"},
+        {Kind::Error,    L"文件下载 abcd1234 失败：读取被拒绝"},
+        {Kind::Execute,  L"Agent 开始执行任务 87654321\nPowerShell> Start-Process notepad.exe"},
+        {Kind::Success,  L"原生操作 12345678 完成：已完成 3 步"},
+    };
+    constexpr int count = static_cast<int>(sizeof(kSamples) / sizeof(kSamples[0]));
+    const auto& s = kSamples[previewIndex % count];
+    previewIndex = (previewIndex + 1) % count;
+    AppendEntry(s.kind, s.text);
 }
 
 int PanelWindow::RunMessageLoop() {
     MSG message{};
-    int result = 0;
-    while (true) {
-        const BOOL status = GetMessageW(&message, nullptr, 0, 0);
-        if (status <= 0) {
-            result = static_cast<int>(message.wParam);
-            break;
-        }
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
-    return result;
+    return static_cast<int>(message.wParam);
 }
 
 LRESULT CALLBACK PanelWindow::WndProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -286,197 +786,115 @@ LRESULT CALLBACK PanelWindow::WndProc(HWND window, UINT message, WPARAM wparam, 
 }
 
 LRESULT PanelWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
-    if (taskbarCreatedMessage != 0 && message == taskbarCreatedMessage) {
-        trayIconAdded = false;
-        AddTrayIcon();
-        return 0;
-    }
     switch (message) {
         case WM_NCHITTEST: {
             POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
             ScreenToClient(window, &point);
-            // 柔和投影绘制在分层位图中；投影区域的点击应传递给下方窗口
-            return CardContains(point) ? HTCLIENT : HTTRANSPARENT;
+            return InPill(point) ? HTCLIENT : HTTRANSPARENT;
         }
         case WM_ERASEBKGND:
             return 1;
-        case WM_PAINT: {
-            PAINTSTRUCT paint{};
-            BeginPaint(window, &paint);
-            EndPaint(window, &paint);
+        case WM_PAINT:
+            ValidateRect(window, nullptr);
             Present();
             return 0;
-        }
-        case WM_SIZE: {
-            // Minimizing sends a zero-sized client and may also move the popup to its
-            // minimized position. Keep the last usable rectangle for restore/fullscreen.
-            if (wparam == SIZE_MINIMIZED) return 0;
-            if (!fullscreen && window && !IsIconic(window)) GetWindowRect(window, &restoreRect);
-            UpdateMetrics();
-            Relayout();
-            InvalidateRect(window, nullptr, FALSE);
+        case WM_TIMER:
+            if (wparam == kTimerTick) Tick();
+            else if (wparam == kTimerPreview) PreviewStep();
             return 0;
-        }
-        case WM_MOVE: {
-            if (!fullscreen && window && !IsIconic(window)) GetWindowRect(window, &restoreRect);
-            return 0;
-        }
         case WM_MOUSEMOVE: {
             const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-            mouse = point;
             if (!trackingMouse) {
                 TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, window, 0};
                 trackingMouse = TrackMouseEvent(&track) != FALSE;
             }
-            if (drag == Drag::Move) {
-                POINT now{};
-                GetCursorPos(&now);
-                SetWindowPos(window, nullptr, dragRect.left + (now.x - dragOrigin.x),
-                             dragRect.top + (now.y - dragOrigin.y), 0, 0,
-                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if (dragging) {
+                POINT cur{};
+                GetCursorPos(&cur);
+                const int dx = cur.x - dragOrigin.x;
+                const int dy = cur.y - dragOrigin.y;
+                if (std::abs(dx) > 2 || std::abs(dy) > 2) dragMoved = true;
+                SetWindowPos(window, HWND_TOPMOST, dragRect.left + dx, dragRect.top + dy, 0, 0,
+                             SWP_NOSIZE | SWP_NOACTIVATE);
                 return 0;
             }
-            if (drag == Drag::Resize) {
-                POINT now{};
-                GetCursorPos(&now);
-                const int dx = now.x - dragOrigin.x;
-                const int dy = now.y - dragOrigin.y;
-                RECT rect = dragRect;
-                const int minWidth = Scale(420);
-                const int minHeight = Scale(260);
-                if (dragZone & 1) rect.left = std::min(rect.left + dx, rect.right - minWidth);
-                if (dragZone & 2) rect.right = std::max(rect.right + dx, rect.left + minWidth);
-                if (dragZone & 4) rect.top = std::min(rect.top + dy, rect.bottom - minHeight);
-                if (dragZone & 8) rect.bottom = std::max(rect.bottom + dy, rect.top + minHeight);
-                SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left,
-                             rect.bottom - rect.top, SWP_NOZORDER | SWP_NOACTIVATE);
-                return 0;
+            const bool nextStop = InStop(point);
+            if (nextStop != hoverStop) {
+                hoverStop = nextStop;
+                Present();
             }
-            if (draggingScroll) {
-                Gdiplus::RectF thumb;
-                if (ScrollBarThumb(&thumb)) {
-                    const Gdiplus::RectF bodyRect = BodyRect();
-                    const float trackTop = bodyRect.Y + metrics.padT;
-                    const float trackHeight = static_cast<float>(BodyHeight());
-                    const float span = trackHeight - thumb.Height;
-                    if (span > 1.0f) {
-                        const float offset = static_cast<float>(point.y) - trackTop - scrollGrab;
-                        const float ratio = std::max(0.0f, std::min(1.0f, offset / span));
-                        // 拖到最底部时把 follow 打开：此后新增内容自动跟随到底部；
-                        // 用 0.999 而不是 1 是因为比例由浮点除法得到，等不到严格的 1。
-                        follow = ratio >= 0.999f;
-                        ScrollTo(static_cast<int>(std::lround(ratio * MaxScroll())));
-                    }
-                }
-                return 0;
-            }
-            UpdateHover(point);
-            UpdateCursor();
+            SetCursor(LoadCursorW(nullptr, hoverStop ? IDC_HAND : IDC_SIZEALL));
             return 0;
         }
         case WM_MOUSELEAVE:
             trackingMouse = false;
-            mouse = POINT{-1, -1};
-            if (hoverButton != -1) {
-                hoverButton = -1;
-                InvalidateRect(window, nullptr, FALSE);
+            if (hoverStop) {
+                hoverStop = false;
+                Present();
             }
-            SetCursor(LoadCursorW(nullptr, IDC_ARROW));
             return 0;
         case WM_LBUTTONDOWN: {
-            SetFocus(window);
             const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-            mouse = point;
-            const int button = ButtonAt(point);
-            if (button >= 0) {
-                pressedButton = button;
+            if (InStop(point)) {
+                pressedStop = true;
                 SetCapture(window);
-                InvalidateRect(window, nullptr, FALSE);
+                Present();
                 return 0;
             }
-            Gdiplus::RectF thumb;
-            if (ScrollBarThumb(&thumb) && thumb.Contains(static_cast<Gdiplus::REAL>(point.x),
-                                                         static_cast<Gdiplus::REAL>(point.y))) {
-                draggingScroll = true;
-                scrollGrab = static_cast<float>(point.y) - thumb.Y;
+            if (InPill(point)) {
+                dragging = true;
+                dragMoved = false;
+                GetCursorPos(&dragOrigin);
+                GetWindowRect(window, &dragRect);
                 SetCapture(window);
+                SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
                 return 0;
             }
-            const int zone = ResizeZone(point);
-            if (zone) {
-                drag = Drag::Resize;
-                dragZone = zone;
-            } else if (point.y <= metrics.shadow + metrics.header) {
-                drag = Drag::Move;
-                dragZone = 0;
-            } else {
-                return 0;
-            }
-            GetCursorPos(&dragOrigin);
-            GetWindowRect(window, &dragRect);
-            SetCapture(window);
-            UpdateCursor();
             return 0;
         }
         case WM_LBUTTONUP: {
             const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-            if (pressedButton >= 0) {
-                const int button = pressedButton;
-                pressedButton = -1;
+            if (pressedStop) {
+                pressedStop = false;
                 ReleaseCapture();
-                if (ButtonAt(point) == button) PerformButton(button);
-                InvalidateRect(window, nullptr, FALSE);
+                if (InStop(point)) {
+                    if (SessionActive() && !preview) {
+                        SendToParent(L"STOP");
+                        AppendEntry(Kind::Session, L"正在终止…");
+                    } else {
+                        PostMessageW(window, WM_CLOSE, 0, 0);
+                    }
+                }
+                Present();
                 return 0;
             }
-            if (drag != Drag::None || draggingScroll) {
-                const bool moved = drag == Drag::Move || drag == Drag::Resize;
-                drag = Drag::None;
-                dragZone = 0;
-                draggingScroll = false;
+            if (dragging) {
+                dragging = false;
                 ReleaseCapture();
-                if (moved) SaveState();
+                if (dragMoved) SaveState();
                 return 0;
             }
             return 0;
         }
-        case WM_LBUTTONDBLCLK: {
-            const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
-            if (ButtonAt(point) < 0 && point.y <= metrics.shadow + metrics.header) ToggleFullscreen();
-            return 0;
-        }
-        case WM_MOUSEWHEEL: {
-            const int delta = GET_WHEEL_DELTA_WPARAM(wparam);
-            const int step = metrics.lineHeight * 3;
-            ScrollTo(scroll - (delta / WHEEL_DELTA) * step);
-            InvalidateRect(window, nullptr, FALSE);
-            return 0;
-        }
-        case WM_SETCURSOR:
-            if (LOWORD(lparam) == HTCLIENT) UpdateCursor();
-            return TRUE;
-        case WM_KEYDOWN:
-            if (wparam == VK_ESCAPE && fullscreen) ToggleFullscreen();
+        case WM_RBUTTONUP:
+        case WM_CONTEXTMENU:
+            ShowContextMenu();
             return 0;
         case WM_DPICHANGED: {
             dpi = static_cast<int>(HIWORD(wparam));
+            scale = static_cast<float>(dpi) / 96.0f;
             const auto* suggested = reinterpret_cast<const RECT*>(lparam);
-            SetWindowPos(window, nullptr, suggested->left, suggested->top,
-                         suggested->right - suggested->left, suggested->bottom - suggested->top,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
             UpdateMetrics();
-            Relayout();
-            InvalidateRect(window, nullptr, FALSE);
+            SetWindowPos(window, HWND_TOPMOST, suggested->left, suggested->top, width, height,
+                         SWP_NOACTIVATE);
+            ConfigureWindowFrame();
+            ResizeSwapChain();
+            Present();
             return 0;
         }
         case WM_CAPTURECHANGED:
-            drag = Drag::None;
-            dragZone = 0;
-            draggingScroll = false;
-            pressedButton = -1;
-            return 0;
-        case kTrayIconMessage:
-            if (lparam == WM_LBUTTONUP || lparam == WM_LBUTTONDBLCLK) RestoreFromTray();
-            else if (lparam == WM_RBUTTONUP || lparam == WM_CONTEXTMENU) ShowTrayMenu();
+            dragging = false;
+            pressedStop = false;
             return 0;
         case kMessageLine: {
             auto* payload = reinterpret_cast<std::wstring*>(wparam);
@@ -487,16 +905,16 @@ LRESULT PanelWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
             return 0;
         }
         case kMessageClosed:
-            // 为面板提供数据的客户端已退出，面板没有可继续显示的内容，因此一并关闭
             PostMessageW(window, WM_CLOSE, 0, 0);
             return 0;
         case WM_CLOSE:
-            RemoveTrayIcon();
+            KillTimer(window, kTimerTick);
+            KillTimer(window, kTimerPreview);
             SaveState();
             DestroyWindow(window);
             return 0;
         case WM_DESTROY:
-            RemoveTrayIcon();
+            ReleaseDeviceResources();
             PostQuitMessage(0);
             return 0;
         default:
@@ -509,642 +927,393 @@ void PanelWindow::HandleProtocolLine(const std::wstring& line) {
     if (line.empty()) return;
     const std::vector<std::wstring> fields = SplitFields(line, 5);
     switch (line[0]) {
-        case L'H': {
+        case L'H':
             if (fields.size() >= 5) {
                 if (!fields[1].empty()) params.title = fields[1];
                 params.label = fields[2];
                 params.state = ParseState(fields[3]);
                 params.status = fields[4];
             }
-            InvalidateRect(window, nullptr, FALSE);
+            Present();
             return;
-        }
-        case L'S': {
+        case L'S':
             if (fields.size() >= 3) {
                 params.state = ParseState(fields[1]);
                 params.status = fields[2];
-                InvalidateRect(window, nullptr, FALSE);
             }
+            Present();
             return;
-        }
-        case L'R': {
-            entries.clear();
-            lines.clear();
-            contentHeight = 0;
-            scroll = 0;
-            follow = true;
-            Relayout();
-            InvalidateRect(window, nullptr, FALSE);
+        case L'R':
+            current = Line{};
+            previous = Line{};
+            transitionStart = 0;
+            Present();
             return;
-        }
-        case L'E': {
+        case L'E':
             if (fields.size() >= 4) {
-                Entry entry;
-                entry.kind = ParseKind(fields[1]);
-                entry.time = fields[2];
-                entry.text = ExpandTabs(Unescape(fields[3]));
-                AppendEntry(std::move(entry));
+                AppendEntry(ParseKind(fields[1]), Unescape(fields[3]));
             }
             return;
-        }
-        case L'A': {
-            if (IsIconic(window)) ShowWindow(window, SW_RESTORE);
-            SetForegroundWindow(window);
+        case L'A':
+            ShowWindow(window, SW_SHOWNOACTIVATE);
+            SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            Present();
             return;
-        }
         default:
             return;
     }
 }
 
-void PanelWindow::AppendEntry(Entry entry) {
-    entries.push_back(std::move(entry));
-    while (entries.size() > 600) entries.erase(entries.begin());
-    UpdateMetrics();
-    Relayout();
-    InvalidateRect(window, nullptr, FALSE);
-}
+void PanelWindow::AppendEntry(Kind kind, const std::wstring& rawText) {
+    std::wstring clean;
+    if (!SummarizeActivity(kind, rawText, clean)) return;
+    now = GetTickCount64();
+    previous = current.valid ? current : Line{};
+    transitionStart = now;
+    current.kind = kind;
+    current.text = clean;
+    current.valid = true;
 
-int PanelWindow::Scale(int value) const {
-    return MulDiv(value, dpi, 96);
-}
-
-void PanelWindow::UpdateMetrics() {
-    Metrics next;
-    next.shadow = Scale(10);
-    next.header = Scale(42);
-    next.padL = Scale(20);
-    next.padR = Scale(16);
-    next.padT = Scale(14);
-    next.padB = Scale(12);
-    next.timeW = Scale(52);
-    next.labelW = Scale(40);
-    next.gap = Scale(10);
-    next.lineHeight = Scale(20);
-    next.entryGap = Scale(6);
-    next.radius = Scale(14);
-    next.scrollbar = Scale(4);
-    next.buttonW = Scale(30);
-    next.buttonH = Scale(24);
-    next.buttonGap = Scale(4);
-    next.padding = Scale(8);
-    next.textX = next.padL + next.timeW + next.gap + next.labelW + next.gap;
-    metrics = next;
-
-    body.Init(static_cast<float>(Scale(13)), false);
-    bodyStrong.Init(static_cast<float>(Scale(13)), true);
-    small.Init(static_cast<float>(Scale(11)), false);
-}
-
-Gdiplus::RectF PanelWindow::CardRect() const {
-    RECT client{0, 0, 0, 0};
-    if (window) GetClientRect(window, &client);
-    const int shadow = metrics.shadow;
-    const float width = static_cast<float>(std::max(0, static_cast<int>(client.right) - 2 * shadow));
-    const float height = static_cast<float>(std::max(0, static_cast<int>(client.bottom) - 2 * shadow));
-    return Gdiplus::RectF(static_cast<Gdiplus::REAL>(shadow), static_cast<Gdiplus::REAL>(shadow), width,
-                          height);
-}
-
-Gdiplus::RectF PanelWindow::BodyRect() const {
-    const Gdiplus::RectF card = CardRect();
-    const float top = card.Y + metrics.header;
-    const float height = std::max(0.0f, card.Height - metrics.header);
-    return Gdiplus::RectF(card.X, top, card.Width, height);
-}
-
-int PanelWindow::BodyHeight() const {
-    const Gdiplus::RectF bodyRect = BodyRect();
-    return std::max(0, static_cast<int>(bodyRect.Height) - metrics.padT - metrics.padB);
-}
-
-int PanelWindow::ContentWidth() const {
-    const Gdiplus::RectF card = CardRect();
-    const int right = static_cast<int>(card.X + card.Width) - metrics.padR - metrics.scrollbar - metrics.padding;
-    const int left = static_cast<int>(card.X) + metrics.textX;
-    return std::max(Scale(80), right - left);
-}
-
-int PanelWindow::MaxScroll() const {
-    return std::max(0, contentHeight - BodyHeight());
-}
-
-void PanelWindow::Relayout() {
-    lines.clear();
-    contentHeight = 0;
-    const int available = ContentWidth();
-    for (int i = 0; i < static_cast<int>(entries.size()); ++i) WrapEntry(i, available);
-    for (size_t i = 0; i < lines.size(); ++i) {
-        if (lines[i].first && i > 0) contentHeight += metrics.entryGap;
-        contentHeight += metrics.lineHeight;
+    if (!fastTimer && window) {
+        fastTimer = true;
+        SetTimer(window, kTimerTick, kFastIntervalMs, nullptr);
     }
-    if (follow) scroll = MaxScroll();
-    scroll = std::max(0, std::min(scroll, MaxScroll()));
-}
-
-void PanelWindow::WrapEntry(int index, int available) {
-    const std::wstring& text = entries[index].text;
-    const int width = std::max(available, Scale(40));
-    bool first = true;
-    size_t pos = 0;
-    for (;;) {
-        size_t eol = text.find(L'\n', pos);
-        if (eol == std::wstring::npos) eol = text.size();
-        size_t begin = pos;
-        if (begin >= eol) {
-            lines.push_back({index, static_cast<int>(begin), static_cast<int>(begin), first});
-            first = false;
-        }
-        while (begin < eol) {
-            int used = 0;
-            size_t cursor = begin;
-            size_t lastSpace = std::wstring::npos;
-            while (cursor < eol) {
-                size_t units = 1;
-                const int advance = body.Advance(text, cursor, &units);
-                if (used + advance > width && cursor > begin) break;
-                used += advance;
-                if (text[cursor] == L' ') lastSpace = cursor;
-                cursor += units;
-                if (used >= width) break;
-            }
-            size_t end = cursor;
-            if (cursor < eol && lastSpace != std::wstring::npos && lastSpace > begin) end = lastSpace;
-            if (end <= begin) end = begin + 1;
-            lines.push_back({index, static_cast<int>(begin), static_cast<int>(end), first});
-            first = false;
-            begin = end;
-            while (begin < eol && text[begin] == L' ') ++begin;
-        }
-        if (eol >= text.size()) break;
-        pos = eol + 1;
-    }
-}
-
-void PanelWindow::ScrollTo(int value) {
-    const int clamped = std::max(0, std::min(value, MaxScroll()));
-    follow = clamped >= MaxScroll();
-    if (clamped == scroll) return;
-    scroll = clamped;
-    InvalidateRect(window, nullptr, FALSE);
-}
-
-bool PanelWindow::CardContains(POINT point) const {
-    const Gdiplus::RectF card = CardRect();
-    return point.x >= card.X && point.y >= card.Y && point.x <= card.X + card.Width &&
-        point.y <= card.Y + card.Height;
-}
-
-void PanelWindow::ButtonRects(Gdiplus::RectF out[3]) const {
-    const Gdiplus::RectF card = CardRect();
-    const float top = card.Y + (metrics.header - metrics.buttonH) * 0.5f;
-    float x = card.X + card.Width - Scale(10);
-    for (int i = 2; i >= 0; --i) {
-        x -= metrics.buttonW;
-        out[i] = Gdiplus::RectF(x, top, static_cast<Gdiplus::REAL>(metrics.buttonW),
-                                static_cast<Gdiplus::REAL>(metrics.buttonH));
-        x -= metrics.buttonGap;
-    }
-}
-
-int PanelWindow::ButtonAt(POINT point) const {
-    Gdiplus::RectF buttons[3];
-    ButtonRects(buttons);
-    for (int i = 0; i < 3; ++i) {
-        if (buttons[i].Contains(static_cast<Gdiplus::REAL>(point.x), static_cast<Gdiplus::REAL>(point.y)))
-            return i;
-    }
-    return -1;
-}
-
-// ResizeZone 把鼠标位置换算成一个位掩码：1=左边、2=右边、4=上边、8=下边
-//（可叠加，例如左上角为 1|4=5）。0 表示不在拖拽边缘上。
-// 掩码只在这一处产生，Handle 与 UpdateCursor 都按同一套位解释。
-int PanelWindow::ResizeZone(POINT point) const {
-    const Gdiplus::RectF card = CardRect();
-    // 命中带为 7 个逻辑像素（再按 DPI 缩放）：边缘可拖拽，但又不至于抢掉卡内点击。
-    const int edge = Scale(7);
-    int zone = 0;
-    if (std::abs(point.x - static_cast<int>(card.X)) <= edge) zone |= 1;
-    if (std::abs(point.x - static_cast<int>(card.X + card.Width)) <= edge) zone |= 2;
-    if (std::abs(point.y - static_cast<int>(card.Y)) <= edge) zone |= 4;
-    if (std::abs(point.y - static_cast<int>(card.Y + card.Height)) <= edge) zone |= 8;
-    return zone;
-}
-
-bool PanelWindow::ScrollBarThumb(Gdiplus::RectF* thumb) const {
-    const int visible = BodyHeight();
-    if (contentHeight <= visible || visible <= 0) return false;
-    const Gdiplus::RectF bodyRect = BodyRect();
-    const Gdiplus::RectF card = CardRect();
-    const float trackTop = bodyRect.Y + metrics.padT;
-    const float trackHeight = static_cast<float>(visible);
-    const float height = std::max(static_cast<float>(Scale(28)),
-                                  trackHeight * static_cast<float>(visible) / static_cast<float>(contentHeight));
-    const int maxScroll = MaxScroll();
-    const float ratio = maxScroll > 0 ? static_cast<float>(scroll) / static_cast<float>(maxScroll) : 0.0f;
-    if (thumb) {
-        *thumb = Gdiplus::RectF(card.X + card.Width - metrics.padR - metrics.scrollbar,
-                                trackTop + (trackHeight - height) * ratio,
-                                static_cast<Gdiplus::REAL>(metrics.scrollbar), height);
-    }
-    return true;
-}
-
-void PanelWindow::UpdateHover(POINT point) {
-    const int button = ButtonAt(point);
-    if (button != hoverButton) {
-        hoverButton = button;
-        InvalidateRect(window, nullptr, FALSE);
-    }
-}
-
-void PanelWindow::UpdateCursor() {
-    HCURSOR wanted = LoadCursorW(nullptr, IDC_ARROW);
-    if (drag == Drag::Resize) {
-        if (HCURSOR resized = ResizeCursor(dragZone)) wanted = resized;
-    } else if (drag == Drag::Move) {
-        wanted = LoadCursorW(nullptr, IDC_SIZEALL);
-    } else {
-        if (HCURSOR resized = ResizeCursor(ResizeZone(mouse))) wanted = resized;
-        if (ButtonAt(mouse) >= 0) wanted = LoadCursorW(nullptr, IDC_ARROW);
-    }
-    if (wanted != cursor) {
-        cursor = wanted;
-        SetCursor(cursor);
-    }
-}
-
-void PanelWindow::PerformButton(int id) {
-    switch (id) {
-        case 0: HideToTray(); break;
-        case 1: ToggleFullscreen(); break;
-        case 2: PostMessageW(window, WM_CLOSE, 0, 0); break;
-        default: break;
-    }
-}
-
-bool PanelWindow::AddTrayIcon() {
-    if (trayIconAdded) return true;
-    trayIcon = {};
-    trayIcon.cbSize = sizeof(trayIcon);
-    trayIcon.hWnd = window;
-    trayIcon.uID = 1;
-    trayIcon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-    trayIcon.uCallbackMessage = kTrayIconMessage;
-    trayIcon.hIcon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),
-        MAKEINTRESOURCEW(IDI_YIUK_TRAY), IMAGE_ICON,
-        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
-    wcsncpy(trayIcon.szTip, L"远程协助活动：左键恢复，右键打开菜单",
-            ARRAYSIZE(trayIcon.szTip) - 1);
-    trayIconAdded = Shell_NotifyIconW(NIM_ADD, &trayIcon) != FALSE;
-    return trayIconAdded;
-}
-
-void PanelWindow::RemoveTrayIcon() {
-    if (!trayIconAdded) return;
-    Shell_NotifyIconW(NIM_DELETE, &trayIcon);
-    trayIconAdded = false;
-}
-
-void PanelWindow::HideToTray() {
-    if (trayIconAdded) ShowWindow(window, SW_HIDE);
-    else ShowWindow(window, SW_MINIMIZE);  // WS_EX_APPWINDOW leaves a taskbar restore entry.
-}
-
-void PanelWindow::RestoreFromTray() {
-    ShowWindow(window, SW_RESTORE);
-    ShowWindow(window, SW_SHOW);
-    SetForegroundWindow(window);
-    InvalidateRect(window, nullptr, FALSE);
     Present();
 }
 
-void PanelWindow::ShowTrayMenu() {
-    if (!trayIconAdded) return;
-    HMENU menu = CreatePopupMenu();
-    if (!menu) return;
-    AppendMenuW(menu, MF_STRING, kTrayMenuRestore, L"恢复活动面板");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kTrayMenuClose, L"关闭面板");
-    POINT point{};
-    GetCursorPos(&point);
-    SetForegroundWindow(window);
-    const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                                         point.x, point.y, 0, window, nullptr);
-    DestroyMenu(menu);
-    PostMessageW(window, WM_NULL, 0, 0);
-    if (command == kTrayMenuRestore) RestoreFromTray();
-    else if (command == kTrayMenuClose) PostMessageW(window, WM_CLOSE, 0, 0);
+void PanelWindow::SendToParent(const std::wstring& line) const {
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!out || out == INVALID_HANDLE_VALUE) return;
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, line.data(), static_cast<int>(line.size()),
+                                           nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) return;
+    std::string utf8(static_cast<size_t>(needed), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, line.data(), static_cast<int>(line.size()),
+                        utf8.data(), needed, nullptr, nullptr);
+    utf8.push_back('\n');
+    DWORD written = 0;
+    WriteFile(out, utf8.data(), static_cast<DWORD>(utf8.size()), &written, nullptr);
 }
 
-void PanelWindow::ToggleFullscreen() {
-    if (!fullscreen) {
-        GetWindowRect(window, &restoreRect);
-        // 调整大小前先切换标志，避免 WM_SIZE/WM_MOVE 覆盖退出全屏后要恢复的矩形区域
-        fullscreen = true;
-        MONITORINFO info{};
-        info.cbSize = sizeof info;
-        if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &info)) {
-            SetWindowPos(window, nullptr, info.rcMonitor.left, info.rcMonitor.top,
-                         info.rcMonitor.right - info.rcMonitor.left,
-                         info.rcMonitor.bottom - info.rcMonitor.top,
-                         SWP_NOZORDER | SWP_NOACTIVATE);
+void PanelWindow::Tick() {
+    now = GetTickCount64();
+    bool needRedraw = false;
+    bool needFast = false;
+
+    if (transitionStart > 0) {
+        const uint64_t elapsed = now >= transitionStart ? (now - transitionStart) : kTransitionMs;
+        if (elapsed < kTransitionMs) {
+            needRedraw = true;
+            needFast = true;
+        } else {
+            transitionStart = 0;
+            previous = Line{};
+            needRedraw = true;
         }
-    } else {
-        fullscreen = false;
-        SetWindowPos(window, nullptr, restoreRect.left, restoreRect.top,
-                     restoreRect.right - restoreRect.left, restoreRect.bottom - restoreRect.top,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
-        SaveState();
     }
-    InvalidateRect(window, nullptr, FALSE);
+
+    if (needFast != fastTimer && window) {
+        fastTimer = needFast;
+        SetTimer(window, kTimerTick, fastTimer ? kFastIntervalMs : kIdleIntervalMs, nullptr);
+    }
+
+    if (needRedraw) Present();
 }
 
-bool PanelWindow::EnsureSurface(int width, int height) {
-    if (dib && width == surfaceWidth && height == surfaceHeight && surface) return true;
-    surface.reset();
-    // 同时重新创建内存 DC：删除仍选入 DC 的位图会静默失败，导致每次调整大小都泄漏一个 DIB
-    if (memoryDC) {
-        DeleteDC(memoryDC);
-        memoryDC = nullptr;
+void PanelWindow::UpdateMetrics() {
+    width = static_cast<int>(std::lround(S(kPillWidth + kMargin * 2.0f)));
+    height = static_cast<int>(std::lround(S(kPillHeight + kMargin * 2.0f)));
+}
+
+D2D1_RECT_F PanelWindow::PillRect() const {
+    const float m = S(kMargin);
+    return D2D1::RectF(m, m, static_cast<float>(width) - m, static_cast<float>(height) - m);
+}
+
+D2D1_RECT_F PanelWindow::StopRect() const {
+    const D2D1_RECT_F pill = PillRect();
+    const float d = S(22.0f);
+    const float x = pill.right - S(7.5f) - d;
+    const float y = pill.top + ((pill.bottom - pill.top) - d) * 0.5f;
+    return D2D1::RectF(x, y, x + d, y + d);
+}
+
+bool PanelWindow::InPill(POINT point) const {
+    const D2D1_RECT_F p = PillRect();
+    const float r = (p.bottom - p.top) * 0.5f;
+    if (point.x < p.left || point.x > p.right || point.y < p.top || point.y > p.bottom) return false;
+    const float cy = (p.top + p.bottom) * 0.5f;
+    if (point.x < p.left + r) {
+        const float dx = static_cast<float>(point.x) - (p.left + r);
+        const float dy = static_cast<float>(point.y) - cy;
+        return dx * dx + dy * dy <= r * r;
     }
-    if (dib) {
-        DeleteObject(dib);
-        dib = nullptr;
+    if (point.x > p.right - r) {
+        const float dx = static_cast<float>(point.x) - (p.right - r);
+        const float dy = static_cast<float>(point.y) - cy;
+        return dx * dx + dy * dy <= r * r;
     }
-    memoryDC = CreateCompatibleDC(nullptr);
-    if (!memoryDC) return false;
-    BITMAPINFO info{};
-    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth = width;
-    info.bmiHeader.biHeight = -height;
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB;
-    void* pixels = nullptr;
-    dib = CreateDIBSection(memoryDC, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
-    if (!dib || !pixels) return false;
-    SelectObject(memoryDC, dib);
-    surface = std::make_unique<Gdiplus::Bitmap>(width, height, width * 4, PixelFormat32bppPARGB,
-                                               static_cast<BYTE*>(pixels));
-    if (surface->GetLastStatus() != Gdiplus::Ok) {
-        surface.reset();
-        return false;
-    }
-    surfaceWidth = width;
-    surfaceHeight = height;
     return true;
 }
 
+bool PanelWindow::InStop(POINT point) const {
+    const D2D1_RECT_F r = StopRect();
+    return point.x >= r.left && point.x <= r.right &&
+           point.y >= r.top && point.y <= r.bottom;
+}
+
 bool PanelWindow::Present() {
-    if (!window) return false;
-    RECT client{};
-    GetClientRect(window, &client);
-    const int width = client.right - client.left;
-    const int height = client.bottom - client.top;
-    if (width <= 0 || height <= 0) return false;
-    if (!EnsureSurface(width, height)) return false;
-    {
-        Gdiplus::Graphics graphics(surface.get());
-        graphics.SetCompositingMode(Gdiplus::CompositingModeSourceOver);
-        graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
-        Draw(graphics, width, height);
-        graphics.Flush(Gdiplus::FlushIntentionSync);
+    if (!window || width <= 0 || height <= 0) return false;
+    if (!ResizeSwapChain()) return false;
+
+    d2dContext->BeginDraw();
+    Draw();
+    HRESULT hr = d2dContext->EndDraw();
+    if (SUCCEEDED(hr)) {
+        hr = swapChain->Present(1, 0);
     }
-    HDC screen = GetDC(nullptr);
-    if (!screen) return false;
-    SIZE size{width, height};
-    POINT source{0, 0};
-    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-    const BOOL ok = UpdateLayeredWindow(window, screen, nullptr, &size, memoryDC, &source, 0, &blend, ULW_ALPHA);
-    ReleaseDC(nullptr, screen);
-    return ok != FALSE;
+    if (hr == D2DERR_RECREATE_TARGET || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+        if (InitGraphics()) {
+            d2dContext->BeginDraw();
+            Draw();
+            d2dContext->EndDraw();
+            swapChain->Present(1, 0);
+        }
+    }
+    return true;
 }
 
-void PanelWindow::Draw(Gdiplus::Graphics& graphics, int width, int height) {
-    (void)width;
-    (void)height;
-    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
-    graphics.SetCompositingQuality(Gdiplus::CompositingQualityHighQuality);
-    graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAliasGridFit);
-
-    const Gdiplus::RectF card = CardRect();
-    Gdiplus::GraphicsPath cardPath;
-    AddRoundRect(cardPath, card, static_cast<float>(metrics.radius));
-
-    DrawCard(graphics, card);
-    DrawHeader(graphics, card, cardPath);
-    DrawBody(graphics, card, cardPath);
-    DrawScrollBar(graphics);
+void PanelWindow::Draw() {
+    d2dContext->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    d2dContext->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+    DrawCapsule();
+    DrawFeed();
+    DrawDivider();
+    DrawStop();
 }
 
-void PanelWindow::DrawCard(Gdiplus::Graphics& graphics, const Gdiplus::RectF& card) {
-    const float r = static_cast<float>(metrics.radius);
+void PanelWindow::DrawCapsule() {
+    const D2D1_RECT_F pill = PillRect();
+    const float r = (pill.bottom - pill.top) * 0.5f;  // 完整两侧半圆胶囊
 
-    // 极淡阴影：仅用于使卡片边缘与壁纸稍作区分
-    for (int i = 5; i >= 1; --i) {
-        const float expand = static_cast<float>(i) * static_cast<float>(metrics.shadow) / 5.0f;
-        const BYTE alpha = static_cast<BYTE>((5 - i + 1) * 8 / 5);
-        FillRoundRect(graphics, {card.X - expand, card.Y - expand,
-                                  card.Width + expand * 2.f, card.Height + expand * 2.f},
-                      r + expand, Gdiplus::Color(alpha, 0, 0, 0));
+    // 轻微柔和贴底阴影
+    for (int i = 3; i >= 1; --i) {
+        const float sp = static_cast<float>(i) * S(1.2f);
+        const float drop = static_cast<float>(i) * S(0.55f);
+        const float a = (4 - i) * 0.06f;
+        ComPtr<ID2D1SolidColorBrush> sb;
+        if (SUCCEEDED(d2dContext->CreateSolidColorBrush(D2D1::ColorF(0.0f, 0.0f, 0.0f, a), sb.Put()))) {
+            const D2D1_ROUNDED_RECT sr = D2D1::RoundedRect(
+                D2D1::RectF(pill.left - sp, pill.top - sp * 0.4f + drop,
+                            pill.right + sp, pill.bottom + sp * 0.8f + drop),
+                r + sp, r + sp);
+            d2dContext->FillRoundedRectangle(sr, sb.Get());
+        }
     }
 
-    // 极低不透明度的深色薄膜，壁纸直接透出，参照系统通知栏效果
-    Gdiplus::GraphicsPath path;
-    AddRoundRect(path, card, r);
-    Gdiplus::SolidBrush fill(Gdiplus::Color(160, 14, 17, 24));
-    graphics.FillPath(&fill, &path);
-
-    // 极淡白色描边：单色、无装饰
-    Gdiplus::GraphicsPath borderPath;
-    const float pw = 1.0f;
-    const Gdiplus::RectF inset(card.X + pw * 0.5f, card.Y + pw * 0.5f,
-                               card.Width - pw, card.Height - pw);
-    AddRoundRect(borderPath, inset, std::max(0.0f, r - pw * 0.5f));
-    Gdiplus::Pen borderPen(Gdiplus::Color(0x22, 0xFF, 0xFF, 0xFF), pw);
-    graphics.DrawPath(&borderPen, &borderPath);
-}
-
-void PanelWindow::DrawHeader(Gdiplus::Graphics& graphics, const Gdiplus::RectF& card,
-                             const Gdiplus::GraphicsPath& cardPath) {
-    graphics.SetClip(&cardPath);
-    const float centerY = card.Y + metrics.header * 0.5f;
-    float x = card.X + metrics.padL;
-    const float titleBaseline = centerY - bodyStrong.Height() * 0.5f + bodyStrong.Ascent();
-    bodyStrong.Draw(graphics, params.title, 0, params.title.size(), x, titleBaseline, kTitleInk);
-    x += static_cast<float>(bodyStrong.Measure(params.title));
-
-    Gdiplus::RectF buttons[3];
-    ButtonRects(buttons);
-    const int labelRoom = static_cast<int>(buttons[0].X - x) - Scale(22);
-    std::wstring metadata = params.label;
-    if (!params.status.empty()) {
-        if (!metadata.empty()) metadata += L" · ";
-        metadata += params.status;
-    }
-    if (!metadata.empty() && labelRoom > Scale(24)) {
-        x += Scale(10);
-        const std::wstring label = Elide(small, metadata, labelRoom);
-        const float baseline = centerY - small.Height() * 0.5f + small.Ascent();
-        small.Draw(graphics, label, 0, label.size(), x, baseline, kMutedInk);
+    // Codex 同款纯黑底色 (#141414 = RGB 20,20,20)
+    ComPtr<ID2D1SolidColorBrush> fillBrush;
+    if (SUCCEEDED(d2dContext->CreateSolidColorBrush(Rgba(20, 20, 20, 1.0f), fillBrush.Put()))) {
+        d2dContext->FillRoundedRectangle(D2D1::RoundedRect(pill, r, r), fillBrush.Get());
     }
 
-    for (int i = 0; i < 3; ++i) DrawButton(graphics, buttons[i], i, hoverButton == i);
-    graphics.ResetClip();
-}
-
-void PanelWindow::DrawButton(Gdiplus::Graphics& graphics, const Gdiplus::RectF& rect, int id, bool hot) {
-    const float radius = static_cast<float>(Scale(6));
-    if (hot) {
-        const Gdiplus::Color fill = id == 2 ? Gdiplus::Color(210, 229, 72, 77) : Gdiplus::Color(22, 255, 255, 255);
-        FillRoundRect(graphics, rect, radius, fill);
-    }
-    const Gdiplus::Color ink = (id == 2 && hot) ? Gdiplus::Color(255, 255, 255, 255) : kIconInk;
-    Gdiplus::Pen pen(ink, static_cast<Gdiplus::REAL>(Scale(1)) + 0.15f);
-    pen.SetStartCap(Gdiplus::LineCapRound);
-    pen.SetEndCap(Gdiplus::LineCapRound);
-    const float cx = rect.X + rect.Width * 0.5f;
-    const float cy = rect.Y + rect.Height * 0.5f;
-    const float s = static_cast<float>(Scale(4.5f));
-    switch (id) {
-        case 0:
-            graphics.DrawLine(&pen, cx - s, cy, cx + s, cy);
-            break;
-        case 1:
-            if (fullscreen) {
-                graphics.DrawLine(&pen, cx - s, cy - s + s * 0.5f, cx + s - s * 0.5f, cy - s + s * 0.5f);
-                graphics.DrawLine(&pen, cx - s, cy - s + s * 0.5f, cx - s, cy + s);
-                graphics.DrawLine(&pen, cx - s, cy + s, cx + s, cy + s);
-                graphics.DrawLine(&pen, cx + s, cy + s, cx + s, cy - s + s * 0.5f);
-                graphics.DrawLine(&pen, cx - s + s * 0.5f, cy + s - s * 0.5f, cx - s + s * 0.5f, cy - s);
-                graphics.DrawLine(&pen, cx - s + s * 0.5f, cy - s, cx + s, cy - s);
-            } else {
-                graphics.DrawLine(&pen, cx - s, cy - s, cx + s, cy - s);
-                graphics.DrawLine(&pen, cx + s, cy - s, cx + s, cy + s);
-                graphics.DrawLine(&pen, cx + s, cy + s, cx - s, cy + s);
-                graphics.DrawLine(&pen, cx - s, cy + s, cx - s, cy - s);
-            }
-            break;
-        case 2:
-            graphics.DrawLine(&pen, cx - s, cy - s, cx + s, cy + s);
-            graphics.DrawLine(&pen, cx + s, cy - s, cx - s, cy + s);
-            break;
-        default:
-            break;
+    // 与 Codex 一致的极弱边缘，不出现突兀白框
+    ComPtr<ID2D1SolidColorBrush> borderBrush;
+    if (SUCCEEDED(d2dContext->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.025f), borderBrush.Put()))) {
+        const D2D1_ROUNDED_RECT inset = D2D1::RoundedRect(
+            D2D1::RectF(pill.left + 0.5f, pill.top + 0.5f, pill.right - 0.5f, pill.bottom - 0.5f),
+            std::max(0.0f, r - 0.5f), std::max(0.0f, r - 0.5f));
+        d2dContext->DrawRoundedRectangle(inset, borderBrush.Get(), 1.0f);
     }
 }
 
-void PanelWindow::DrawBody(Gdiplus::Graphics& graphics, const Gdiplus::RectF& card,
-                           const Gdiplus::GraphicsPath& cardPath) {
-    graphics.SetClip(&cardPath);
-    const Gdiplus::RectF bodyRect = BodyRect();
-    const float textLeft = card.X + metrics.textX;
+void PanelWindow::DrawDivider() {
+    const D2D1_RECT_F pill = PillRect();
+    const D2D1_RECT_F stop = StopRect();
+    const float x = std::floor(stop.left - S(6.5f)) + 0.5f;
+    const float lineH = S(15.0f);
+    const float y1 = (pill.top + pill.bottom - lineH) * 0.5f;
 
-    if (entries.empty()) {
-        // Agent 尚未发送任何内容时会话也可能已经存在，因此空状态需要区分这两种情况
-        const bool hasSession = params.state != SessionState::None;
-        const std::wstring title = hasSession ? L"本会话还没有记录" : L"当前没有远程协助会话";
-        const std::wstring hint = hasSession
-            ? L"Agent 的读取、执行与下载操作会实时显示在这里。"
-            : L"会话开始后，这里会显示 Agent 的读取、执行与下载操作。";
-        const float centerY = bodyRect.Y + bodyRect.Height * 0.5f;
-        const float titleX = card.X + (card.Width - body.Measure(title)) * 0.5f;
-        const float hintX = card.X + (card.Width - small.Measure(hint)) * 0.5f;
-        body.Draw(graphics, title, 0, title.size(), titleX,
-                  centerY - metrics.lineHeight * 0.5f, Gdiplus::Color(210, 186, 195, 212));
-        small.Draw(graphics, hint, 0, hint.size(), hintX, centerY + metrics.lineHeight * 0.9f, kDimInk);
-        graphics.ResetClip();
+    // 与 Codex 中间竖线一致的低对比度细线
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(d2dContext->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.12f), brush.Put()))) return;
+
+    D2D1_STROKE_STYLE_PROPERTIES strokeProps = D2D1::StrokeStyleProperties(
+        D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND);
+    ComPtr<ID2D1StrokeStyle> strokeStyle;
+    d2dFactory->CreateStrokeStyle(strokeProps, nullptr, 0, strokeStyle.Put());
+    d2dContext->DrawLine(D2D1::Point2F(x, y1), D2D1::Point2F(x, y1 + lineH),
+                         brush.Get(), 1.0f, strokeStyle.Get());
+}
+
+void PanelWindow::DrawFeed() {
+    if (!EnsureTextResources() || !textFormat) return;
+
+    const D2D1_RECT_F pill = PillRect();
+    const D2D1_RECT_F stop = StopRect();
+    const float left = pill.left + S(15.0f);
+    const float right = stop.left - S(12.5f);
+    if (right <= left + S(12.0f)) return;
+
+    const D2D1_RECT_F clip = D2D1::RectF(left, pill.top + S(3.0f), right, pill.bottom - S(3.0f));
+    d2dContext->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+
+    const float centerY = (pill.top + pill.bottom) * 0.5f;
+    const float travel = (pill.bottom - pill.top) * 0.90f;
+
+    if (!current.valid) {
+        Line idle;
+        idle.kind = Kind::Info;
+        idle.text = SessionActive() ? L"thinking..." : L"idle";
+        idle.valid = true;
+        DrawFeedLine(idle, left, right, centerY, 0.72f);
+        d2dContext->PopAxisAlignedClip();
         return;
     }
 
-    float y = bodyRect.Y + metrics.padT - scroll;
-    const float bottom = bodyRect.Y + metrics.padT + BodyHeight();
-    const float kindX = card.X + metrics.padL + metrics.timeW + metrics.gap;
-    for (size_t i = 0; i < lines.size(); ++i) {
-        const Line& line = lines[i];
-        if (line.first && i > 0) y += metrics.entryGap;
-        const float lineBottom = y + metrics.lineHeight;
-        if (lineBottom >= bodyRect.Y && y <= bottom) {
-            const Entry& entry = entries[line.entry];
-            const float centerY = y + metrics.lineHeight * 0.5f;
-            const float baseline = centerY - body.Height() * 0.5f + body.Ascent();
-            if (line.first) {
-                if (!entry.time.empty()) {
-                    const float timeX = card.X + metrics.padL + metrics.timeW - small.Measure(entry.time);
-                    const float timeBaseline = centerY - small.Height() * 0.5f + small.Ascent();
-                    small.Draw(graphics, entry.time, 0, entry.time.size(), timeX, timeBaseline, kDimInk);
-                }
-                const std::wstring label = KindLabel(entry.kind);
-                body.Draw(graphics, label, 0, label.size(), kindX, baseline, KindInk(entry.kind));
-            }
-            if (line.begin < line.end) {
-                body.Draw(graphics, entry.text, static_cast<size_t>(line.begin),
-                          static_cast<size_t>(line.end), textLeft, baseline, KindInk(entry.kind));
-            }
+    if (transitionStart > 0) {
+        const float raw = static_cast<float>(now >= transitionStart ? (now - transitionStart) : kTransitionMs)
+                          / static_cast<float>(kTransitionMs);
+        const float p = EaseOutCubic(raw);
+        if (previous.valid) {
+            DrawFeedLine(previous, left, right, centerY - travel * p, 1.0f - p);
         }
-        y += metrics.lineHeight;
+        DrawFeedLine(current, left, right, centerY + travel * (1.0f - p), p);
+    } else {
+        DrawFeedLine(current, left, right, centerY, 1.0f);
     }
-    graphics.ResetClip();
+
+    d2dContext->PopAxisAlignedClip();
 }
 
-void PanelWindow::DrawScrollBar(Gdiplus::Graphics& graphics) {
-    Gdiplus::RectF thumb;
-    if (!ScrollBarThumb(&thumb)) return;
-    const bool hot = draggingScroll;
-    FillRoundRect(graphics, thumb, thumb.Width * 0.5f,
-                  hot ? Gdiplus::Color(140, 226, 232, 244) : Gdiplus::Color(80, 208, 215, 230));
+void PanelWindow::DrawFeedLine(const Line& line, float left, float right, float centerY, float alpha) {
+    if (alpha <= 0.01f || line.text.empty()) return;
+    const D2D1_RECT_F pill = PillRect();
+    const float halfH = (pill.bottom - pill.top) * 0.5f;
+
+    ComPtr<ID2D1SolidColorBrush> textBrush;
+    if (SUCCEEDED(d2dContext->CreateSolidColorBrush(KindInk(line.kind, alpha), textBrush.Put()))) {
+        const D2D1_RECT_F rect = D2D1::RectF(left, centerY - halfH, right, centerY + halfH);
+        d2dContext->DrawText(line.text.c_str(), static_cast<UINT32>(line.text.size()),
+                             textFormat.Get(), rect, textBrush.Get(),
+                             D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
 }
 
-void PanelWindow::DefaultGeometry(RECT* rect) const {
+void PanelWindow::DrawStop() {
+    const D2D1_RECT_F r = StopRect();
+    const float cx = (r.left + r.right) * 0.5f;
+    const float cy = (r.top + r.bottom) * 0.5f;
+    const float radius = (r.right - r.left) * 0.5f;
+    const bool active = SessionActive();
+
+    if (active) {
+        // 圆中有方：悬停与按下仅变为稍白/提亮，不变红
+        const D2D1_COLOR_F circleColor = pressedStop ? Rgba(76, 76, 80, 1.0f)
+                                       : (hoverStop ? Rgba(60, 60, 64, 1.0f)
+                                                    : Rgba(40, 40, 42, 1.0f));
+        ComPtr<ID2D1SolidColorBrush> circleBrush;
+        if (SUCCEEDED(d2dContext->CreateSolidColorBrush(circleColor, circleBrush.Put()))) {
+            d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), circleBrush.Get());
+        }
+
+        const float halfSq = S(3.6f);
+        const D2D1_ROUNDED_RECT sq = D2D1::RoundedRect(
+            D2D1::RectF(cx - halfSq, cy - halfSq, cx + halfSq, cy + halfSq),
+            S(1.4f), S(1.4f));
+        const D2D1_COLOR_F sqColor = pressedStop ? Rgba(255, 255, 255, 1.0f)
+                                   : (hoverStop ? Rgba(245, 245, 247, 1.0f)
+                                                : Rgba(206, 206, 208, 1.0f));
+        ComPtr<ID2D1SolidColorBrush> sqBrush;
+        if (SUCCEEDED(d2dContext->CreateSolidColorBrush(sqColor, sqBrush.Put()))) {
+            d2dContext->FillRoundedRectangle(sq, sqBrush.Get());
+        }
+    } else {
+        const D2D1_COLOR_F circleColor = pressedStop ? Rgba(72, 72, 76, 1.0f)
+                                       : (hoverStop ? Rgba(56, 56, 60, 1.0f)
+                                                    : Rgba(34, 34, 36, 1.0f));
+        ComPtr<ID2D1SolidColorBrush> circleBrush;
+        if (SUCCEEDED(d2dContext->CreateSolidColorBrush(circleColor, circleBrush.Put()))) {
+            d2dContext->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), radius, radius), circleBrush.Get());
+        }
+
+        ComPtr<ID2D1SolidColorBrush> xBrush;
+        if (SUCCEEDED(d2dContext->CreateSolidColorBrush(
+                hoverStop ? Rgba(240, 240, 242, 1.0f) : Rgba(180, 180, 184, 1.0f), xBrush.Put()))) {
+            D2D1_STROKE_STYLE_PROPERTIES sp = D2D1::StrokeStyleProperties(
+                D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND);
+            ComPtr<ID2D1StrokeStyle> ss;
+            d2dFactory->CreateStrokeStyle(sp, nullptr, 0, ss.Put());
+            const float s = S(3.5f);
+            d2dContext->DrawLine(D2D1::Point2F(cx - s, cy - s), D2D1::Point2F(cx + s, cy + s),
+                                 xBrush.Get(), S(1.5f), ss.Get());
+            d2dContext->DrawLine(D2D1::Point2F(cx + s, cy - s), D2D1::Point2F(cx - s, cy + s),
+                                 xBrush.Get(), S(1.5f), ss.Get());
+        }
+    }
+}
+
+void PanelWindow::ShowContextMenu() {
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    AppendMenuW(menu, MF_STRING, kMenuResetPos, L"重置位置到底部居中");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, kMenuClose, L"关闭悬浮栏");
+    POINT point{};
+    GetCursorPos(&point);
+    SetForegroundWindow(window);
+    const UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, window, nullptr);
+    DestroyMenu(menu);
+    PostMessageW(window, WM_NULL, 0, 0);
+    if (cmd == kMenuResetPos) ResetPosition();
+    else if (cmd == kMenuClose) PostMessageW(window, WM_CLOSE, 0, 0);
+}
+
+void PanelWindow::ResetPosition() {
+    DefaultPosition(&initialPos);
+    SetWindowPos(window, HWND_TOPMOST, initialPos.x, initialPos.y, width, height, SWP_NOACTIVATE);
+    SaveState();
+}
+
+void PanelWindow::DefaultPosition(POINT* point) const {
     MONITORINFO info{};
     info.cbSize = sizeof info;
     GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &info);
     const RECT work = info.rcWork;
-    const int workWidth = work.right - work.left;
-    const int workHeight = work.bottom - work.top;
-    const int width = std::min(Scale(820), workWidth - Scale(120));
-    const int height = std::min(Scale(600), workHeight - Scale(120));
-    rect->left = work.left + (workWidth - width) / 2;
-    rect->top = work.top + (workHeight - height) / 2;
-    rect->right = rect->left + width;
-    rect->bottom = rect->top + height;
+    point->x = work.left + ((work.right - work.left) - width) / 2;
+    point->y = work.bottom - height - static_cast<int>(S(12.0f));
 }
 
 void PanelWindow::LoadState() {
-    DefaultGeometry(&initialRect);
+    DefaultPosition(&initialPos);
     const std::wstring path = StatePath();
     if (path.empty()) return;
     HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return;
-    char buffer[128] = {0};
+    char buffer[64] = {0};
     DWORD read = 0;
     ReadFile(file, buffer, sizeof buffer - 1, &read, nullptr);
     CloseHandle(file);
-    int x = 0, y = 0, width = 0, height = 0;
-    if (sscanf(buffer, "%d %d %d %d", &x, &y, &width, &height) != 4) return;
-    if (width < Scale(320) || height < Scale(220)) return;
-    RECT saved{x, y, x + width, y + height};
-    if (!MonitorFromRect(&saved, MONITOR_DEFAULTTONULL)) return;
-    initialRect = saved;
+    int x = 0, y = 0;
+    if (sscanf(buffer, "%d %d", &x, &y) != 2) return;
+    RECT check{x, y, x + width, y + height};
+    if (!MonitorFromRect(&check, MONITOR_DEFAULTTONULL)) return;
+    initialPos = POINT{x, y};
 }
 
 void PanelWindow::SaveState() {
     if (!window) return;
-    RECT rect = restoreRect;
-    if (!fullscreen) GetWindowRect(window, &rect);
-    if (rect.right - rect.left < Scale(320) || rect.bottom - rect.top < Scale(220)) return;
+    RECT rect{};
+    GetWindowRect(window, &rect);
     const std::wstring path = StatePath();
     if (path.empty()) return;
     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return;
-    char buffer[128] = {0};
-    const int length = snprintf(buffer, sizeof buffer, "%ld %ld %ld %ld\n", rect.left, rect.top,
-                                rect.right - rect.left, rect.bottom - rect.top);
+    char buffer[64] = {0};
+    const int length = snprintf(buffer, sizeof buffer, "%ld %ld\n", rect.left, rect.top);
     DWORD written = 0;
     if (length > 0) WriteFile(file, buffer, static_cast<DWORD>(length), &written, nullptr);
     CloseHandle(file);

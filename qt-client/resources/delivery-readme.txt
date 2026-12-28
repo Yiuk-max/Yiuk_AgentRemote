@@ -11,7 +11,7 @@ Yiuk Device Assist — Windows x64 绿色版
    设备码不是凭据，临时密码才是凭据。
 4. 操作者使用标准 MCP stdio，yiuk-mcp.exe 保持在软件安装目录：
    {"mcpServers":{"yiuk":{"command":"C:/你的解压目录/yiuk-mcp.exe","args":[]}}}
-   也可复制客户端「设置 → Agent 集成」生成的配置。请让 AI 先阅读同目录的
+   也可在客户端「使用文档」页复制 MCP 安装提示词。请让 AI 先阅读同目录的
    AGENTS.md（操作规则），再阅读 AGENT_GUIDE.md（完整接入与工具说明）。
 5. 本地模式（跳过会话审批）：在客户端「设置 → 平台服务」切换到本地模式，自动连接
    127.0.0.1:29564（明文）并拉起随包附带的 dev-redis / platform-core / platform-gateway，

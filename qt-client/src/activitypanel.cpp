@@ -67,8 +67,10 @@ bool ActivityPanel::open(const QString &title, const QString &label, const QStri
                                QStringLiteral("--label"), label,
                                QStringLiteral("--state"), state,
                                QStringLiteral("--status"), status});
-        // 面板不使用 stdout/stderr；stdin 用于传递协议数据
-        process->setProcessChannelMode(QProcess::MergedChannels);
+        // stdin 传递协议下行，stdout 接收 Dock 上行指令（例如 STOP）
+        process->setProcessChannelMode(QProcess::SeparateChannels);
+        stdoutBuffer.clear();
+        connect(process, &QProcess::readyReadStandardOutput, this, [this] { readPanelOutput(); });
         connect(process, &QProcess::finished, this, [this] { releaseFinishedProcess(); });
         connect(process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) releaseFinishedProcess();
@@ -115,6 +117,19 @@ void ActivityPanel::writeProtocolLine(const QString &line) {
     process->write("\n", 1);
 }
 
+void ActivityPanel::readPanelOutput() {
+    if (!process) return;
+    stdoutBuffer.append(process->readAllStandardOutput());
+    int newline = -1;
+    while ((newline = stdoutBuffer.indexOf('\n')) >= 0) {
+        const QString line = QString::fromUtf8(stdoutBuffer.left(newline)).trimmed();
+        stdoutBuffer.remove(0, newline + 1);
+        if (line == QLatin1String("STOP") && !currentSessionId.isEmpty()) {
+            emit stopSessionRequested(currentSessionId);
+        }
+    }
+}
+
 void ActivityPanel::close() {
     if (!process) return;
     // 先解除关联：下面的等待会处理事件循环，完成处理器不能在当前函数仍使用该指针时将其清空
@@ -122,6 +137,7 @@ void ActivityPanel::close() {
     process = nullptr;
     lastSessionState.clear();
     lastStatusText.clear();
+    stdoutBuffer.clear();
     closingProcess->disconnect(this);
     closingProcess->closeWriteChannel();
     if (!closingProcess->waitForFinished(1500)) {
@@ -138,4 +154,5 @@ void ActivityPanel::releaseFinishedProcess() {
     finishedProcess->deleteLater();
     lastSessionState.clear();
     lastStatusText.clear();
+    stdoutBuffer.clear();
 }

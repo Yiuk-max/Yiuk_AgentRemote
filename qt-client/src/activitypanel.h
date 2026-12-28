@@ -30,6 +30,7 @@ struct ActivityEntry {
 // 这是原生逐像素透明的 Win32 窗口，所有者可随时关闭而不影响会话
 // 此类只负责管理该子进程，并向其 stdin 写入协议行
 class ActivityPanel final : public QObject {
+    Q_OBJECT
 public:
     explicit ActivityPanel(QObject *parent = nullptr);
     ~ActivityPanel() override;
@@ -55,12 +56,17 @@ public:
     void setSessionId(const QString &id) { currentSessionId = id; }
     QString sessionId() const { return currentSessionId; }
 
+signals:
+    void stopSessionRequested(const QString &sessionId);
+
 private:
     void writeProtocolLine(const QString &line);
+    void readPanelOutput();
     void releaseFinishedProcess();
 
     QProcess *process = nullptr;
     QString currentSessionId;
     QString lastSessionState;
     QString lastStatusText;
+    QByteArray stdoutBuffer;
 };

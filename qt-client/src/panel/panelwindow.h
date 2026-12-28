@@ -1,22 +1,59 @@
 #pragma once
 
 #include <windows.h>
-#include <shellapi.h>
-// GDI+ 需要 PROPID，而 WIN32_LEAN_AND_MEAN 会阻止 <windows.h> 引入该定义
-#include <objidl.h>
-#include <gdiplus.h>
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <d2d1_1.h>
+#include <dcomp.h>
+#include <dwrite.h>
 
-#include <memory>
+#include <cstdint>
 #include <string>
-#include <vector>
 
-#include "paneltext.h"
 #include "paneltypes.h"
 
 namespace yiuk {
 
-// 这是无边框、逐像素透明的窗口，只接收当前远程会话的日志
-// 它运行在独立进程中；最小化后留在系统托盘，可从托盘恢复或关闭
+template <typename T>
+class ComPtr {
+public:
+    ComPtr() = default;
+    ~ComPtr() { Reset(); }
+    ComPtr(const ComPtr&) = delete;
+    ComPtr& operator=(const ComPtr&) = delete;
+    ComPtr(ComPtr&& other) noexcept : ptr(other.ptr) { other.ptr = nullptr; }
+    ComPtr& operator=(ComPtr&& other) noexcept {
+        if (this != &other) {
+            Reset();
+            ptr = other.ptr;
+            other.ptr = nullptr;
+        }
+        return *this;
+    }
+
+    void Reset() {
+        if (ptr) {
+            ptr->Release();
+            ptr = nullptr;
+        }
+    }
+
+    T* Get() const { return ptr; }
+    T* operator->() const { return ptr; }
+    explicit operator bool() const { return ptr != nullptr; }
+    T** Put() {
+        Reset();
+        return &ptr;
+    }
+
+private:
+    T* ptr = nullptr;
+};
+
+// 极简磨砂玻璃悬浮 Dock：
+// - WS_POPUP + WS_EX_NOREDIRECTIONBITMAP + WS_EX_TOPMOST
+// - DWM Acrylic 实时毛玻璃 + DWMWA_WINDOW_CORNER_PREFERENCE 原生平滑圆角与默认阴影
+// - DirectComposition + Direct2D + DirectWrite 预乘 Alpha 自绘（细微磨砂噪点 + 玻璃高光边 + | 分隔 + 圆中有方终止按钮）
 class PanelWindow {
 public:
     explicit PanelWindow(PanelParams params);
@@ -30,114 +67,90 @@ public:
 
 private:
     struct Line {
-        int entry = 0;
-        int begin = 0;
-        int end = 0;
-        bool first = false;  // 条目自动换行后的第一行
+        Kind kind = Kind::Info;
+        std::wstring text;
+        bool valid = false;
     };
-
-    struct Metrics {
-        int shadow = 10;
-        int header = 42;
-        int padL = 20;
-        int padR = 16;
-        int padT = 14;
-        int padB = 12;
-        int timeW = 52;
-        int labelW = 40;
-        int gap = 6;
-        int textX = 120;
-        int lineHeight = 20;
-        int entryGap = 6;
-        int radius = 14;
-        int scrollbar = 4;
-        int buttonW = 30;
-        int buttonH = 24;
-        int buttonGap = 4;
-        int padding = 8;  // 滚动条旁的额外留白
-    };
-
-    enum class Drag { None, Move, Resize };
 
     static LRESULT CALLBACK WndProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
     LRESULT Handle(UINT message, WPARAM wparam, LPARAM lparam);
 
     void HandleProtocolLine(const std::wstring& line);
-    void SeedPreviewData();
-    void AppendEntry(Entry entry);
+    void AppendEntry(Kind kind, const std::wstring& text);
+    void SendToParent(const std::wstring& line) const;
+
+    void StartPreview();
+    void PreviewStep();
+
+    void ConfigureWindowFrame();
+    bool InitGraphics();
+    bool ResizeSwapChain();
+    bool EnsureTextResources();
+    void ReleaseDeviceResources();
+
     void UpdateMetrics();
-    void Relayout();
-    void WrapEntry(int index, int available);
-    int Scale(int value) const;
-    int MaxScroll() const;
-    int BodyHeight() const;
-    int ContentWidth() const;
-    Gdiplus::RectF CardRect() const;
-    Gdiplus::RectF BodyRect() const;
-    bool CardContains(POINT point) const;
-    void ButtonRects(Gdiplus::RectF out[3]) const;
-    int ButtonAt(POINT point) const;
-    int ResizeZone(POINT point) const;
-    bool ScrollBarThumb(Gdiplus::RectF* thumb) const;
-    void ScrollTo(int value);
+    float S(float value) const { return value * scale; }
+    D2D1_RECT_F PillRect() const;
+    D2D1_RECT_F StopRect() const;
+    bool InPill(POINT point) const;
+    bool InStop(POINT point) const;
+    bool SessionActive() const { return params.state == SessionState::Active; }
+
+    void Tick();
     bool Present();
-    bool EnsureSurface(int width, int height);
-    void Draw(Gdiplus::Graphics& graphics, int width, int height);
-    void DrawCard(Gdiplus::Graphics& graphics, const Gdiplus::RectF& card);
-    void DrawHeader(Gdiplus::Graphics& graphics, const Gdiplus::RectF& card,
-                    const Gdiplus::GraphicsPath& cardPath);
-    void DrawBody(Gdiplus::Graphics& graphics, const Gdiplus::RectF& card,
-                  const Gdiplus::GraphicsPath& cardPath);
-    void DrawScrollBar(Gdiplus::Graphics& graphics);
-    void DrawButton(Gdiplus::Graphics& graphics, const Gdiplus::RectF& rect, int id, bool hot);
-    void ToggleFullscreen();
-    void PerformButton(int id);
-    bool AddTrayIcon();
-    void RemoveTrayIcon();
-    void HideToTray();
-    void RestoreFromTray();
-    void ShowTrayMenu();
-    void UpdateHover(POINT point);
-    void UpdateCursor();
+    void Draw();
+    void DrawCapsule();
+    void DrawFeed();
+    void DrawFeedLine(const Line& line, float left, float right, float centerY, float alpha);
+    void DrawDivider();
+    void DrawStop();
+
+    void ShowContextMenu();
+    void ResetPosition();
     void LoadState();
     void SaveState();
-    void DefaultGeometry(RECT* rect) const;
+    void DefaultPosition(POINT* point) const;
 
     HWND window = nullptr;
     PanelParams params;
-    std::vector<Entry> entries;
-    std::vector<Line> lines;
-    Metrics metrics;
-    TextMetrics body;
-    TextMetrics bodyStrong;
-    TextMetrics small;
     int dpi = 96;
-    int scroll = 0;
-    bool follow = true;
-    int contentHeight = 0;
-    int hoverButton = -1;
-    int pressedButton = -1;
-    Drag drag = Drag::None;
-    int dragZone = 0;  // bitmask: 1 left, 2 right, 4 top, 8 bottom
+    float scale = 1.0f;
+    int width = 0;
+    int height = 0;
+
+    Line current;
+    Line previous;
+    uint64_t transitionStart = 0;
+    uint64_t now = 0;
+    bool fastTimer = false;
+
+    bool hoverStop = false;
+    bool pressedStop = false;
+    bool dragging = false;
+    bool dragMoved = false;
     POINT dragOrigin{};
     RECT dragRect{};
-    bool draggingScroll = false;
-    float scrollGrab = 0.0f;
-    bool fullscreen = false;
-    RECT restoreRect{};
-    RECT initialRect{};
-    POINT mouse{-1, -1};
     bool trackingMouse = false;
-    HCURSOR cursor = nullptr;
-    NOTIFYICONDATAW trayIcon{};
-    UINT taskbarCreatedMessage = 0;
-    bool trayIconAdded = false;
+    POINT initialPos{};
 
-    HDC memoryDC = nullptr;
-    HBITMAP dib = nullptr;
-    std::unique_ptr<Gdiplus::Bitmap> surface;
-    int surfaceWidth = 0;
-    int surfaceHeight = 0;
+    bool preview = false;
+    int previewIndex = 0;
+
+    // Direct3D / DXGI / DirectComposition / Direct2D / DirectWrite
+    ComPtr<ID3D11Device> d3dDevice;
+    ComPtr<ID2D1Factory1> d2dFactory;
+    ComPtr<ID2D1Device> d2dDevice;
+    ComPtr<ID2D1DeviceContext> d2dContext;
+    ComPtr<IDXGISwapChain1> swapChain;
+    ComPtr<ID2D1Bitmap1> targetBitmap;
+    ComPtr<IDCompositionDevice> dcompDevice;
+    ComPtr<IDCompositionTarget> dcompTarget;
+    ComPtr<IDCompositionVisual> dcompVisual;
+    ComPtr<IDWriteFactory> dwriteFactory;
+    ComPtr<IDWriteTextFormat> textFormat;
+    float cachedFontPx = 0.0f;
+    int swapWidth = 0;
+    int swapHeight = 0;
 };
 
 }  // namespace yiuk

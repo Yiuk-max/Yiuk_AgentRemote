@@ -55,7 +55,7 @@ Agent: get_command_result(session_id, request_id)
 }
 ```
 
-也可复制客户端“设置 → Agent 集成 → 复制 MCP 安装提示词”，并按提示先阅读同目录下的 [`AGENTS.md`](qt-client/resources/AGENTS.md) 与 [`AGENT_GUIDE.md`](qt-client/resources/AGENT_GUIDE.md)。
+也可在客户端“使用文档”页复制 MCP 安装提示词，并按提示先阅读同目录下的 [`AGENTS.md`](qt-client/resources/AGENTS.md) 与 [`AGENT_GUIDE.md`](qt-client/resources/AGENT_GUIDE.md)。
 
 ## 文档
 

@@ -125,7 +125,7 @@ qt_add_executable(yiuk-device-assist WIN32
     src/mainwindow.cpp
     src/mainwindow.h
     src/pages_home.cpp
-    src/pages_devices.cpp
+    src/pages_docs.cpp
     src/pages_settings.cpp
     src/platformlink.cpp
     src/platformevents.cpp
@@ -177,8 +177,6 @@ add_executable(yiuk-activity-panel WIN32
     src/panel/main.cpp
     src/panel/panelpipe.cpp
     src/panel/panelpipe.h
-    src/panel/paneltext.cpp
-    src/panel/paneltext.h
     src/panel/paneltypes.h
     src/panel/panelwindow.cpp
     src/panel/panelwindow.h
@@ -189,7 +187,7 @@ if(WIN32)
 endif()
 target_compile_definitions(yiuk-activity-panel PRIVATE
     UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-target_link_libraries(yiuk-activity-panel PRIVATE gdiplus shell32 user32 gdi32)
+target_link_libraries(yiuk-activity-panel PRIVATE d3d11 dxgi dcomp d2d1 dwrite dwmapi ole32 uuid shell32 user32 gdi32)
 if(MINGW)
     # 面板只依赖系统 DLL，因此不链接 MinGW 运行时 DLL
     target_link_options(yiuk-activity-panel PRIVATE -static-libgcc -static-libstdc++)

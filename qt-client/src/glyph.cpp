@@ -49,6 +49,11 @@ void paintGlyph(QPainter &painter, Glyph glyph, const QColor &color) {
         painter.drawRoundedRect(QRectF(2, 3, 11, 9), 1.5, 1.5);
         painter.drawLine(QPointF(5, 15), QPointF(10, 15)); painter.drawLine(QPointF(7.5, 12), QPointF(7.5, 15));
         painter.drawRoundedRect(QRectF(12, 8, 4, 8), 1, 1); break;
+    case Glyph::Doc:
+        painter.drawRoundedRect(QRectF(4, 2, 10, 14), 1.5, 1.5);
+        painter.drawLine(QPointF(6.5, 6), QPointF(11.5, 6));
+        painter.drawLine(QPointF(6.5, 9), QPointF(11.5, 9));
+        painter.drawLine(QPointF(6.5, 12), QPointF(10, 12)); break;
     case Glyph::History:
         painter.drawEllipse(QRectF(2.5, 2.5, 13, 13));
         painter.drawLine(QPointF(9, 5), QPointF(9, 9)); painter.drawLine(QPointF(9, 9), QPointF(12, 10.5)); break;
@@ -112,21 +117,31 @@ QPixmap glyphPixmap(Glyph glyph, const QColor &color, int size) {
 QIcon glyphIcon(Glyph glyph) {
     QString resource;
     switch (glyph) {
-    case Glyph::Home: resource = QStringLiteral(":/icons/home.svg"); break;
-    case Glyph::Devices: resource = QStringLiteral(":/icons/devices.svg"); break;
-    case Glyph::History: resource = QStringLiteral(":/icons/history.svg"); break;
+    case Glyph::Home:     resource = QStringLiteral(":/icons/home.svg"); break;
+    case Glyph::Doc:      resource = QStringLiteral(":/icons/doc.svg"); break;
+    case Glyph::Devices:  resource = QStringLiteral(":/icons/devices.svg"); break;
+    case Glyph::History:  resource = QStringLiteral(":/icons/history.svg"); break;
     case Glyph::Settings: resource = QStringLiteral(":/icons/settings.svg"); break;
-    case Glyph::Copy: resource = QStringLiteral(":/icons/copy.svg"); break;
-    case Glyph::Refresh: resource = QStringLiteral(":/icons/refresh.svg"); break;
+    case Glyph::Copy:     resource = QStringLiteral(":/icons/copy.svg"); break;
+    case Glyph::Refresh:  resource = QStringLiteral(":/icons/refresh.svg"); break;
+    case Glyph::Eye:      resource = QStringLiteral(":/icons/eye-open.svg"); break;
+    case Glyph::EyeOff:   resource = QStringLiteral(":/icons/eye-closed.svg"); break;
+    case Glyph::Minimize: resource = QStringLiteral(":/icons/minimize.svg"); break;
+    case Glyph::Maximize: resource = QStringLiteral(":/icons/maximize.svg"); break;
+    case Glyph::Restore:  resource = QStringLiteral(":/icons/restore.svg"); break;
+    case Glyph::Close:    resource = QStringLiteral(":/icons/close.svg"); break;
     default: break;
     }
     if (!resource.isEmpty()) return QIcon(resource);
 
+    static const int sizes[] = {16, 20, 24, 32, 48};
     QIcon icon;
-    icon.addPixmap(glyphPixmap(glyph, QColor("#66758a")), QIcon::Normal, QIcon::Off);
-    icon.addPixmap(glyphPixmap(glyph, QColor("#1479ed")), QIcon::Active, QIcon::Off);
-    icon.addPixmap(glyphPixmap(glyph, QColor("#1479ed")), QIcon::Normal, QIcon::On);
-    icon.addPixmap(glyphPixmap(glyph, QColor("#aab4c1")), QIcon::Disabled, QIcon::Off);
+    for (const int size : sizes) {
+        icon.addPixmap(glyphPixmap(glyph, QColor("#334155"), size), QIcon::Normal, QIcon::Off);
+        icon.addPixmap(glyphPixmap(glyph, QColor("#1479ed"), size), QIcon::Active, QIcon::Off);
+        icon.addPixmap(glyphPixmap(glyph, QColor("#1479ed"), size), QIcon::Normal, QIcon::On);
+        icon.addPixmap(glyphPixmap(glyph, QColor("#aab4c1"), size), QIcon::Disabled, QIcon::Off);
+    }
     return icon;
 }
 

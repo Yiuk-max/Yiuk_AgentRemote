@@ -5,6 +5,7 @@
         <file>tray.svg</file>
         <file>check.svg</file>
         <file alias="home.svg">home.svg</file>
+        <file alias="doc.svg">doc.svg</file>
         <file alias="devices.svg">devices.svg</file>
         <file alias="history.svg">history.svg</file>
         <file alias="settings.svg">settings.svg</file>
@@ -12,5 +13,9 @@
         <file alias="refresh.svg">refresh.svg</file>
         <file alias="eye-open.svg">eye-open.svg</file>
         <file alias="eye-closed.svg">eye-closed.svg</file>
+        <file alias="minimize.svg">minimize.svg</file>
+        <file alias="maximize.svg">maximize.svg</file>
+        <file alias="restore.svg">restore.svg</file>
+        <file alias="close.svg">close.svg</file>
     </qresource>
 </RCC>

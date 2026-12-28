@@ -1,8 +1,9 @@
-// yiuk-activity-panel：Qt 客户端的只读日志窗口
+// yiuk-activity-panel：极简悬浮 Dock（独立进程）
 //
-// 它以独立进程运行，生命周期由用户控制：关闭面板不能停止远程会话，新活动也不能将其重新置于前台
-// 父客户端将协议行写入本进程的 stdin；下方代码会将其绘制为原生逐像素透明的 Win32 窗口
+// 采用 WS_POPUP + DWM Acrylic 毛玻璃 + DirectComposition / Direct2D / DirectWrite 硬件合成自绘。
+// 父客户端通过 stdin 写入协议行；用户点击终止会话按钮时通过 stdout 回传 STOP。
 #include <windows.h>
+#include <objbase.h>
 #include <shellapi.h>
 
 #include <memory>
@@ -58,21 +59,17 @@ yiuk::PanelParams ParseArguments() {
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     EnableDpiAwareness();
-
-    Gdiplus::GdiplusStartupInput input;
-    ULONG_PTR token = 0;
-    if (Gdiplus::GdiplusStartup(&token, &input, nullptr) != Gdiplus::Ok) return 1;
+    const HRESULT comHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     int exitCode = 0;
     {
-        // 使用独立作用域，确保 GDI+ 运行时关闭前释放所有对象（字体和绘图表面）
         auto panel = std::make_unique<yiuk::PanelWindow>(ParseArguments());
         if (!panel->Create(instance)) {
-            Gdiplus::GdiplusShutdown(token);
+            if (SUCCEEDED(comHr)) CoUninitialize();
             return 1;
         }
         exitCode = panel->RunMessageLoop();
     }
-    Gdiplus::GdiplusShutdown(token);
+    if (SUCCEEDED(comHr)) CoUninitialize();
     return exitCode;
 }

@@ -121,9 +121,11 @@ QString MainWindow::mcpSetupPromptText() const {
 bool MainWindow::writeMcpPlatformClientConfig(const PlatformClient::Config &platformConfig) {
     const auto mark = [this](bool ok) {
         if (!mcpState) return ok;
+    if (mcpState) {
         mcpState->setText(ok ? QStringLiteral("MCP：配置就绪") : QStringLiteral("MCP：配置写入失败"));
         mcpState->setStyleSheet(ok ? "font-size: 11px; color: #16825d; padding: 2px 5px;"
                                    : "font-size: 11px; color: #b42318; padding: 2px 5px;");
+    }
         return ok;
     };
     const QString address = PlatformClient::normalizeAddress(platformConfig.address);
@@ -377,7 +379,6 @@ void MainWindow::refreshPlatformUi() {
     if (deviceState) deviceState->setText(connected ? "设备：平台在线" : "设备：未注册");
     if (platformConnectButton) platformConnectButton->setText(connected || connecting ? "断开平台" : "连接平台");
     refreshPlatformModeUi();
-    refreshDevicesPage();
 }
 
 bool MainWindow::isLocalMode() const {
