@@ -74,17 +74,21 @@ QWidget *MainWindow::createDocsPage() {
     {
         auto *hero = new QFrame;
         hero->setObjectName("settingsCard");
-        auto *heroLayout = new QVBoxLayout(hero);
-        heroLayout->setContentsMargins(20, 16, 20, 16);
-        heroLayout->setSpacing(4);
+        auto *heroLayout = new QHBoxLayout(hero);
+        heroLayout->setContentsMargins(20, 14, 20, 14);
+        heroLayout->setSpacing(10);
         auto *brand = makeLabel(QStringLiteral("Yiuk Device Assist"),
                                 "font-size: 20px; font-weight: 700; color: #182230;");
+        auto *dot = makeLabel(QStringLiteral("·"),
+                              "font-size: 18px; font-weight: 700; color: #9aa6b5;");
         auto *slogan = makeLabel(yiuk::i18n::text(
                                      QStringLiteral("一个面向 Agent 的远控软件"),
                                      QStringLiteral("Remote control built for AI Agents")),
                                  "font-size: 13.5px; color: #5f6d80;");
-        heroLayout->addWidget(brand);
-        heroLayout->addWidget(slogan);
+        heroLayout->addWidget(brand, 0, Qt::AlignVCenter);
+        heroLayout->addWidget(dot, 0, Qt::AlignVCenter);
+        heroLayout->addWidget(slogan, 0, Qt::AlignVCenter);
+        heroLayout->addStretch(1);
         content->addWidget(hero);
     }
 
@@ -121,9 +125,13 @@ QWidget *MainWindow::createDocsPage() {
             "background: #f5f7fa; border: 1px solid #e1e7ef; border-radius: 6px; padding: 8px 10px; }");
         c->addWidget(code);
 
-        connect(copyMcpPrompt, &QPushButton::clicked, this, [this] { copyMcpSetupPrompt(); });
-        connect(copyJson, &QPushButton::clicked, this, [this, mcpJson] {
+        connect(copyMcpPrompt, &QPushButton::clicked, this, [this, copyMcpPrompt] {
+            copyMcpSetupPrompt();
+            flashButtonGreen(copyMcpPrompt);
+        });
+        connect(copyJson, &QPushButton::clicked, this, [this, mcpJson, copyJson] {
             copyToClipboard(mcpJson, yiuk::i18n::text(QStringLiteral("MCP JSON 配置已复制"), QStringLiteral("MCP JSON config copied")));
+            flashButtonGreen(copyJson);
         });
         content->addWidget(card);
     }
@@ -201,7 +209,7 @@ QWidget *MainWindow::createSessionsPage() {
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     auto *container = new QWidget;
     sessionsListLayout = new QVBoxLayout(container);
     sessionsListLayout->setContentsMargins(0, 0, 0, 0);

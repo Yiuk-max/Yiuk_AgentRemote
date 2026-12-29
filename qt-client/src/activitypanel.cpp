@@ -126,6 +126,8 @@ void ActivityPanel::readPanelOutput() {
         stdoutBuffer.remove(0, newline + 1);
         if (line == QLatin1String("STOP") && !currentSessionId.isEmpty()) {
             emit stopSessionRequested(currentSessionId);
+        } else if (line == QLatin1String("SHOW")) {
+            emit showMainWindowRequested();
         }
     }
 }

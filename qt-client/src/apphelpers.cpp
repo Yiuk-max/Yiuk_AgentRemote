@@ -7,7 +7,9 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QLayout>
+#include <QPointer>
 #include <QRandomGenerator>
+#include <QTimer>
 
 namespace {
 
@@ -76,6 +78,39 @@ QPushButton *makeDangerButton(const QString &text, int height) {
         "padding: 7px 12px; background: #ffffff; } QPushButton:hover { background: #fff0f0; }");
     if (height > 0) button->setFixedHeight(height);
     return button;
+}
+
+void flashButtonGreen(QPushButton *button, int durationMs) {
+    if (!button) return;
+    if (!button->property("yiukFlashing").toBool()) {
+        button->setProperty("yiukOrigStyle", button->styleSheet());
+        button->setProperty("yiukFlashing", true);
+    }
+    const int gen = button->property("yiukFlashGen").toInt() + 1;
+    button->setProperty("yiukFlashGen", gen);
+
+    if (button->objectName() == QLatin1String("toolIcon")) {
+        button->setStyleSheet(QStringLiteral(
+            "QPushButton#toolIcon { border: 1px solid #22c55e; background: #dcfce7; border-radius: 8px; padding: 0; } "
+            "QPushButton#toolIcon:hover { background: #bbf7d0; border-color: #16a34a; }"));
+    } else if (button->objectName() == QLatin1String("primary")) {
+        button->setStyleSheet(QStringLiteral(
+            "QPushButton#primary { background: #16825d; border: 1px solid #16825d; border-radius: 10px; "
+            "color: #ffffff; font-size: 14px; font-weight: 600; padding: 4px 16px; } "
+            "QPushButton#primary:hover { background: #126d4e; border-color: #126d4e; }"));
+    } else {
+        button->setStyleSheet(QStringLiteral(
+            "QPushButton { background: #16825d; border: 1px solid #16825d; border-radius: 10px; "
+            "color: #ffffff; padding: 8px 12px; } "
+            "QPushButton:hover { background: #126d4e; border-color: #126d4e; }"));
+    }
+
+    QPointer<QPushButton> safeButton(button);
+    QTimer::singleShot(durationMs, button, [safeButton, gen] {
+        if (!safeButton || safeButton->property("yiukFlashGen").toInt() != gen) return;
+        safeButton->setStyleSheet(safeButton->property("yiukOrigStyle").toString());
+        safeButton->setProperty("yiukFlashing", false);
+    });
 }
 
 // 所有配置/会话/截图/脚本都放在程序目录下的 data\，跟随绿色目录一起走；

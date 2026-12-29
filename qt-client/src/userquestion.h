@@ -27,8 +27,10 @@ signals:
 private:
     void settle(const QString &status, const QString &source = {}, const QString &answer = {}, int index = -1);
     void tick();
+    void updateCountdownText();
     QWidget *owner;
     QPointer<YiukDialog> dialog;
+    QPointer<QLabel> countdownLabel;
     QHash<QString, QJsonObject> records;
     QString pendingId;
     QTimer timer;

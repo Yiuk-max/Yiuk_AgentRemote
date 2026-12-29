@@ -4,12 +4,21 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QEvent>
+#include <QFontMetrics>
+#include <QGuiApplication>
+#include <QHelpEvent>
 #include <QIcon>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QLockFile>
+#include <QPainter>
 #include <QPalette>
+#include <QPointer>
+#include <QScreen>
 #include <QThread>
+#include <QTimer>
+#include <QWidget>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -20,6 +29,170 @@
 #endif
 #include <windows.h>
 #endif
+
+namespace {
+
+// 扁长极简风自绘工具提示：避免 Windows 原生 QTipLabel 继承透明背景发黑或圆角外侧露黑边，
+// 保持与主界面一致的浅色圆角卡片风格。
+class MinimalToolTipBubble final : public QWidget {
+public:
+    MinimalToolTipBubble()
+        : QWidget(nullptr, Qt::ToolTip | Qt::FramelessWindowHint |
+                               Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus) {
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setAttribute(Qt::WA_ShowWithoutActivating, true);
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        QFont f = font();
+        f.setPixelSize(11);
+        setFont(f);
+    }
+
+    void showTip(QWidget *target, const QString &text, const QPoint &globalPos) {
+        const QString singleLine = text.simplified();
+        if (!target || singleLine.isEmpty()) {
+            hide();
+            return;
+        }
+        anchor = target;
+        tipText = singleLine;
+        const QFontMetrics fm(font());
+        constexpr int kPadX = 9;
+        constexpr int kPadY = 3;
+        constexpr int kShadowPad = 6;
+        const int textW = fm.horizontalAdvance(tipText) + 2;
+        const int cardW = qMax(textW + kPadX * 2, 32);
+        const int cardH = qMax(fm.height() + kPadY * 2, 21);
+        cardSize = QSize(cardW, cardH);
+        resize(cardW + kShadowPad * 2, cardH + kShadowPad * 2);
+
+        QPoint pos;
+        const QRect widgetGlobal(target->mapToGlobal(QPoint(0, 0)), target->size());
+        if (target->width() <= 64 && target->height() <= 44) {
+            // 小型图标/窗口按钮：居中贴近按钮正下方，视觉更干净对齐
+            pos = QPoint(widgetGlobal.center().x() - cardW / 2 - kShadowPad,
+                         widgetGlobal.bottom() + 6 - kShadowPad);
+        } else {
+            pos = QPoint(globalPos.x() - kShadowPad, globalPos.y() + 18 - kShadowPad);
+        }
+
+        if (QScreen *screen = QGuiApplication::screenAt(globalPos)) {
+            const QRect avail = screen->availableGeometry();
+            const int minX = avail.left() + 4 - kShadowPad;
+            const int maxX = avail.right() - 4 - cardW - kShadowPad;
+            pos.setX(qBound(minX, pos.x(), maxX));
+            if (pos.y() + kShadowPad + cardH > avail.bottom() - 4) {
+                pos.setY(widgetGlobal.top() - cardH - 6 - kShadowPad);
+            }
+            const int minY = avail.top() + 4 - kShadowPad;
+            const int maxY = avail.bottom() - 4 - cardH - kShadowPad;
+            pos.setY(qBound(minY, pos.y(), maxY));
+        }
+
+        move(pos);
+        show();
+        raise();
+        update();
+    }
+
+    QWidget *currentAnchor() const { return anchor.data(); }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        constexpr int kShadowPad = 6;
+        const QRectF card(kShadowPad + 0.5, kShadowPad + 0.5,
+                          cardSize.width() - 1.0, cardSize.height() - 1.0);
+        const qreal radius = 6.0;
+
+        // 极轻柔和阴影，贴近主界面卡片风格
+        for (int i = 3; i >= 1; --i) {
+            const qreal spread = i * 1.1;
+            const int alpha = (4 - i) * 7;
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(24, 34, 48, alpha));
+            painter.drawRoundedRect(card.adjusted(-spread, -spread * 0.4 + i * 0.6,
+                                                  spread, spread * 0.8 + i * 0.6),
+                                    radius + spread * 0.5, radius + spread * 0.5);
+        }
+
+        painter.setBrush(QColor(255, 255, 255, 252));
+        painter.setPen(QPen(QColor("#dce3ec"), 1.0));
+        painter.drawRoundedRect(card, radius, radius);
+
+        painter.setPen(QColor("#263446"));
+        painter.setFont(font());
+        painter.drawText(card, Qt::AlignCenter | Qt::TextSingleLine, tipText);
+    }
+
+private:
+    QPointer<QWidget> anchor;
+    QString tipText;
+    QSize cardSize;
+};
+
+class MinimalToolTipFilter final : public QObject {
+public:
+    explicit MinimalToolTipFilter(QObject *parent = nullptr) : QObject(parent) {
+        hideTimer.setSingleShot(true);
+        hideTimer.setInterval(10000);
+        connect(&hideTimer, &QTimer::timeout, this, [this] { dismiss(); });
+    }
+
+    ~MinimalToolTipFilter() override { delete bubble; }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        switch (event->type()) {
+        case QEvent::ToolTip: {
+            auto *widget = qobject_cast<QWidget *>(watched);
+            auto *help = static_cast<QHelpEvent *>(event);
+            if (!widget) return false;
+            const QString tip = widget->toolTip().trimmed();
+            if (tip.isEmpty()) {
+                dismiss();
+                return false;
+            }
+            if (!bubble) bubble = new MinimalToolTipBubble();
+            bubble->showTip(widget, tip, help->globalPos());
+            hideTimer.start();
+            event->accept();
+            return true;
+        }
+        case QEvent::Leave:
+        case QEvent::Hide:
+        case QEvent::Close:
+            if (bubble && bubble->isVisible() && watched == bubble->currentAnchor()) {
+                dismiss();
+            }
+            break;
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+        case QEvent::Wheel:
+        case QEvent::KeyPress:
+        case QEvent::ApplicationDeactivate:
+        case QEvent::WindowDeactivate:
+            if (bubble && bubble->isVisible()) {
+                dismiss();
+            }
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    void dismiss() {
+        hideTimer.stop();
+        if (bubble) bubble->hide();
+    }
+
+    MinimalToolTipBubble *bubble = nullptr;
+    QTimer hideTimer;
+};
+
+}  // namespace
 
 
 int main(int argc, char *argv[]) {
@@ -78,11 +251,14 @@ int main(int argc, char *argv[]) {
     palette.setColor(QPalette::ButtonText, QColor("#263446"));
     palette.setColor(QPalette::Highlight, QColor("#1479ed"));
     palette.setColor(QPalette::HighlightedText, QColor("#ffffff"));
+    palette.setColor(QPalette::ToolTipBase, QColor("#ffffff"));
+    palette.setColor(QPalette::ToolTipText, QColor("#263446"));
     app.setPalette(palette);
-    // 工具提示是没有父控件的顶层弹窗，无法继承 MainWindow 的白色底板样式
-    // 其他样式仍由 MainWindow 提供
-    app.setStyleSheet("QToolTip { background: #ffffff; color: #263446; border: 1px solid #e1e7ef; "
-                      "border-radius: 6px; padding: 5px 8px; font-size: 12px; }");
+    // 兜底工具提示样式（常规控件走下方自绘极简工具提示气泡）
+    app.setStyleSheet("QToolTip { background-color: #ffffff; color: #263446; border: 1px solid #dce3ec; "
+                      "padding: 2px 8px; font-size: 11px; }");
+    MinimalToolTipFilter toolTipFilter(&app);
+    app.installEventFilter(&toolTipFilter);
     MainWindow window;
     QObject::connect(&instanceServer, &QLocalServer::newConnection, &window, [&] {
         while (instanceServer.hasPendingConnections()) {

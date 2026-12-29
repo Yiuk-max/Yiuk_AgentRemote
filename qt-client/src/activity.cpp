@@ -94,6 +94,9 @@ void MainWindow::openOrActivateActivityPanel(const QString &sessionId) {
         connect(activityPanel, &ActivityPanel::stopSessionRequested, this, [this](const QString &sid) {
             closeSessionAndStopTasks(sid);
         });
+        connect(activityPanel, &ActivityPanel::showMainWindowRequested, this, [this] {
+            showMainWindow();
+        });
     }
     if (activityPanel->isOpen()) {
         refreshOpenActivityPanel();
@@ -105,8 +108,10 @@ void MainWindow::openOrActivateActivityPanel(const QString &sessionId) {
     const QString status = id.isEmpty() ? QStringLiteral("当前没有远程协助会话") : sessionStatusText(id);
     activityPanel->setSessionId(id);
     if (!activityPanel->open(QStringLiteral("远程协助 Dock"), label, state, status, activityLogs.value(id))) {
-        showInfoMessage(this, QStringLiteral("悬浮栏无法启动"),
-                        QStringLiteral("找不到 yiuk-activity-panel.exe。请重新安装客户端，"
-                                       "或确认它与主程序位于同一目录。"));
+        showInfoMessage(this,
+                        yiuk::i18n::text(QStringLiteral("悬浮栏无法启动"), QStringLiteral("Cannot Start Activity Dock")),
+                        yiuk::i18n::text(
+                            QStringLiteral("找不到 yiuk-activity-panel.exe。请重新安装客户端，或确认它与主程序位于同一目录。"),
+                            QStringLiteral("yiuk-activity-panel.exe was not found. Reinstall the client or ensure it is in the same folder.")));
     }
 }

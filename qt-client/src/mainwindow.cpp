@@ -145,6 +145,10 @@ void MainWindow::buildMainUi(int initialPage) {
         sessionTimer->deleteLater();
         sessionTimer = nullptr;
     }
+    renderedPendingSessionIds.clear();
+    pendingSessionRemainingLabels.clear();
+    renderedActiveSessionIds.clear();
+    activeSessionCardLabels.clear();
     auto *root = new QFrame;
     root->setObjectName("root");
     auto *layout = new QHBoxLayout(root);
@@ -153,7 +157,8 @@ void MainWindow::buildMainUi(int initialPage) {
     layout->addWidget(createSidebar());
 
     auto *content = new QWidget;
-    content->setStyleSheet("background: transparent;");
+    content->setObjectName(QStringLiteral("mainContent"));
+    content->setStyleSheet(QStringLiteral("QWidget#mainContent { background: transparent; }"));
     auto *contentLayout = new QVBoxLayout(content);
     contentLayout->setContentsMargins(0, 0, 0, 0);
     contentLayout->setSpacing(0);
@@ -379,6 +384,9 @@ QWidget *MainWindow::createSidebar() {
     layout->addWidget(makeLabel(yiuk::i18n::text(QStringLiteral("连接状态"), QStringLiteral("Connection Status")), "font-size: 12px; font-weight: 600; color: #69788d; padding: 8px 5px 2px;"));
     mcpState = makeLabel(yiuk::i18n::text(QStringLiteral("MCP：启动中"), QStringLiteral("MCP: Starting")), "font-size: 11px; color: #687588; padding: 2px 5px;");
     platformState = makeLabel(yiuk::i18n::text(QStringLiteral("平台：未连接"), QStringLiteral("Platform: Disconnected")), "font-size: 11px; color: #687588; padding: 2px 5px;");
+    platformState->setCursor(Qt::PointingHandCursor);
+    platformState->setToolTip(yiuk::i18n::text(QStringLiteral("点击前往平台设置"), QStringLiteral("Click to open platform settings")));
+    platformState->installEventFilter(this);
     deviceState = makeLabel(yiuk::i18n::text(QStringLiteral("设备：未注册"), QStringLiteral("Device: Unregistered")), "font-size: 11px; color: #687588; padding: 2px 5px;");
     layout->addWidget(mcpState);
     layout->addWidget(platformState);
@@ -552,13 +560,19 @@ void MainWindow::refreshSessionsPage() {
         const QJsonObject session = sessions.value(id);
         const QString connector = sessionConnectorCode(session);
         const QString target = sessionTargetCode(session);
+        const QString status = session.value("status").toString();
+        const QString purpose = session.value("purpose").toString().trimmed();
 
         auto *row = new QFrame;
         row->setObjectName("sessionRow");
-        row->setFixedHeight(56);
-        auto *layout = new QVBoxLayout(row);
-        layout->setContentsMargins(14, 7, 14, 7);
-        layout->setSpacing(3);
+        row->setMinimumHeight(58);
+        auto *rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(14, 9, 14, 9);
+        rowLayout->setSpacing(12);
+
+        auto *infoCol = new QVBoxLayout;
+        infoCol->setContentsMargins(0, 0, 0, 0);
+        infoCol->setSpacing(3);
         const QString missingCode = yiuk::i18n::text(QStringLiteral("未提供设备码"), QStringLiteral("No device code"));
         auto *codes = makeLabel(yiuk::i18n::text(QStringLiteral("连接者 %1   →   被连接者 %2"),
                                                  QStringLiteral("Connector %1   →   Target %2"))
@@ -566,12 +580,40 @@ void MainWindow::refreshSessionsPage() {
             "font-size: 14px; font-weight: 650; color: #263446;");
         codes->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         codes->setCursor(Qt::IBeamCursor);
-        layout->addWidget(codes);
-        auto *time = makeLabel(sessionTimeText(session.value("created_at")),
-            "font-size: 12px; color: #69788d;");
+        infoCol->addWidget(codes);
+
+        QString meta = sessionTimeText(session.value("created_at"));
+        if (!purpose.isEmpty()) meta += QStringLiteral("  ·  ") + purpose;
+        auto *time = makeLabel(meta, "font-size: 12px; color: #69788d;");
         time->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
         time->setCursor(Qt::IBeamCursor);
-        layout->addWidget(time);
+        infoCol->addWidget(time);
+        rowLayout->addLayout(infoCol, 1);
+
+        QString badgeText;
+        QString badgeStyle;
+        if (status == QLatin1String("active") || status == QLatin1String("approved")) {
+            badgeText = yiuk::i18n::text(QStringLiteral("进行中"), QStringLiteral("Active"));
+            badgeStyle = QStringLiteral("color: #16825d; background: #edf8f2; border: 1px solid #b9e2ca;");
+        } else if (status == QLatin1String("pending_approval") || status == QLatin1String("requested")) {
+            badgeText = yiuk::i18n::text(QStringLiteral("待批准"), QStringLiteral("Pending"));
+            badgeStyle = QStringLiteral("color: #8a5b14; background: #fff6e5; border: 1px solid #f3dfb0;");
+        } else if (status == QLatin1String("rejected")) {
+            badgeText = yiuk::i18n::text(QStringLiteral("已拒绝"), QStringLiteral("Rejected"));
+            badgeStyle = QStringLiteral("color: #a52b2b; background: #fef2f2; border: 1px solid #f5c2c2;");
+        } else if (status == QLatin1String("expired")) {
+            badgeText = yiuk::i18n::text(QStringLiteral("已过期"), QStringLiteral("Expired"));
+            badgeStyle = QStringLiteral("color: #687588; background: #f3f5f8; border: 1px solid #e1e7ef;");
+        } else if (status == QLatin1String("interrupted")) {
+            badgeText = yiuk::i18n::text(QStringLiteral("已中断"), QStringLiteral("Interrupted"));
+            badgeStyle = QStringLiteral("color: #9a4a12; background: #fff4ed; border: 1px solid #f7d3ba;");
+        } else {
+            badgeText = yiuk::i18n::text(QStringLiteral("已结束"), QStringLiteral("Closed"));
+            badgeStyle = QStringLiteral("color: #4b5b70; background: #eef2f7; border: 1px solid #dce3ec;");
+        }
+        auto *badge = makeLabel(badgeText,
+            QStringLiteral("font-size: 11px; font-weight: 600; border-radius: 10px; padding: 2px 9px; ") + badgeStyle);
+        rowLayout->addWidget(badge, 0, Qt::AlignVCenter);
         sessionsListLayout->addWidget(row);
     }
     sessionsListLayout->addStretch(1);
@@ -641,5 +683,10 @@ bool MainWindow::canAdmitPlatformSession(const QJsonObject &session) const {
 
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == platformState && event->type() == QEvent::MouseButtonRelease) {
+        showPage(3);
+        if (platformAddress) platformAddress->setFocus();
+        return true;
+    }
     return QMainWindow::eventFilter(watched, event);
 }

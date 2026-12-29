@@ -63,11 +63,31 @@ QWidget *MainWindow::createHomePage() {
     identityLayout->addLayout(passwordColumn, 1);
     layout->addWidget(identity);
 
-    connect(copyCode, &QPushButton::clicked, this, [this] {
+    if (!passwordHideTimer) {
+        passwordHideTimer = new QTimer(this);
+        passwordHideTimer->setSingleShot(true);
+        passwordHideTimer->setInterval(60 * 1000);
+        connect(passwordHideTimer, &QTimer::timeout, this, [this] {
+            if (!passwordVisible) return;
+            if (togglePassword) {
+                togglePassword->setChecked(false);
+            } else {
+                passwordVisible = false;
+                if (passwordValue) passwordValue->setText(QStringLiteral("********"));
+            }
+        });
+    }
+
+    connect(copyCode, &QPushButton::clicked, this, [this, copyCode] {
         copyToClipboard(deviceCode, yiuk::i18n::text(QStringLiteral("设备码已复制"), QStringLiteral("Device code copied")));
+        flashButtonGreen(copyCode);
     });
     connect(togglePassword, &QPushButton::toggled, this, [this](bool visible) {
         passwordVisible = visible;
+        if (passwordHideTimer) {
+            if (passwordVisible) passwordHideTimer->start();
+            else passwordHideTimer->stop();
+        }
         passwordValue->setText(passwordVisible ? formatTemporaryPassword(temporaryPassword) : "********");
         togglePassword->setIcon(QIcon(passwordVisible ? QStringLiteral(":/icons/eye-open.svg")
                                                        : QStringLiteral(":/icons/eye-closed.svg")));
@@ -75,8 +95,9 @@ QWidget *MainWindow::createHomePage() {
             ? yiuk::i18n::text(QStringLiteral("隐藏密码"), QStringLiteral("Hide password"))
             : yiuk::i18n::text(QStringLiteral("显示密码"), QStringLiteral("Show password")));
     });
-    connect(copyPassword, &QPushButton::clicked, this, [this] {
+    connect(copyPassword, &QPushButton::clicked, this, [this, copyPassword] {
         copyToClipboard(temporaryPassword, yiuk::i18n::text(QStringLiteral("密码已复制"), QStringLiteral("Password copied")));
+        flashButtonGreen(copyPassword);
     });
     connect(refreshPassword, &QPushButton::clicked, this, [this] {
         if (!platform || !platform->isConnected()) {
@@ -93,16 +114,18 @@ QWidget *MainWindow::createHomePage() {
             QStringLiteral("Updating temporary password…")), 1800);
     });
 
-    layout->addSpacing(25);
+    layout->addSpacing(16);
     pendingPanel = new QWidget;
+    pendingPanel->setVisible(false);
     pendingLayout = new QVBoxLayout(pendingPanel);
     pendingLayout->setContentsMargins(0, 0, 0, 0);
-    pendingLayout->setSpacing(8);
+    pendingLayout->setSpacing(10);
     layout->addWidget(pendingPanel);
     activePanel = new QWidget;
+    activePanel->setVisible(false);
     activeLayout = new QVBoxLayout(activePanel);
     activeLayout->setContentsMargins(0, 0, 0, 0);
-    activeLayout->setSpacing(8);
+    activeLayout->setSpacing(10);
     layout->addWidget(activePanel);
     sessionTimer = new QTimer(this);
     sessionTimer->setInterval(1000);
@@ -117,43 +140,57 @@ QWidget *MainWindow::createHomePage() {
 
 void MainWindow::lookupDeviceBeforeConnecting(const QString &deviceId) {
     if (!platform || !platform->isConnected()) {
-        showInfoMessage(this, "远程平台未连接", "请先在设置中连接平台服务器。");
+        showInfoMessage(this,
+                        yiuk::i18n::text(QStringLiteral("远程平台未连接"), QStringLiteral("Platform Not Connected")),
+                        yiuk::i18n::text(QStringLiteral("请先在设置中连接平台服务器。"), QStringLiteral("Connect to the platform server in Settings first.")));
         return;
     }
     if (!pendingDeviceLookupCorrelationId.isEmpty()) return;
     pendingDeviceLookupCorrelationId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     pendingDeviceLookupDeviceId = deviceId;
     platform->listDevices(pendingDeviceLookupCorrelationId);
-    showStatusMessage("正在查询设备…", 2000);
+    showStatusMessage(yiuk::i18n::text(QStringLiteral("正在查询设备…"), QStringLiteral("Looking up device…")), 2000);
     const QString requestId = pendingDeviceLookupCorrelationId;
     QTimer::singleShot(6000, this, [this, requestId] {
         if (pendingDeviceLookupCorrelationId != requestId) return;
         pendingDeviceLookupCorrelationId.clear();
         pendingDeviceLookupDeviceId.clear();
-        showWarningMessage(this, "设备查询超时", "请稍后重试。");
+        showWarningMessage(this,
+                           yiuk::i18n::text(QStringLiteral("设备查询超时"), QStringLiteral("Device Lookup Timed Out")),
+                           yiuk::i18n::text(QStringLiteral("请稍后重试。"), QStringLiteral("Please try again later.")));
     });
 }
 
 
 void MainWindow::promptAndRequestConnection(const QString &deviceId) {
     if (hasOtherLiveSession()) {
-        showWarningMessage(this, "已有活动会话", "请先结束当前会话。");
+        showWarningMessage(this,
+                           yiuk::i18n::text(QStringLiteral("已有活动会话"), QStringLiteral("Active Session Exists")),
+                           yiuk::i18n::text(QStringLiteral("请先结束当前会话。"), QStringLiteral("End the current session first.")));
         return;
     }
     if (!platform || !platform->isConnected()) return;
     QString temporary;
-    if (!askText(this, "连接设备",
-                 "留空则等待对方批准",
+    if (!askText(this,
+                 yiuk::i18n::text(QStringLiteral("连接设备"), QStringLiteral("Connect to Device")),
+                 yiuk::i18n::text(QStringLiteral("留空则等待对方批准"), QStringLiteral("Leave blank to wait for approval")),
                  QLineEdit::Password, QString(), &temporary))
         return;
     if (!temporary.isEmpty() && temporary.size() < 32) {
-        showWarningMessage(this, "临时密码无效", "至少需要 32 个字符。");
+        showWarningMessage(this,
+                           yiuk::i18n::text(QStringLiteral("临时密码无效"), QStringLiteral("Invalid Temporary Password")),
+                           yiuk::i18n::text(QStringLiteral("至少需要 32 个字符。"), QStringLiteral("Must be at least 32 characters.")));
         return;
     }
     QString purpose;
-    if (!askText(this, "协助用途", "本次用途", QLineEdit::Normal,
-                 QStringLiteral("远程协助"), &purpose) || purpose.isEmpty())
+    if (!askText(this,
+                 yiuk::i18n::text(QStringLiteral("协助用途"), QStringLiteral("Purpose")),
+                 yiuk::i18n::text(QStringLiteral("本次用途"), QStringLiteral("Session purpose")),
+                 QLineEdit::Normal,
+                 yiuk::i18n::text(QStringLiteral("远程协助"), QStringLiteral("Remote assistance")), &purpose) || purpose.isEmpty())
         return;
     platform->requestSession(deviceId, purpose, temporary);
-    showStatusMessage(temporary.isEmpty() ? "已发送连接申请" : "正在建立直接连接", 4000);
+    showStatusMessage(temporary.isEmpty()
+        ? yiuk::i18n::text(QStringLiteral("已发送连接申请"), QStringLiteral("Connection request sent"))
+        : yiuk::i18n::text(QStringLiteral("正在建立直接连接"), QStringLiteral("Establishing direct connection")), 4000);
 }

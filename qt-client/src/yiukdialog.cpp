@@ -3,8 +3,10 @@
 #include "i18n.h"
 #include "titlebar.h"
 
+#include <QEasingCurve>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
+#include <QPropertyAnimation>
 #include <QPushButton>
 #include <QShowEvent>
 #include <QVBoxLayout>
@@ -107,11 +109,24 @@ QPushButton *YiukDialog::addButton(const QString &text, ButtonKind kind) {
     return button;
 }
 
+void YiukDialog::addFooterWidget(QWidget *widget) {
+    if (!widget || !buttonRow) return;
+    buttonRow->insertWidget(0, widget, 0, Qt::AlignVCenter);
+}
+
 void YiukDialog::showEvent(QShowEvent *event) {
     QDialog::showEvent(event);
     if (centered) return;
     centered = true;
     centerOnParent(this);
+    // 轻量透明度淡入，避免弹窗生硬瞬闪
+    setWindowOpacity(0.0);
+    auto *fade = new QPropertyAnimation(this, "windowOpacity", this);
+    fade->setDuration(120);
+    fade->setStartValue(0.0);
+    fade->setEndValue(1.0);
+    fade->setEasingCurve(QEasingCurve::OutCubic);
+    fade->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 void showInfoMessage(QWidget *parent, const QString &title, const QString &text) {

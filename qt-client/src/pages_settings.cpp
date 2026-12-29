@@ -44,10 +44,10 @@ QWidget *MainWindow::createSettingsPage() {
     settingsScroll->setObjectName("settingsScroll");
     settingsScroll->setWidgetResizable(true);
     settingsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    settingsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    settingsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     auto *settingsContent = new QWidget;
     auto *settingsContentLayout = new QVBoxLayout(settingsContent);
-    settingsContentLayout->setContentsMargins(0, 0, 0, 8);
+    settingsContentLayout->setContentsMargins(0, 0, 10, 8);
     settingsContentLayout->setSpacing(8);
     settingsScroll->setWidget(settingsContent);
     settingsBody->addWidget(settingsScroll, 1);

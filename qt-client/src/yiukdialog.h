@@ -24,6 +24,8 @@ public:
     // 在底部按钮行追加一个操作按钮
     // 此处只调整按钮尺寸；样式由 makeButton/makePrimaryButton/makeDangerButton 提供
     QPushButton *addButton(const QString &text, ButtonKind kind = ButtonKind::Normal);
+    // 在底部按钮行左侧追加辅助提示控件（例如倒计时文案）
+    void addFooterWidget(QWidget *widget);
 
 protected:
     void showEvent(QShowEvent *event) override;

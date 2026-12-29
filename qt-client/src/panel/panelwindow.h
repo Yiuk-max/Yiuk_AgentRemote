@@ -94,9 +94,6 @@ private:
     void BeginClose();
     void EnsureFastTimer();
 
-    void StartPreview();
-    void PreviewStep();
-
     void ConfigureWindowFrame();
     bool InitGraphics();
     bool ResizeSwapChain();
@@ -128,6 +125,9 @@ private:
     void SaveState();
     void DefaultPosition(POINT* point) const;
     void ClampPosition(int* x, int* y) const;
+    bool FindTopCenterSnapTarget(int x, int y, POINT* outTarget) const;
+    void StartSnapAnimation(int targetX, int targetY);
+    void CancelSnapAnimation();
     bool IsInBottomRightQuadrant() const;
 
     HWND window = nullptr;
@@ -135,6 +135,7 @@ private:
     int dpi = 96;
     float scale = 1.0f;
     int width = 0;
+    int visualHeight = 0;
     int height = 0;
 
     Line current;
@@ -148,6 +149,7 @@ private:
     float morphTarget = 1.0f;
     uint64_t morphStart = 0;
     bool closing = false;
+    bool entranceRise = false;
     bool readyToDestroy = false;
     bool fastTimer = false;
 
@@ -155,13 +157,17 @@ private:
     bool pressedStop = false;
     bool dragging = false;
     bool dragMoved = false;
+    bool inSnapZoneDuringDrag = false;
+    bool snapAnimActive = false;
+    POINT snapFrom{};
+    POINT snapTo{};
+    POINT snapLastPos{};
+    double snapStartMs = 0.0;
+    double snapDurationMs = 340.0;
     POINT dragOrigin{};
     RECT dragRect{};
     bool trackingMouse = false;
     POINT initialPos{};
-
-    bool preview = false;
-    int previewIndex = 0;
 
     // Direct3D / DXGI / DirectComposition / Direct2D / DirectWrite
     ComPtr<ID3D11Device> d3dDevice;

@@ -16,6 +16,8 @@ QPushButton *makeButton(const QString &text, const QString &style = {});
 // height 只调整按钮尺寸；蓝色主按钮和红色危险操作样式集中定义
 QPushButton *makePrimaryButton(const QString &text, int height = 0);
 QPushButton *makeDangerButton(const QString &text, int height = 0);
+// 复制等轻操作完成后让按钮短暂变绿再恢复原样式
+void flashButtonGreen(QPushButton *button, int durationMs = 1200);
 
 // 配置根目录为程序目录下的 data/（不可写时由 apppaths 回退到用户目录）
 QString yiukConfigRoot();

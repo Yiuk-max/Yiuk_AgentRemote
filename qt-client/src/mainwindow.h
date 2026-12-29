@@ -91,6 +91,7 @@ private:
     QLabel *homeDeviceCodeValue = nullptr;
     QLabel *passwordValue = nullptr;
     QPushButton *togglePassword = nullptr;
+    QTimer *passwordHideTimer = nullptr;
     bool passwordVisible = false;
     QStackedWidget *pages = nullptr;
     QPushButton *navHome = nullptr;
@@ -105,8 +106,16 @@ private:
     QWidget *settingsPage = nullptr;
     QWidget *pendingPanel = nullptr;
     QVBoxLayout *pendingLayout = nullptr;
+    QStringList renderedPendingSessionIds;
+    QHash<QString, QPointer<QLabel>> pendingSessionRemainingLabels;
     QWidget *activePanel = nullptr;
     QVBoxLayout *activeLayout = nullptr;
+    QStringList renderedActiveSessionIds;
+    struct ActiveCardLabels {
+        QPointer<QLabel> task;
+        QPointer<QLabel> remaining;
+    };
+    QHash<QString, ActiveCardLabels> activeSessionCardLabels;
     QLabel *platformState = nullptr;
     QLabel *mcpState = nullptr;
     QLabel *deviceState = nullptr;

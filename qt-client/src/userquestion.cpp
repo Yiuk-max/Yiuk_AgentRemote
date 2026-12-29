@@ -173,6 +173,10 @@ QString UserQuestion::ask(const QJsonObject &request) {
 
     auto *decline = popup->addButton(yiuk::i18n::text(QStringLiteral("暂不回答"), QStringLiteral("Decline")));
     auto *send = popup->addButton(yiuk::i18n::text(QStringLiteral("发送"), QStringLiteral("Send")), YiukDialog::ButtonKind::Primary);
+    auto *countdown = makeLabel(QString(), QStringLiteral("font-size: 12px; color: #7a8798;"));
+    countdownLabel = countdown;
+    popup->addFooterWidget(countdown);
+    updateCountdownText();
     send->setEnabled(false);
     send->setAutoDefault(false);
     decline->setAutoDefault(false);
@@ -246,6 +250,7 @@ void UserQuestion::settle(const QString &status, const QString &source, const QS
     pendingId.clear();
     auto popup = dialog;
     dialog = nullptr;
+    countdownLabel = nullptr;
     if (popup) popup->close();
     emit finished(result(record.value("session_id").toString(), record.value("request_id").toString()));
 }
@@ -268,10 +273,20 @@ void UserQuestion::cancel(const QString &sessionId, const QString &requestId, co
     if (requestId == pendingId) cancelSession(sessionId, status);
 }
 
+void UserQuestion::updateCountdownText() {
+    if (!countdownLabel || pendingId.isEmpty()) return;
+    const auto record = records.value(pendingId);
+    const qint64 remaining = qMax<qint64>(0, record.value("expires_at").toInteger() - QDateTime::currentSecsSinceEpoch());
+    countdownLabel->setText(yiuk::i18n::text(
+        QStringLiteral("剩余 %1 秒"), QStringLiteral("%1s left")).arg(remaining));
+}
+
 void UserQuestion::tick() {
     const auto now = QDateTime::currentSecsSinceEpoch();
     if (!pendingId.isEmpty() && now >= records.value(pendingId).value("expires_at").toInteger())
         settle(QStringLiteral("timed_out"));
+    else
+        updateCountdownText();
     for (auto it = records.begin(); it != records.end();) {
         if (it->value("status").toString() != "pending" && now - it->value("finished_at").toInteger() > 900)
             it = records.erase(it);

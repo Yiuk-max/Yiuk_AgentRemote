@@ -16,6 +16,7 @@ public:
     explicit TitleBar(QWidget *parent = nullptr, const QString &title = QString());
 
 protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *event) override;
 
@@ -23,4 +24,5 @@ private:
     QPushButton *windowButton(Glyph glyph, const QString &kind, const QString &tip);
 
     bool dialogMode = false;
+    QPushButton *closeButton = nullptr;
 };

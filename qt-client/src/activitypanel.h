@@ -58,6 +58,7 @@ public:
 
 signals:
     void stopSessionRequested(const QString &sessionId);
+    void showMainWindowRequested();
 
 private:
     void writeProtocolLine(const QString &line);
