@@ -122,6 +122,7 @@ func (s *Service) handleCommandResult(caller *Caller, message protocol.Message) 
 	}
 	s.send(sessionRecord.OperatorConnectionID, commandResultMessage(commandTask))
 	s.audit.Event("command_finished", "session", audit.RedactID(sessionRecord.ID), "request", audit.RedactID(commandTask.RequestID), "status", string(commandTask.Status), "truncated", commandTask.Truncated)
+	s.drainTaskQueue(sessionRecord.ID)
 	return nil
 }
 
@@ -175,6 +176,15 @@ func (s *Service) handleCancelCommand(caller *Caller, message protocol.Message) 
 	if err != nil {
 		return err
 	}
+	if s.cancelQueuedTask(sessionRecord.ID, message.RequestID) {
+		s.audit.Event("command_cancel_requested", "session", audit.RedactID(sessionRecord.ID), "request", audit.RedactID(message.RequestID), "status", string(task.StatusCancelled), "from_queue", true)
+		return s.sendResponse(caller, message, protocol.Message{
+			Type:      protocol.TypeCommandCanceled,
+			SessionID: sessionRecord.ID,
+			RequestID: message.RequestID,
+			Status:    string(task.StatusCancelled),
+		})
+	}
 	commandTask, err := s.tasks.RequestCancel(sessionRecord.ID, message.RequestID)
 	if err != nil {
 		return s.taskProtocolError(err)
@@ -186,6 +196,7 @@ func (s *Service) handleCancelCommand(caller *Caller, message protocol.Message) 
 			return s.taskProtocolError(err)
 		}
 		s.send(sessionRecord.OperatorConnectionID, commandResultMessage(commandTask))
+		s.drainTaskQueue(sessionRecord.ID)
 	} else {
 		if !s.send(sessionRecord.DeviceConnectionID, protocol.Message{
 			Type:      protocol.TypeCancelCommand,

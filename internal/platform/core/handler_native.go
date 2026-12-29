@@ -190,13 +190,147 @@ type taskSubmission struct {
 	deliverErr  string
 }
 
+const maxQueuedTasksPerSession = 64
+
+type queuedTask struct {
+	caller     *Caller
+	submission taskSubmission
+}
+
+func (s *Service) enqueueTask(sessionID string, item queuedTask) (created bool, ok bool) {
+	s.taskQueueMu.Lock()
+	defer s.taskQueueMu.Unlock()
+	queue := s.taskQueue[sessionID]
+	for _, existing := range queue {
+		if existing.submission.message.RequestID == item.submission.message.RequestID {
+			return false, true
+		}
+	}
+	if len(queue) >= maxQueuedTasksPerSession {
+		return false, false
+	}
+	s.taskQueue[sessionID] = append(queue, item)
+	return true, true
+}
+
+func (s *Service) cancelQueuedTask(sessionID, requestID string) bool {
+	s.taskQueueMu.Lock()
+	defer s.taskQueueMu.Unlock()
+	queue := s.taskQueue[sessionID]
+	for i, item := range queue {
+		if item.submission.message.RequestID == requestID {
+			s.taskQueue[sessionID] = append(queue[:i], queue[i+1:]...)
+			if len(s.taskQueue[sessionID]) == 0 {
+				delete(s.taskQueue, sessionID)
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) clearTaskQueue(sessionID string) {
+	s.taskQueueMu.Lock()
+	defer s.taskQueueMu.Unlock()
+	delete(s.taskQueue, sessionID)
+}
+
+func (s *Service) hasQueuedTask(sessionID, requestID string) bool {
+	s.taskQueueMu.Lock()
+	defer s.taskQueueMu.Unlock()
+	for _, item := range s.taskQueue[sessionID] {
+		if item.submission.message.RequestID == requestID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) drainTaskQueue(sessionID string) {
+	for {
+		s.taskQueueMu.Lock()
+		queue := s.taskQueue[sessionID]
+		if len(queue) == 0 {
+			s.taskQueueMu.Unlock()
+			return
+		}
+		item := queue[0]
+		s.taskQueueMu.Unlock()
+
+		sessionRecord, ok := s.sessions.Get(sessionID)
+		if !ok || (sessionRecord.Status != session.StatusApproved && sessionRecord.Status != session.StatusActive) {
+			s.clearTaskQueue(sessionID)
+			return
+		}
+		taskRecord, created, err := s.tasks.Start(sessionID, item.submission.message.RequestID, item.submission.timeout)
+		if err != nil {
+			if err == task.ErrTaskLimit {
+				return
+			}
+			s.cancelQueuedTask(sessionID, item.submission.message.RequestID)
+			continue
+		}
+		s.cancelQueuedTask(sessionID, item.submission.message.RequestID)
+		if !created {
+			continue
+		}
+		if _, err := s.sessions.Activate(sessionID, item.caller.ConnectionID); err != nil {
+			s.tasks.Finish(sessionID, item.submission.message.RequestID, task.StatusResultUnknown, nil, false)
+			continue
+		}
+		if !s.send(sessionRecord.DeviceConnectionID, item.submission.frame(taskRecord.RequestID)) {
+			s.tasks.Finish(sessionID, item.submission.message.RequestID, task.StatusResultUnknown, nil, false)
+			s.send(sessionRecord.OperatorConnectionID, protocol.Message{
+				Type:        protocol.TypeCommandResult,
+				SessionID:   sessionID,
+				RequestID:   taskRecord.RequestID,
+				Status:      string(task.StatusResultUnknown),
+				ResultKnown: false,
+			})
+			continue
+		}
+		detail := append([]any{"session", audit.RedactID(sessionID),
+			"request", audit.RedactID(taskRecord.RequestID),
+			"device", audit.RedactID(sessionRecord.DeviceID),
+			"dequeued", true}, item.submission.auditDetail...)
+		s.audit.Event(item.submission.auditEvent, detail...)
+	}
+}
+
 // submitTask 是命令与原生操作唯一的提交入口。
 //
 // 幂等语义与原来的 handleExecuteCommand 完全一致：
 // 同一会话内重复的 request_id 返回原任务状态而不重复执行；
+// 并发达到 max_tasks_per_session 时不直接拒绝，而是进入会话 FIFO 队列等待空位；
 // 投递失败一律把任务收敛成 result_unknown（可能已生效），不当作失败。
 func (s *Service) submitTask(caller *Caller, submission taskSubmission) error {
+	if s.hasQueuedTask(submission.session.ID, submission.message.RequestID) {
+		return s.sendResponse(caller, submission.message, protocol.Message{
+			Type:      protocol.TypeCommandAccepted,
+			SessionID: submission.session.ID,
+			RequestID: submission.message.RequestID,
+			Status:    string(task.StatusQueued),
+		})
+	}
 	taskRecord, created, err := s.tasks.Start(submission.session.ID, submission.message.RequestID, submission.timeout)
+	if err == task.ErrTaskLimit {
+		enqueued, ok := s.enqueueTask(submission.session.ID, queuedTask{caller: caller, submission: submission})
+		if !ok {
+			return s.taskProtocolError(err)
+		}
+		if enqueued {
+			s.audit.Event(submission.auditEvent+"_queued",
+				append([]any{"session", audit.RedactID(submission.session.ID),
+					"request", audit.RedactID(submission.message.RequestID),
+					"device", audit.RedactID(submission.session.DeviceID)}, submission.auditDetail...)...)
+		}
+		return s.sendResponse(caller, submission.message, protocol.Message{
+			Type:      protocol.TypeCommandAccepted,
+			SessionID: submission.session.ID,
+			RequestID: submission.message.RequestID,
+			Status:    string(task.StatusQueued),
+		})
+	}
 	if err != nil {
 		return s.taskProtocolError(err)
 	}

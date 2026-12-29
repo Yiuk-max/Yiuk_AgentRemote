@@ -14,7 +14,7 @@ platform:
   max_devices: 1024
   max_sessions: 2048
   max_sessions_per_device: 8
-  max_tasks_per_session: 2
+  max_tasks_per_session: 8
 
   session_timeout_sec: 600
   approval_timeout_sec: 120

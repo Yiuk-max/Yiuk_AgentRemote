@@ -82,6 +82,8 @@ public:
     }
 
     void run() override {
+        // 排队期间已被取消或超时的任务不再执行，避免迟到的点击/按键误伤当前窗口。
+        if (pending_->cancelled && pending_->cancelled->load()) return;
         QJsonObject envelope;
         // expect_window_title / expect_foreground_change 只对带这些参数的请求生效：
         // 其它操作连前台标题都不取。登记在当前线程上，由最底层的投递点校验。
@@ -114,16 +116,32 @@ private:
 }  // namespace
 
 NativeOperationDispatcher::NativeOperationDispatcher(QObject *parent) : QObject(parent) {
+    // 只读/观察类原生操作并发执行（最多 4 个，超出自动排队）。
     pool_ = new QThreadPool(this);
-    // 设备是用户正在用的机器：同时只跑 2 个原生操作，抓屏/OCR 不会把 CPU 打满。
-    pool_->setMaxThreadCount(2);
+    pool_->setMaxThreadCount(4);
+    // 键鼠与会改变前台焦点的写操作严格单线程 FIFO 串行，避免互相抢焦点或乱序点击。
+    inputPool_ = new QThreadPool(this);
+    inputPool_->setMaxThreadCount(1);
 }
 
 NativeOperationDispatcher::~NativeOperationDispatcher() {
     cancelAll();
     pool_->clear();
+    inputPool_->clear();
     // 视觉/抓屏都是百毫秒级；给有限等待，避免退出时卡在某个 handler 上。
     pool_->waitForDone(3000);
+    inputPool_->waitForDone(3000);
+}
+
+bool NativeOperationDispatcher::isInputOperation(const QString &operation) {
+    return operation.startsWith(QLatin1String("input."))
+        || operation == QLatin1String("vision.click_target")
+        || operation == QLatin1String("window.act")
+        || operation == QLatin1String("window.steps")
+        || operation == QLatin1String("window.manage")
+        || operation == QLatin1String("window.scroll")
+        || operation == QLatin1String("browser.open")
+        || operation == QLatin1String("browser.act");
 }
 
 void NativeOperationDispatcher::registerOperation(const QString &name, Handler handler) {
@@ -188,7 +206,9 @@ bool NativeOperationDispatcher::start(const QString &sessionId, const QString &r
     emit activity(sessionId, QStringLiteral("开始原生操作 %1").arg(operation));
     // 线程池里只拿 operation 名与参数；取消标记在 Job 上，complete() 结算后 handler
     // 的返回会被丢弃，因此不需要把 Job 传进 worker（避免生命周期纠缠）。
-    pool_->start(new OperationTask(this, pending));
+    // 只读/观察进并发池，键鼠/焦点写操作进串行池（超出容量自动 FIFO 排队，不拒绝）。
+    QThreadPool *targetPool = isInputOperation(operation) ? inputPool_ : pool_;
+    targetPool->start(new OperationTask(this, pending));
     return true;
 }
 

@@ -88,10 +88,13 @@ private:
 
     using JobPtr = std::shared_ptr<Job>;
 
+    static bool isInputOperation(const QString &operation);
+
     void complete(const JobPtr &job, const QString &status, const QJsonObject &envelope);
 
     QHash<QString, Handler> handlers_;
     QHash<QString, JobPtr> jobs_;
     QSet<QString> knownRequests_;  // 已完成的 request_id，防止平台重发导致重复执行
-    QThreadPool *pool_ = nullptr;
+    QThreadPool *pool_ = nullptr;       // 只读/观察类并发池
+    QThreadPool *inputPool_ = nullptr;  // 键鼠/窗口/浏览器写操作串行池（FIFO 排队）
 };

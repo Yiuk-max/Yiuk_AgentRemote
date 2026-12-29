@@ -48,6 +48,7 @@ func (s *Service) expireOperationsAndPruneDevices() {
 			Code:      "SESSION_EXPIRED",
 			Message:   "session expired",
 		})
+		s.clearTaskQueue(sessionRecord.ID)
 		finishedTasks := s.tasks.FinishSession(sessionRecord.ID, task.StatusCancelled)
 		s.notifySessionStatus(sessionRecord)
 		for _, expiredOperation := range finishedTasks {
@@ -76,6 +77,7 @@ func (s *Service) expireOperationsAndPruneDevices() {
 			RequestID: expiredOperation.RequestID,
 		})
 		s.audit.Event("command_timed_out", "session", audit.RedactID(expiredOperation.SessionID), "request", audit.RedactID(expiredOperation.RequestID))
+		s.drainTaskQueue(expiredOperation.SessionID)
 	}
 	if removed := s.devices.RemoveExpiredOfflineDevices(time.Duration(s.config.OfflineDeviceKeepSec) * time.Second); removed > 0 {
 		s.audit.Event("offline_devices_cleaned", "count", removed)

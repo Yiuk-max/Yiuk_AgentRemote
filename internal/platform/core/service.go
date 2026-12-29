@@ -59,6 +59,9 @@ type Service struct {
 	rejectMu sync.Mutex
 	rejectAt map[string]*rejectWindow
 
+	taskQueueMu sync.Mutex
+	taskQueue   map[string][]queuedTask
+
 	link Link // 出站帧的唯一出口，由接入层提供
 }
 
@@ -90,6 +93,7 @@ func New(serverConfig config.Config, logger *slog.Logger, link Link) *Service {
 		registrations: baseauth.NewLimiter(serverConfig.RegisterRatePerMin, time.Minute),
 		audit:         audit.New(logger),
 		rejectAt:      make(map[string]*rejectWindow),
+		taskQueue:     make(map[string][]queuedTask),
 		link:          link,
 	}
 }
@@ -195,6 +199,7 @@ func (s *Service) finishDisconnectedOperatorSessions(interruptedSessions []*sess
 		if s.screenshots != nil {
 			s.screenshots.ForgetSession(sessionRecord.ID)
 		}
+		s.clearTaskQueue(sessionRecord.ID)
 		finishedTasks := s.tasks.FinishSession(sessionRecord.ID, task.StatusCancelled)
 		for _, resultMessage := range s.finishSessionTransfers(sessionRecord.ID, transfer.StatusCancelled) {
 			s.send(sessionRecord.OperatorConnectionID, resultMessage)
@@ -223,6 +228,7 @@ func (s *Service) terminateInterruptedSessions(interruptedSessions []*session.Se
 		if s.screenshots != nil {
 			s.screenshots.ForgetSession(sessionRecord.ID)
 		}
+		s.clearTaskQueue(sessionRecord.ID)
 		finishedTasks := s.tasks.FinishSession(sessionRecord.ID, task.StatusResultUnknown)
 		s.notifySessionStatus(sessionRecord)
 		for _, commandTask := range finishedTasks {

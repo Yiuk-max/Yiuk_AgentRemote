@@ -104,7 +104,7 @@ func Default() Config {
 		MaxDevices:                  1024,
 		MaxSessions:                 2048,
 		MaxSessionsPerDevice:        8,
-		MaxTasksPerSession:          2,
+		MaxTasksPerSession:          8,
 		SessionTimeoutSec:           600,
 		ApprovalTimeoutSec:          120,
 		TempPasswordTTLSec:          600,

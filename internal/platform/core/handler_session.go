@@ -217,6 +217,7 @@ func (s *Service) closeSessionRecord(sessionRecord *session.Session, reason stri
 	if s.screenshots != nil {
 		s.screenshots.ForgetSession(closedSession.ID)
 	}
+	s.clearTaskQueue(closedSession.ID)
 	finishedTasks := s.tasks.FinishSession(closedSession.ID, task.StatusCancelled)
 	cancelledTransfers := s.finishSessionTransfers(closedSession.ID, transfer.StatusCancelled)
 	// Ask the device to stop local processes when the operator closed the
