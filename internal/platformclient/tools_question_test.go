@@ -43,7 +43,7 @@ func TestQuestionToolsRoundTrip(t *testing.T) {
 	}
 	index := 0
 	device.send(protocol.Message{Type: protocol.TypeUserReply, SessionID: sid, RequestID: rid, Status: "answered", AnswerSource: "option", SelectedIndex: &index})
-	// Query and device response may race; fetch until the response has arrived.
+	// Query and device response may race; fetch until the response has arrived
 	var answer map[string]any
 	for i := 0; i < 20; i++ {
 		answer = call(agenttools.GetUserReply, map[string]any{"session_id": sid, "request_id": rid})
@@ -83,7 +83,7 @@ func TestWaitSecondsLongPolling(t *testing.T) {
 		return response.Data.(map[string]any)
 	}
 
-	// 审批中的会话：等待 1 秒后应返回 pending + timed_out，而不是报错。
+	// 审批中的会话：等待 1 秒后应返回 pending + timed_out，而不是报错
 	session := call(agenttools.RequestConnection, map[string]any{"device_id": "wait-device", "purpose": "wait test"})
 	sid, _ := session["session_id"].(string)
 	if session["next"] != "get_session_status" {
@@ -98,7 +98,7 @@ func TestWaitSecondsLongPolling(t *testing.T) {
 		t.Fatalf("long poll returned too early: %v", elapsed)
 	}
 
-	// 设备批准后，同一个调用应立刻返回已批准并标记 timed_out=false。
+	// 设备批准后，同一个调用应立刻返回已批准并标记 timed_out=false
 	device.recv(protocol.TypeSessionRequest)
 	device.send(protocol.Message{Type: protocol.TypeApproveSession, SessionID: sid, TemporaryPassword: devicePassword})
 	approved := call(agenttools.GetSessionStatus, map[string]any{"session_id": sid, "wait_seconds": 5})
@@ -109,7 +109,7 @@ func TestWaitSecondsLongPolling(t *testing.T) {
 		t.Fatalf("approved session must not be marked timed out: %v", approved)
 	}
 
-	// ask_user 的回复等待：无人回答时返回 pending + timed_out。
+	// ask_user 的回复等待：无人回答时返回 pending + timed_out
 	question := call(agenttools.AskUser, map[string]any{"session_id": sid, "question": "继续吗？", "timeout_seconds": 15})
 	rid := question["request_id"].(string)
 	device.recv(protocol.TypeAskUser)
@@ -121,10 +121,10 @@ func TestWaitSecondsLongPolling(t *testing.T) {
 	if elapsed := time.Since(started); elapsed < 900*time.Millisecond {
 		t.Fatalf("question long poll returned too early: %v", elapsed)
 	}
-	// 用户真的回答时，同一个 get_user_reply 应立刻拿到结果。
+	// 用户真的回答时，同一个 get_user_reply 应立刻拿到结果
 	go func() {
 		time.Sleep(300 * time.Millisecond)
-		// 这个问题没有选项，因此用自由文本回答。
+		// 这个问题没有选项，因此用自由文本回答
 		device.send(protocol.Message{Type: protocol.TypeUserReply, SessionID: sid, RequestID: rid, Status: "answered", AnswerSource: "text", Answer: "继续"})
 	}()
 	answered := call(agenttools.GetUserReply, map[string]any{"session_id": sid, "request_id": rid, "wait_seconds": 5})

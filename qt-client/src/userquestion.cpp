@@ -29,7 +29,7 @@ QLabel *plainLabel(const QString &text, QWidget *parent = nullptr) {
 }
 
 // A whole-row answer button. The button paints the shared dialog style; the
-// wrapped label inside it allows long Chinese answers without eliding.
+// wrapped label inside it allows long Chinese answers without eliding
 class ChoiceButton final : public QPushButton {
 public:
     explicit ChoiceButton(const QString &text, QWidget *parent = nullptr) : QPushButton(parent) {
@@ -104,7 +104,7 @@ QString UserQuestion::ask(const QJsonObject &request) {
     if (!pendingId.isEmpty()) return "QUESTION_BUSY";
     int count = 0;
     for (const auto &r : records) if (r.value("session_id") == normalized.value("session_id")) ++count;
-    // A small bounded per-session history, independent of command output tasks.
+    // A small bounded per-session history, independent of command output tasks
     if (count >= 32) return "QUESTION_LIMIT_REACHED";
     normalized["status"] = "pending";
     records.insert(id, normalized);
@@ -116,11 +116,11 @@ QString UserQuestion::ask(const QJsonObject &request) {
     popup->setAttribute(Qt::WA_DeleteOnClose);
     // Windows blocks background apps from stealing focus, and the client is
     // usually in the tray while the owner works elsewhere. Keep this question
-    // above other windows so it is actually seen; it closes on answer/decline.
+    // above other windows so it is actually seen; it closes on answer/decline
     popup->setWindowFlag(Qt::WindowStaysOnTopHint, true);
-    // Non-modal: the owner can still stop the session while the question waits.
+    // Non-modal: the owner can still stop the session while the question waits
     popup->setModal(false);
-    // Inherits the shared main-window QSS through the parent; no second skin.
+    // Inherits the shared main-window QSS through the parent; no second skin
 
     QScreen *screen = (owner->isVisible() && owner->screen()) ? owner->screen()
                                                              : QGuiApplication::screenAt(QCursor::pos());
@@ -131,7 +131,7 @@ QString UserQuestion::ask(const QJsonObject &request) {
 
     // Only the question and answers may scroll; the reply field and buttons
     // always stay visible. Ordinary questions need no scroll area at all, so
-    // the dialog stays compact instead of reserving an empty viewport.
+    // the dialog stays compact instead of reserving an empty viewport
     auto *body = new QWidget;
     body->setBackgroundRole(QPalette::Base);
     auto *layout = new QVBoxLayout(body);
@@ -149,17 +149,17 @@ QString UserQuestion::ask(const QJsonObject &request) {
         auto *choice = new ChoiceButton(text, body);
         choice->setObjectName(QStringLiteral("userQuestionOption%1").arg(i));
         // Enter belongs to the reply field only; an implicit default answer
-        // button would let a stray Enter pick the first option.
+        // button would let a stray Enter pick the first option
         choice->setAutoDefault(false);
         choice->setDefault(false);
-        // One click answers: these options are already answers from the Agent.
+        // One click answers: these options are already answers from the Agent
         connect(choice, &QPushButton::clicked, this, [this, text, i] {
             settle(QStringLiteral("answered"), QStringLiteral("option"), text, i);
         });
         layout->addWidget(choice);
     }
     // Absorb surplus height here, otherwise a single wrapped question label
-    // is stretched taller than its text and the dialog looks half empty.
+    // is stretched taller than its text and the dialog looks half empty
     layout->addStretch(1);
     popup->content()->addWidget(body, 1);
     popup->content()->addSpacing(4);
@@ -168,7 +168,7 @@ QString UserQuestion::ask(const QJsonObject &request) {
     edit->setObjectName("settingsField");
     edit->setAccessibleName(yiuk::i18n::text(QStringLiteral("直接输入回答"), QStringLiteral("Type your answer")));
     edit->setPlaceholderText(yiuk::i18n::text(QStringLiteral("输入你的回答…"), QStringLiteral("Type your answer…")));
-    edit->setMaxLength(2000);  // Unicode characters are validated below.
+    edit->setMaxLength(2000);  // Unicode characters are validated below
     popup->content()->addWidget(edit);
 
     auto *decline = popup->addButton(yiuk::i18n::text(QStringLiteral("暂不回答"), QStringLiteral("Decline")));
@@ -198,7 +198,7 @@ QString UserQuestion::ask(const QJsonObject &request) {
     popup->adjustSize();
     const int maxHeight = qMin(available.height() - 16, 620);
     if (popup->height() > maxHeight) {
-        // Extremely long question or six wrapped options: scroll the body only.
+        // Extremely long question or six wrapped options: scroll the body only
         popup->content()->removeWidget(body);
         auto *scroll = new QScrollArea(popup);
         scroll->setWidgetResizable(true);
@@ -210,15 +210,15 @@ QString UserQuestion::ask(const QJsonObject &request) {
         popup->setMaximumHeight(maxHeight);
         popup->adjustSize();
     }
-    popup->show();  // Asynchronous: no nested event loop, heartbeats keep running.
+    popup->show();  // Asynchronous: no nested event loop, heartbeats keep running
     // After the first layout pass the real content width is known; re-run the
-    // size pass so wrapped text uses that width instead of a stale minimum.
+    // size pass so wrapped text uses that width instead of a stale minimum
     popup->content()->invalidate();
     popup->adjustSize();
     const QRect host = owner->isVisible() ? owner->window()->frameGeometry() : QRect();
     const QPoint target = host.isValid() ? host.center() : available.center();
     // Windows adds an invisible resize border around frameless windows, so
-    // clamp the frame (not the client size) into the usable screen area.
+    // clamp the frame (not the client size) into the usable screen area
     const QRect frame = popup->frameGeometry();
     const QPoint frameOffset = frame.topLeft() - popup->geometry().topLeft();
     QRect placed(QPoint(), frame.size());

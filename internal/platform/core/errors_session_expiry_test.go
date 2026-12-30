@@ -8,7 +8,7 @@ import (
 	"agentremote/internal/platform/session"
 )
 
-// fakeLink 是一个只回答 Alive 的 Link，用来验证孤儿会话的映射分支。
+// fakeLink 是一个只回答 Alive 的 Link，用来验证孤儿会话的映射分支
 type fakeLink struct {
 	alive map[string]bool
 }
@@ -66,7 +66,7 @@ func TestSessionProtocolErrorOrphanedMapping(t *testing.T) {
 }
 
 // 会话错误码映射表：只有 ErrExpired 映射为 SESSION_EXPIRED 且提示 request_connection，
-// 其它错误保持既有错误码且不带重申请提示。
+// 其它错误保持既有错误码且不带重申请提示
 func TestSessionProtocolErrorMapping(t *testing.T) {
 	var service Service
 	cases := []struct {

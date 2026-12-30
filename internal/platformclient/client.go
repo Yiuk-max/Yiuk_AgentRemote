@@ -23,10 +23,10 @@ type Client struct {
 
 	// connectMu 只串行化“建连 + 认证”。请求本身不再互斥：
 	// 入站帧由 dispatchMessages 按 correlation_id 分发（见 dispatch.go），
-	// 并发工具调用不再互相阻塞（已修 TODO(薄弱点 #9)）。
+	// 并发工具调用不再互相阻塞（已修 TODO(薄弱点 #9)）
 	connectMu sync.Mutex
 
-	// pendingMu 保护 correlation_id → 等待通道。读写都很短，不参与 I/O。
+	// pendingMu 保护 correlation_id → 等待通道。读写都很短，不参与 I/O
 	pendingMu sync.Mutex
 	pending   map[string]chan protocol.Message
 
@@ -52,7 +52,7 @@ type Client struct {
 	pushedFetches   map[string]struct{}
 	cachedDevices   []protocol.DeviceInfo
 
-	// credentials 按设备码记忆最近一次已知的临时密码；nil 表示未启用持久化记忆。
+	// credentials 按设备码记忆最近一次已知的临时密码；nil 表示未启用持久化记忆
 	credentials *credentialStore
 }
 
@@ -71,13 +71,13 @@ func (c *Client) Close() error {
 	return nil
 }
 
-// toolHandler 是后端对单个工具的实现：拿原始 JSON 参数，返回结构化结果或业务错误。
+// toolHandler 是后端对单个工具的实现：拿原始 JSON 参数，返回结构化结果或业务错误
 type toolHandler func(ctx context.Context, input json.RawMessage) (any, error)
 
-// Invoke 按工具名称分发调用。
+// Invoke 按工具名称分发调用
 //
 // 分发走注册表而不是 switch：新增工具时只需要在 toolHandlers 里加一行，
-// TestEveryBackendToolHasAHandler 会检查「目录里有、这里没有」的漏项。
+// TestEveryBackendToolHasAHandler 会检查「目录里有、这里没有」的漏项
 func (c *Client) Invoke(ctx context.Context, request agenttools.Request) (any, error) {
 	handler, ok := c.toolHandlers[request.Name]
 	if !ok {
@@ -87,7 +87,7 @@ func (c *Client) Invoke(ctx context.Context, request agenttools.Request) (any, e
 }
 
 // newToolHandlers 把工具名映射到具体实现。两个询问工具共用 handleQuestion，
-// 由请求里的 Name 区分 ask_user 与 get_user_reply。
+// 由请求里的 Name 区分 ask_user 与 get_user_reply
 func (c *Client) newToolHandlers() map[string]toolHandler {
 	handlers := map[string]toolHandler{
 		agenttools.ListDevices: func(ctx context.Context, _ json.RawMessage) (any, error) {
@@ -107,7 +107,7 @@ func (c *Client) newToolHandlers() map[string]toolHandler {
 		agenttools.CancelCommand:     c.handleCancelCommand,
 		agenttools.CloseSession:      c.handleCloseSession,
 	}
-	// 询问类工具要带上自己的名字，让 handleQuestion 知道该发哪种帧。
+	// 询问类工具要带上自己的名字，让 handleQuestion 知道该发哪种帧
 	for _, name := range []string{agenttools.AskUser, agenttools.GetUserReply} {
 		toolName := name
 		handlers[toolName] = func(ctx context.Context, input json.RawMessage) (any, error) {
@@ -117,7 +117,7 @@ func (c *Client) newToolHandlers() map[string]toolHandler {
 	return handlers
 }
 
-// decodeArguments 解析工具原始 JSON 参数，统一返回 INVALID_ARGUMENT。
+// decodeArguments 解析工具原始 JSON 参数，统一返回 INVALID_ARGUMENT
 func decodeArguments(raw json.RawMessage, out any) error {
 	if err := json.Unmarshal(raw, out); err != nil {
 		return &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
@@ -125,21 +125,21 @@ func decodeArguments(raw json.RawMessage, out any) error {
 	return nil
 }
 
-// sendRequest 使用客户端配置的默认超时发送请求，并等待匹配的响应。
+// sendRequest 使用客户端配置的默认超时发送请求，并等待匹配的响应
 func (c *Client) sendRequest(ctx context.Context, request protocol.Message, matchesResponse func(protocol.Message) bool) (protocol.Message, error) {
 	return c.sendRequestWithTimeout(ctx, request, matchesResponse, time.Duration(c.config.TimeoutSeconds)*time.Second)
 }
 
-// sendRequestWithTimeout 使用指定超时发送请求，并等待匹配的响应。
+// sendRequestWithTimeout 使用指定超时发送请求，并等待匹配的响应
 func (c *Client) sendRequestWithTimeout(ctx context.Context, request protocol.Message, matchesResponse func(protocol.Message) bool, timeout time.Duration) (protocol.Message, error) {
 	return c.sendStreamingRequest(ctx, request, nil, matchesResponse, timeout)
 }
 
-// sendStreamingRequest 发送请求及可选的后续数据帧，然后等待同一 correlation_id 下匹配的响应。
+// sendStreamingRequest 发送请求及可选的后续数据帧，然后等待同一 correlation_id 下匹配的响应
 //
 // 等待只是“在自己那条通道上收帧”：并发调用各自登记一个 correlation_id，
-// 由 dispatchMessages 统一分发，因此一个长请求不会阻塞另一个请求。
-// 写帧仍由 writeMu 串行（协议要求单连接严格有序）。
+// 由 dispatchMessages 统一分发，因此一个长请求不会阻塞另一个请求
+// 写帧仍由 writeMu 串行（协议要求单连接严格有序）
 func (c *Client) sendStreamingRequest(ctx context.Context, request protocol.Message, sendFrames func(sendFrame func(protocol.Message) error) error, matchesResponse func(protocol.Message) bool, timeout time.Duration) (protocol.Message, error) {
 	if err := c.connectIfNeeded(); err != nil {
 		return protocol.Message{}, err
@@ -156,7 +156,7 @@ func (c *Client) sendStreamingRequest(ctx context.Context, request protocol.Mess
 	request.BusinessType = protocol.BusinessAgentAssist
 	request.CorrelationID = correlationID
 
-	// 先登记再写：否则响应可能先到而被当作“没有等待者”丢弃。
+	// 先登记再写：否则响应可能先到而被当作“没有等待者”丢弃
 	responses := c.registerPending(correlationID)
 	defer c.unregisterPending(correlationID, responses)
 
@@ -193,11 +193,11 @@ func (c *Client) sendStreamingRequest(ctx context.Context, request protocol.Mess
 				}
 				toolErr := &agenttools.Error{Code: code, Message: message.Message}
 				if code == "SESSION_EXPIRED" {
-					// 过期不可通过重放原操作恢复：提示重新申请会话，不自动重试。
+					// 过期不可通过重放原操作恢复：提示重新申请会话，不自动重试
 					toolErr.Hint = "session has expired; call request_connection to start a new session (do not retry the same session)"
 				}
 				if code == "SESSION_ORPHANED" {
-					// 会话归属上一连接时，提示可选的恢复路径。
+					// 会话归属上一连接时，提示可选的恢复路径
 					toolErr.Hint = "the session belongs to a previous connection; call list_sessions and takeover_session when using the same MCP recovery identity, otherwise close it or request a new session"
 				}
 				return message, toolErr

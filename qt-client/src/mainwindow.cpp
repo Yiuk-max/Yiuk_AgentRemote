@@ -260,7 +260,7 @@ void MainWindow::refreshTrayMenu() {
 
 
 void MainWindow::setupSystemTray() {
-    // Use pre-rendered small sizes: no SVG plugin is needed for the tray icon.
+    // Use pre-rendered small sizes: no SVG plugin is needed for the tray icon
     trayIcon = new QSystemTrayIcon(QIcon(QStringLiteral(":/icons/tray.ico")), this);
     trayIcon->setToolTip("Yiuk Device Assist");
     auto *menu = new QMenu(this);
@@ -333,8 +333,8 @@ void MainWindow::showMainWindow() {
     if (hwnd != nullptr) {
         if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
         ShowWindow(hwnd, SW_SHOW);
-        // 前台锁：从另一个进程/后台唤起时，直接 SetForegroundWindow 可能被 Windows 拒绝。
-        // 临时关联当前前台线程，并用一次 topmost 切换把窗口可靠地带到最前面。
+        // 前台锁：从另一个进程/后台唤起时，直接 SetForegroundWindow 可能被 Windows 拒绝
+        // 临时关联当前前台线程，并用一次 topmost 切换把窗口可靠地带到最前面
         const HWND foreground = GetForegroundWindow();
         const DWORD foregroundThread = foreground ? GetWindowThreadProcessId(foreground, nullptr) : 0;
         const DWORD currentThread = GetCurrentThreadId();
@@ -346,7 +346,7 @@ void MainWindow::showMainWindow() {
         SetForegroundWindow(hwnd);
         if (GetForegroundWindow() != hwnd) {
             // 新版 Windows 的前台锁仍可能拦住 SetForegroundWindow；
-            // 模拟一次 Alt 轻敲后重试，这是不抢占其他应用焦点的常规做法。
+            // 模拟一次 Alt 轻敲后重试，这是不抢占其他应用焦点的常规做法
             INPUT altDown{};
             altDown.type = INPUT_KEYBOARD;
             altDown.ki.wVk = VK_MENU;
@@ -388,7 +388,7 @@ QString MainWindow::loadOrCreateDeviceCode() {
 
 
 // 设备码写回 identity.json。saveYiukIdentity 做读-改-写，所以这里不会
-// 弄丢临时密码、password_version 等其它字段。
+// 弄丢临时密码、password_version 等其它字段
 bool MainWindow::saveDeviceCode(const QString &digits) {
     if (digits.size() != 9) return false;
     return saveYiukIdentity(QJsonObject{{"device_id", digits}});
@@ -689,7 +689,7 @@ QString MainWindow::deviceId() const {
 
 // 服务端在“设备码与本机凭据不匹配”时会重新分配设备码（撞码、克隆的配置、
 // 本地凭据损坏都会走这条路），这里需要落盘并告知用户，否则心跳和后续
-// 会话会继续使用旧码。
+// 会话会继续使用旧码
 void MainWindow::onDeviceCodeAssigned(const QString &assignedId) {
     QString digits;
     for (const QChar ch : assignedId)

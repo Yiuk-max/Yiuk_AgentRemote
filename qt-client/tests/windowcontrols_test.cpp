@@ -1,4 +1,4 @@
-// No keyboard, pointer, foreground changes or external applications. UIA targets only this fixture.
+// No keyboard, pointer, foreground changes or external applications. UIA targets only this fixture
 #include "vision/visionservice.h"
 #include <QGuiApplication>
 #include <QFileInfo>
@@ -181,7 +181,7 @@ int test(HWND win) {
     auto sendWheel = [&](QString session = "a") {
         return ui.scroll(session, scroll, &cancel, &result, &code, &msg);
     };
-    CHECK(!sendWheel() && code == "INVALID_ARGUMENT"); // No image for these coordinates.
+    CHECK(!sendWheel() && code == "INVALID_ARGUMENT"); // No image for these coordinates
     args = request;
     args["max_width"] = 320;
     CHECK(service.captureWindow("a", args, &cancel, &result, &code, &msg));
@@ -198,7 +198,7 @@ int test(HWND win) {
     CHECK(!sendWheel() && code == "INVALID_ARGUMENT" && wheelY == 0);
     scroll["x"] = 300;
     CHECK(sendWheel() && result["delivered"].toBool() && wheelY == -240);
-    // scroll 不消费快照：同一 snapshot_id 可以再次滚动（见 catalog.Scroll 契约）。
+    // scroll 不消费快照：同一 snapshot_id 可以再次滚动（见 catalog.Scroll 契约）
     CHECK(sendWheel() && result["delivered"].toBool() && wheelY == -480);
     args["annotate"] = false;
     CHECK(service.captureWindow("a", args, &cancel, &result, &code, &msg));
@@ -228,7 +228,7 @@ int test(HWND win) {
     auto state = request;
     state["action"] = "minimize";
     CHECK(manage(state) && result["verified"].toBool());
-    // 最小化窗口仍可读取 UIA；只有请求窗口图时才报 WINDOW_MINIMIZED。
+    // 最小化窗口仍可读取 UIA；只有请求窗口图时才报 WINDOW_MINIMIZED
     CHECK(inspect(request));
     QImage minimizedImage;
     CHECK(!ui.capture("a", request, &cancel, &result, &minimizedImage, &code, &msg) && code == "WINDOW_MINIMIZED");
@@ -273,7 +273,7 @@ int main(int argc, char **argv) {
     std::thread gui(createFixture, std::move(ready));
     const HWND window = handle.get();
     // A separate MCP/Qt process can exercise this exact surface. Report observations only;
-    // no outside HWNDs, credentials or desktop contents are read by this mode.
+    // no outside HWNDs, credentials or desktop contents are read by this mode
     int status = 1;
     if (window && app.arguments().contains("--fixture")) {
         std::printf("%llu\n", static_cast<unsigned long long>(quintptr(window)));

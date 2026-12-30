@@ -1,5 +1,5 @@
-// Opt-in end-to-end harness: real MainWindow + real question UI and transport.
-// Isolate LOCALAPPDATA before launching; the Go test uses a temporary directory.
+// Opt-in end-to-end harness: real MainWindow + real question UI and transport
+// Isolate LOCALAPPDATA before launching; the Go test uses a temporary directory
 #include "mainwindow.h"
 #include "nativeops.h"
 #include "yiukdialog.h"
@@ -40,7 +40,7 @@ QPushButton *buttonWithText(QWidget *root, const QString &text) {
 }
 
 // 拖动验收专用：只在自己的窗口上统计真实鼠标事件（down/move-with-left/up），
-// 不把坐标当作物理坐标——物理坐标由 Win32 GetCursorPos 另行回报。
+// 不把坐标当作物理坐标——物理坐标由 Win32 GetCursorPos 另行回报
 struct DragStats {
     int down = 0;
     int move = 0;
@@ -84,8 +84,8 @@ private:
 
 #ifdef Q_OS_WIN
 namespace {
-// 后台进程无法直接抢前台：附加到当前前台线程再 SetForegroundWindow 才可靠。
-// 这是测试程序专用，产品代码不应这样做。
+// 后台进程无法直接抢前台：附加到当前前台线程再 SetForegroundWindow 才可靠
+// 这是测试程序专用，产品代码不应这样做
 void forceForeground(HWND hwnd) {
     if (!hwnd) return;
     HWND foreground = GetForegroundWindow();
@@ -116,10 +116,10 @@ int main(int argc, char **argv) {
     palette.setColor(QPalette::Highlight, QColor("#1479ed"));
     app.setPalette(palette);
     // Same DPAPI storage and identity loading as the shipped executable, but
-    // under the test's temporary LOCALAPPDATA. No production credentials touched.
+    // under the test's temporary LOCALAPPDATA. No production credentials touched
     const QString playerPassword = qEnvironmentVariable("YIUK_PLATFORM_PASSWORD");
     // An empty address selects the production default in MainWindow. Use a non-routable
-    // test port instead: connectToPlatform rejects port zero before creating a socket.
+    // test port instead: connectToPlatform rejects port zero before creating a socket
     QString testAddress = qEnvironmentVariable("YIUK_PLATFORM_ADDRESS").trimmed();
     if (testAddress.isEmpty())
         testAddress = QStringLiteral("127.0.0.1:0");
@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
         {"temporary_password", SecureStore::protect("0123456789abcdef0123456789abcdef")},
         {"tls", false}});
     MainWindow window;
-    // Deliberately keep the main window hidden, to exercise tray-resident use.
+    // Deliberately keep the main window hidden, to exercise tray-resident use
     auto *device = window.findChild<PlatformClient *>();
     auto *questions = window.findChild<UserQuestion *>();
     if (!device || !questions) return 1;
@@ -151,9 +151,9 @@ int main(int argc, char **argv) {
     }
 
     if (app.arguments().contains(QStringLiteral("--desktop"))) {
-        // Foreground test surface for press_keys / type_text / move_mouse.
+        // Foreground test surface for press_keys / type_text / move_mouse
         // The Go test skips unless this window reports itself active, so a
-        // stray keystroke can never land in somebody else's application.
+        // stray keystroke can never land in somebody else's application
         auto *surface = new QWidget;
         surface->setWindowTitle(QStringLiteral("Yiuk Desktop Test"));
         surface->resize(520, 160);
@@ -166,7 +166,7 @@ int main(int argc, char **argv) {
         edit->setStyleSheet("QLineEdit { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 8px; font-size: 14px; }");
         surfaceLayout->addWidget(edit);
         // 一个点得动的按钮 + 会变的标签：用来验证 click 是否真的落地，
-        // 以及 detect_change 能不能看出“画面变了”。
+        // 以及 detect_change 能不能看出“画面变了”
         auto *label = new QLabel(QStringLiteral("点击次数：0"));
         label->setObjectName("desktopLabel");
         surfaceLayout->addWidget(label);
@@ -202,7 +202,7 @@ int main(int argc, char **argv) {
         QTimer housekeeping;
         housekeeping.setInterval(120);
         QObject::connect(&housekeeping, &QTimer::timeout, &app, [&] {
-            // Auto-approve the local bridge session the test requests.
+            // Auto-approve the local bridge session the test requests
             for (auto *button : window.findChildren<QPushButton *>())
                 if (button->text() == QStringLiteral("批准")) { button->click(); break; }
 #ifdef Q_OS_WIN
@@ -254,7 +254,7 @@ int main(int argc, char **argv) {
     if (app.arguments().contains(QStringLiteral("--drag"))) {
         // 真实 MainWindow + 真实 native dispatcher 的拖动验收窗口。拖动落点只在本
         // fixture 自己的两个窗口上，绝不落到无关应用。物理坐标由 Win32 GetCursorPos
-        // 另行回报（status），不把 Qt 逻辑坐标直接当物理。
+        // 另行回报（status），不把 Qt 逻辑坐标直接当物理
         DragStats stats;
         bool switchAfterDown = false;
 #ifdef Q_OS_WIN
@@ -292,7 +292,7 @@ int main(int argc, char **argv) {
             }
         };
 
-        // 两个窗口明确分开放置，避免 secondary 挡住 primary 的拖动区域。
+        // 两个窗口明确分开放置，避免 secondary 挡住 primary 的拖动区域
         surface->move(160, 140);
         secondary->move(860, 140);
         surface->show();
@@ -422,7 +422,7 @@ int main(int argc, char **argv) {
     });
     QObject::connect(device, &PlatformClient::userQuestionRequested, &app, [&](const QJsonObject &request) {
         output({{"shown", true}, {"request_id", request.value("request_id")}});
-        // Repeated delivery must reuse the same pending window, never stack.
+        // Repeated delivery must reuse the same pending window, never stack
         if (!questions->ask(request).isEmpty()) { output({{"error", "duplicate request rejected"}}); app.exit(12); return; }
         auto other = request;
         other["request_id"] = "concurrent-question";
@@ -435,7 +435,7 @@ int main(int argc, char **argv) {
         const auto requestId = request.value("request_id").toString();
         const auto sessionId = request.value("session_id").toString();
         QTimer::singleShot(80, questions, [&, mode, requestId, sessionId] {
-            // A stop-session request may dismiss the UI before automation runs.
+            // A stop-session request may dismiss the UI before automation runs
             if (questions->result(sessionId, requestId).value("status").toString() != "pending") return;
             YiukDialog *popup = activeQuestion();
             if (!popup) { output({{"error", "window missing"}}); app.exit(3); return; }
@@ -459,7 +459,7 @@ int main(int argc, char **argv) {
                 QApplication::sendEvent(popup, &escape);
                 return;
             }
-            // Enter in an empty input must not answer with the first option.
+            // Enter in an empty input must not answer with the first option
             QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
             QApplication::sendEvent(edit, &enter);
             if (questions->result(sessionId, requestId).value("status").toString() != "pending") { output({{"error", "Enter submitted an empty answer"}}); app.exit(8); return; }

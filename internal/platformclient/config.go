@@ -20,7 +20,7 @@ const configFileName = "platform-client.json"
 const minOperatorPasswordLen = 8
 
 // DefaultOperatorPassword 是内置玩家密码：用户只需要在客户端填写服务器地址，
-// platform-client.json 可以只写 address（玩家密码缺省时用这个默认值）。
+// platform-client.json 可以只写 address（玩家密码缺省时用这个默认值）
 const DefaultOperatorPassword = "Yiuk29564"
 
 // 心跳默认值：操作端连接在工具调用之间处于空闲状态；平台会在连接静默超过 heartbeat_timeout_sec（默认 45 秒）后将其关闭，因此心跳应在此期限内发送
@@ -46,10 +46,10 @@ type Config struct {
 	// 默认值为 15 秒，且不能小于 1 秒
 	HeartbeatIntervalSeconds int `json:"heartbeat_interval_seconds,omitempty"`
 	// OperatorIdentity is a local bearer recovery credential. It is persisted
-	// separately from the shared platform password and never written to logs.
+	// separately from the shared platform password and never written to logs
 	OperatorIdentity string `json:"-"`
 	// CredentialStorePath 是自动记忆设备临时密码的本地文件路径，只由 MCP 进程设置，
-	// 不参与配置文件 JSON 反序列化。为空表示不启用密码记忆（测试里的内存配置）。
+	// 不参与配置文件 JSON 反序列化。为空表示不启用密码记忆（测试里的内存配置）
 	CredentialStorePath string `json:"-"`
 }
 
@@ -78,7 +78,7 @@ func NewFromUserConfig() (*Client, error) {
 		return nil, fmt.Errorf("load operator recovery identity: %w", err)
 	}
 	config.OperatorIdentity = identity
-	// 设备临时密码缓存与 platform-client.json 放在同一目录，跟随绿色版/用户目录规则。
+	// 设备临时密码缓存与 platform-client.json 放在同一目录，跟随绿色版/用户目录规则
 	config.CredentialStorePath = filepath.Join(filepath.Dir(path), credentialFileName)
 	return New(config)
 }
@@ -96,7 +96,7 @@ func loadOrCreateOperatorIdentity(directory string) (string, error) {
 		if json.Unmarshal(data, &stored) == nil {
 			identity = stored.Identity
 		} else {
-			// Accept the original raw-hex format if an early client created it.
+			// Accept the original raw-hex format if an early client created it
 			identity = strings.TrimSpace(string(data))
 		}
 		if decoded, decodeErr := hex.DecodeString(identity); decodeErr == nil && len(decoded) == 32 {

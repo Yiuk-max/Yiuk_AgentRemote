@@ -35,16 +35,16 @@ type WebSocketListener struct {
 	maxBytes int
 }
 
-// DialWebSocket 主动连接 WebSocket 服务端。
-// address 支持 ws://、wss://、tls://、tcp:// 以及 host:port 格式。
-// tlsConfig 用于配置 TLS，例如证书校验、客户端证书等。
+// DialWebSocket 主动连接 WebSocket 服务端
+// address 支持 ws://、wss://、tls://、tcp:// 以及 host:port 格式
+// tlsConfig 用于配置 TLS，例如证书校验、客户端证书等
 func DialWebSocket(address string, tlsConfig *tls.Config) (Conn, error) {
 	scheme := "ws"
 	if tlsConfig != nil || strings.HasPrefix(address, "tls://") || strings.HasPrefix(address, "tcp://") || strings.HasPrefix(address, "wss://") {
 		scheme = "wss" //有配置加密，走加密
 	}
 	var u url.URL
-	// 如果地址已经包含 ws:// 或 wss://，直接解析 URL。
+	// 如果地址已经包含 ws:// 或 wss://，直接解析 URL
 	if strings.HasPrefix(address, "ws://") || strings.HasPrefix(address, "wss://") {
 		parsed, err := url.Parse(address)
 		if err != nil {
@@ -81,10 +81,10 @@ func ListenWebSocket(address, certFile, keyFile string, allowInsecure bool, maxB
 	return ServeWebSocketListener(ln, maxBytes), nil
 }
 
-// ServeWebSocketListener 将一个普通 TCP Listener 包装成 WebSocket Listener。
-// 外部通过 Accept 获取已经完成 WebSocket 握手的连接。
-// ln：底层 TCP Listener。
-// maxBytes：单条 WebSocket 消息允许的最大字节数。
+// ServeWebSocketListener 将一个普通 TCP Listener 包装成 WebSocket Listener
+// 外部通过 Accept 获取已经完成 WebSocket 握手的连接
+// ln：底层 TCP Listener
+// maxBytes：单条 WebSocket 消息允许的最大字节数
 func ServeWebSocketListener(ln net.Listener, maxBytes int) *WebSocketListener {
 	if maxBytes <= 0 {
 		maxBytes = protocol.DefaultMaxMessageBytes

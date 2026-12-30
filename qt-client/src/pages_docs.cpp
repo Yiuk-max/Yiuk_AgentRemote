@@ -97,8 +97,8 @@ QWidget *MainWindow::createDocsPage() {
         QVBoxLayout *c = nullptr;
         auto *card = makeDocSection(yiuk::i18n::text(QStringLiteral("接入 AI 助手（MCP）"), QStringLiteral("Connect Your AI Agent (MCP)")), &c);
         c->addWidget(docText(yiuk::i18n::text(
-            QStringLiteral("点下面的按钮复制安装提示词，发给支持 MCP 的 AI 工具（如 Claude、Cursor 等），它会根据提示词里的软件安装位置、配置文件与文档说明（AGENTS.md、AGENT_GUIDE.md、platform-client.json）自动帮你配好。请不要把 yiuk-mcp.exe 单独挪走，保持它在软件安装目录里即可。"),
-            QStringLiteral("Click the button below to copy the setup prompt and send it to an MCP-compatible AI tool (such as Claude or Cursor). It will automatically configure the server using the installation path, config file, and docs (AGENTS.md, AGENT_GUIDE.md, platform-client.json). Keep yiuk-mcp.exe inside the installation directory."))));
+            QStringLiteral("点下面的按钮复制安装提示词，发给支持 MCP 的 AI 工具（如 Claude、Cursor 等），它会根据提示词里的软件安装位置、配置文件与文档说明（AGENT.md、AGENT_GUIDE.md、platform-client.json）自动帮你配好。请不要把 yiuk-mcp.exe 单独挪走，保持它在软件安装目录里即可。"),
+            QStringLiteral("Click the button below to copy the setup prompt and send it to an MCP-compatible AI tool (such as Claude or Cursor). It will automatically configure the server using the installation path, config file, and docs (AGENT.md, AGENT_GUIDE.md, platform-client.json). Keep yiuk-mcp.exe inside the installation directory."))));
 
         auto *actions = new QHBoxLayout;
         actions->setContentsMargins(0, 2, 0, 0);

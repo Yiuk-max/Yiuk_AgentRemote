@@ -11,7 +11,7 @@ import (
 
 // 命令任务、request_id 幂等、输出字节预算、deadline、游标分页
 
-// Status 是 jobs.Status 的别名：状态集合与终态判定由 jobs 包统一维护。
+// Status 是 jobs.Status 的别名：状态集合与终态判定由 jobs 包统一维护
 type Status = jobs.Status
 
 const (
@@ -24,7 +24,7 @@ const (
 	StatusResultUnknown = jobs.StatusResultUnknown
 )
 
-// Stream names.
+// Stream names
 const (
 	StreamStdout = "stdout"
 	StreamStderr = "stderr"
@@ -82,9 +82,9 @@ type Manager struct {
 	now                func() time.Time
 }
 
-// NewManager 创建一个任务管理器。
+// NewManager 创建一个任务管理器
 // maxOutputBytes 是每个任务的 stdout 和 stderr 总字节预算；
-// maxTasksPerSession 限制同时排队或运行的任务数。
+// maxTasksPerSession 限制同时排队或运行的任务数
 func NewManager(maxOutputBytes, maxTasksPerSession int) *Manager {
 	return newManager(maxOutputBytes, maxTasksPerSession, time.Now)
 }
@@ -114,7 +114,7 @@ func (m *Manager) Start(sessionID, requestID string, timeout time.Duration) (*Ta
 		return existing.clone(), false, nil
 	}
 	unfinishedTaskCount := 0
-	// 统计该会话尚未结束的任务。
+	// 统计该会话尚未结束的任务
 	for _, commandTask := range m.tasks {
 		if commandTask.SessionID == sessionID && !commandTask.Status.Terminal() {
 			unfinishedTaskCount++
@@ -146,7 +146,7 @@ func (m *Manager) AppendOutput(sessionID, requestID, stream, data string) (*Task
 }
 
 // AppendOutputDetailed 额外返回本次是否实际写入了新分块，以及是否首次进入截断状态，
-// 避免截断后调用方重复下发上一帧（薄弱点 #8）。
+// 避免截断后调用方重复下发上一帧（薄弱点 #8）
 func (m *Manager) AppendOutputDetailed(sessionID, requestID, stream, data string) (*Task, bool, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -202,7 +202,7 @@ func (m *Manager) Finish(sessionID, requestID string, status Status, exitCode *i
 	return commandTask.clone(), nil
 }
 
-// RequestCancel 标记取消请求；排队任务立即取消，运行中的任务等待设备确认。
+// RequestCancel 标记取消请求；排队任务立即取消，运行中的任务等待设备确认
 func (m *Manager) RequestCancel(sessionID, requestID string) (*Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -232,7 +232,7 @@ func (m *Manager) Get(sessionID, requestID string) (*Task, bool) {
 	return commandTask.clone(), true
 }
 
-// CountUnfinishedBySession 返回该会话尚未结束的任务数。
+// CountUnfinishedBySession 返回该会话尚未结束的任务数
 func (m *Manager) CountUnfinishedBySession(sessionID string) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -245,7 +245,7 @@ func (m *Manager) CountUnfinishedBySession(sessionID string) int {
 	return count
 }
 
-// FinishSession 会切换某个会话的每个实时任务。
+// FinishSession 会切换某个会话的每个实时任务
 // finishStatus 用于本地结果已知的任务（例如在所有者停止后被取消）；
 // 否则，对于不明确的断开情况则使用 result_unknown
 func (m *Manager) FinishSession(sessionID string, finishStatus Status) []*Task {
@@ -294,17 +294,17 @@ type ResultView struct {
 	NextCursor int
 }
 
-// DefaultResultPageBytes 是单次 ResultFromCursor 的默认字节预算（为 256 KiB 协议帧留出 JSON 转义余量）。
+// DefaultResultPageBytes 是单次 ResultFromCursor 的默认字节预算（为 256 KiB 协议帧留出 JSON 转义余量）
 const DefaultResultPageBytes = 128 << 10
 
-// ResultFromCursor 返回游标开始处的有界输出块切片及任务快照。
-// 游标是块索引，不是字节偏移量。
+// ResultFromCursor 返回游标开始处的有界输出块切片及任务快照
+// 游标是块索引，不是字节偏移量
 func (m *Manager) ResultFromCursor(sessionID, requestID string, cursor int) (*ResultView, error) {
 	return m.ResultFromCursorBudget(sessionID, requestID, cursor, DefaultResultPageBytes)
 }
 
-// ResultFromCursorBudget 按字节预算切页返回游标开始处的输出块（薄弱点 #3）。
-// 只要仍有未读分块就至少返回一个分块，保证分页单调前进。
+// ResultFromCursorBudget 按字节预算切页返回游标开始处的输出块（薄弱点 #3）
+// 只要仍有未读分块就至少返回一个分块，保证分页单调前进
 func (m *Manager) ResultFromCursorBudget(sessionID, requestID string, cursor, maxBytes int) (*ResultView, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -335,16 +335,16 @@ func (m *Manager) ResultFromCursorBudget(sessionID, requestID string, cursor, ma
 	return &ResultView{Task: commandTask.clone(), Chunks: chunks, NextCursor: end}, nil
 }
 
-// minReapAge 是「输出字节超上限」时允许淘汰的最短终态年龄。
-// 留着这一分针，避免刚返回的结果因为总量超限被立刻删掉。
+// minReapAge 是「输出字节超上限」时允许淘汰的最短终态年龄
+// 留着这一分针，避免刚返回的结果因为总量超限被立刻删掉
 const minReapAge = time.Minute
 
-// Reap 回收终态任务记录。
+// Reap 回收终态任务记录
 //
 // 两个维度：先进按保留时长删，再按保留下来的输出字节上限，从最老的终态任务
-// 开始淘汰。只动终态任务，运行中的永远不会被回收。
-// 回收后，被删掉的 request_id 可以重新使用（幂等只保证在保留期内）。
-// 返回 (按时间回收数, 按字节回收数)。
+// 开始淘汰。只动终态任务，运行中的永远不会被回收
+// 回收后，被删掉的 request_id 可以重新使用（幂等只保证在保留期内）
+// 返回 (按时间回收数, 按字节回收数)
 func (m *Manager) Reap(retain time.Duration, maxRetainedOutputBytes int) (int, int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

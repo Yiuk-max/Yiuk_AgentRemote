@@ -28,7 +28,7 @@ import (
 //   - 路由查不到且没有兜底地址时，投递必须失败（不能假装送到了）
 //   - 连接关闭后，连接与设备路由都要被清掉
 
-// 不需要 Redis 的场景下，路由查不到就必须报错，而不是当成投递成功。
+// 不需要 Redis 的场景下，路由查不到就必须报错，而不是当成投递成功
 type missingResolver struct{}
 
 func (missingResolver) ResolveConn(ctx context.Context, connectionID string) (registry.ConnRoute, error) {
@@ -40,7 +40,7 @@ func (missingResolver) ResolveGateway(ctx context.Context, gatewayID string) (re
 }
 
 func TestRouterLinkWithoutRoute(t *testing.T) {
-	// 没有兜底地址：路由不存在时不能投递。
+	// 没有兜底地址：路由不存在时不能投递
 	link := edge.NewRouterLink(missingResolver{}, "")
 	if err := link.Deliver("conn-missing", []byte(`{"type":"ping"}`)); !errors.Is(err, core.ErrNoRoute) {
 		t.Fatalf("deliver without route = %v, want ErrNoRoute", err)
@@ -50,7 +50,7 @@ func TestRouterLinkWithoutRoute(t *testing.T) {
 	}
 
 	// 有兜底地址时不是 ErrNoRoute：它会真的去试那个地址（这里地址是空的，
-	// 所以只断言“不是路由缺失”，不断言具体错误）。
+	// 所以只断言“不是路由缺失”，不断言具体错误）
 	fallbackLink := edge.NewRouterLink(missingResolver{}, "127.0.0.1:1")
 	if err := fallbackLink.Deliver("conn-missing", []byte(`{"type":"ping"}`)); errors.Is(err, core.ErrNoRoute) {
 		t.Fatal("with a fallback address the delivery must be attempted, not rejected as unroutable")
@@ -78,7 +78,7 @@ func TestTwoProcessFlowViaRedisRoutes(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	// 网关把自己的 Push 地址登记进 Redis，core 靠它来投递；
-	// 所以要先拿到实际端口，再创建网关。
+	// 所以要先拿到实际端口，再创建网关
 	pushListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestTwoProcessFlowViaRedisRoutes(t *testing.T) {
 	edgepb.RegisterPushServer(pushServer, edge.NewPushServer(gw))
 	go func() { _ = pushServer.Serve(pushListener) }()
 
-	// 不给兜底地址：所有投递都必须真的经过 Redis 路由。
+	// 不给兜底地址：所有投递都必须真的经过 Redis 路由
 	service := core.New(cfg, logger, edge.NewRouterLink(routes, ""))
 
 	coreListener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -129,11 +129,11 @@ func TestTwoProcessFlowViaRedisRoutes(t *testing.T) {
 	operator, operatorID := dialAndAuthenticate(t, address)
 	device, deviceConnID := dialAndAuthenticate(t, address)
 
-	// 网关登记了存活键。
+	// 网关登记了存活键
 	if _, err := routes.ResolveGateway(ctx, cfg.GatewayID); err != nil {
 		t.Fatalf("gateway route missing after start: %v", err)
 	}
-	// 两条连接都登记了归属。
+	// 两条连接都登记了归属
 	for _, connectionID := range []string{operatorID, deviceConnID} {
 		if _, err := routes.ResolveConn(ctx, connectionID); err != nil {
 			t.Fatalf("connection route missing for %s: %v", connectionID, err)
@@ -152,7 +152,7 @@ func TestTwoProcessFlowViaRedisRoutes(t *testing.T) {
 		t.Fatalf("device_id = %q, want %q", registered.DeviceID, testDeviceID)
 	}
 	// 设备路由指向这条设备连接。网关是在把回应写回客户端之后才登记设备路由的，
-	// 所以这里要轮询等一下，不能假设“收到回应 == 路由已就绪”。
+	// 所以这里要轮询等一下，不能假设“收到回应 == 路由已就绪”
 	var deviceRoute registry.DeviceRoute
 	waitFor(t, "device route registration", func() bool {
 		route, err := routes.ResolveDevice(ctx, testDeviceID)
@@ -166,7 +166,7 @@ func TestTwoProcessFlowViaRedisRoutes(t *testing.T) {
 		t.Fatalf("device route = %+v", deviceRoute)
 	}
 
-	// 直接模式申请会话：core 必须靠路由 + Alive 确认设备连接还在。
+	// 直接模式申请会话：core 必须靠路由 + Alive 确认设备连接还在
 	operator.send(protocol.Message{
 		Type:              protocol.TypeRequestSession,
 		DeviceID:          testDeviceID,
@@ -179,7 +179,7 @@ func TestTwoProcessFlowViaRedisRoutes(t *testing.T) {
 	}
 	device.expect(protocol.TypeSessionStatus)
 
-	// 命令往返都要经过路由投递。
+	// 命令往返都要经过路由投递
 	operator.send(protocol.Message{
 		Type:      protocol.TypeExecuteCommand,
 		SessionID: created.SessionID,
@@ -193,7 +193,7 @@ func TestTwoProcessFlowViaRedisRoutes(t *testing.T) {
 		t.Fatalf("command status = %q", result.Status)
 	}
 
-	// 设备断线：连接路由和设备路由都要被清掉，会话要中断。
+	// 设备断线：连接路由和设备路由都要被清掉，会话要中断
 	_ = device.conn.Close()
 	if interrupted := operator.expect(protocol.TypeSessionStatus); interrupted.Status != protocol.StatusInterrupted {
 		t.Fatalf("session status after device disconnect = %q", interrupted.Status)
@@ -208,7 +208,7 @@ func TestTwoProcessFlowViaRedisRoutes(t *testing.T) {
 	})
 }
 
-// dialAndAuthenticate 连上网关并完成 player 认证，返回客户端与它的连接 ID。
+// dialAndAuthenticate 连上网关并完成 player 认证，返回客户端与它的连接 ID
 func dialAndAuthenticate(t *testing.T, address string) (*testClient, string) {
 	t.Helper()
 	conn, _, err := websocket.DefaultDialer.Dial(address, nil)
@@ -225,7 +225,7 @@ func dialAndAuthenticate(t *testing.T, address string) (*testClient, string) {
 	return client, authenticated.ConnectionID
 }
 
-// waitFor 轮询等待一个条件成立，最多 2 秒。
+// waitFor 轮询等待一个条件成立，最多 2 秒
 func waitFor(t *testing.T, what string, condition func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)

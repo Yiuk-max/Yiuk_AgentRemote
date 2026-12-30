@@ -38,7 +38,7 @@ func TestUserQuestionRequiresApprovalAndDeviceBinding(t *testing.T) {
 		t.Fatal(got)
 	}
 	device.recv(protocol.TypeCancelUserQuestion)
-	// An operator disconnect also dismisses the question on the device.
+	// An operator disconnect also dismisses the question on the device
 	ask.RequestID = "operator-disconnect"
 	op.send(ask)
 	op.recv(protocol.TypeUserQuestionAccepted)

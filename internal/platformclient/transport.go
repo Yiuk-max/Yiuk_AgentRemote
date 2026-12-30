@@ -19,8 +19,8 @@ import (
 	"agentremote/internal/platform/transport"
 )
 
-// connectIfNeeded 复用现有连接，或建立认证连接并启动收帧、分发与心跳协程。
-// 只有“建连 + 认证”被 connectMu 串行化；建连成功后各请求按 correlation_id 并发往返。
+// connectIfNeeded 复用现有连接，或建立认证连接并启动收帧、分发与心跳协程
+// 只有“建连 + 认证”被 connectMu 串行化；建连成功后各请求按 correlation_id 并发往返
 func (c *Client) connectIfNeeded() error {
 	c.connectMu.Lock()
 	defer c.connectMu.Unlock()
@@ -43,7 +43,7 @@ func (c *Client) connectIfNeeded() error {
 	incomingMessages := make(chan protocol.Message, 256)
 	connectionClosed := make(chan struct{})
 
-	// 建连期间可能被 Close()：握着 connectionMu 复查一次，避免留下一条没人管的连接。
+	// 建连期间可能被 Close()：握着 connectionMu 复查一次，避免留下一条没人管的连接
 	c.connectionMu.Lock()
 	if c.closed {
 		c.connectionMu.Unlock()
@@ -53,7 +53,7 @@ func (c *Client) connectIfNeeded() error {
 	c.conn, c.connectionID, c.incomingMessages, c.connectionClosed, c.connected = conn, connectionID, incomingMessages, connectionClosed, true
 	c.connectionMu.Unlock()
 
-	// 单读者：receiveMessages 解码后交给 dispatchMessages 缓存 + 按 correlation_id 分发。
+	// 单读者：receiveMessages 解码后交给 dispatchMessages 缓存 + 按 correlation_id 分发
 	go c.receiveMessages(conn, incomingMessages, connectionClosed)
 	go c.dispatchMessages(incomingMessages, connectionClosed)
 	go c.maintainHeartbeat(conn, connectionClosed)
@@ -74,7 +74,7 @@ func (c *Client) heartbeatInterval() time.Duration {
 	return time.Duration(seconds) * time.Second
 }
 
-// maintainHeartbeat 定期发送心跳，在对端停止响应或写入失败时关闭连接。
+// maintainHeartbeat 定期发送心跳，在对端停止响应或写入失败时关闭连接
 func (c *Client) maintainHeartbeat(conn transport.Conn, connectionClosed chan struct{}) {
 	ticker := time.NewTicker(c.heartbeatInterval())
 	defer ticker.Stop()
@@ -112,7 +112,7 @@ func (c *Client) maintainHeartbeat(conn transport.Conn, connectionClosed chan st
 	}
 }
 
-// writeProtocolMessage 编码并串行写入一个协议帧，使用写超时限制阻塞时间。
+// writeProtocolMessage 编码并串行写入一个协议帧，使用写超时限制阻塞时间
 func (c *Client) writeProtocolMessage(conn transport.Conn, message protocol.Message) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
@@ -125,7 +125,7 @@ func (c *Client) writeProtocolMessage(conn transport.Conn, message protocol.Mess
 	return err
 }
 
-// dialAndAuthenticate 建立 WebSocket 连接并完成操作端密码认证。
+// dialAndAuthenticate 建立 WebSocket 连接并完成操作端密码认证
 func (c *Client) dialAndAuthenticate() (transport.Conn, string, error) {
 	conn, err := c.dialPlatform()
 	if err != nil {
@@ -181,7 +181,7 @@ func certPinVerifier(pin string) func(rawCerts [][]byte, _ [][]*x509.Certificate
 	}
 }
 
-// dialPlatform 根据明文、CA 信任或证书指纹固定配置创建平台连接。
+// dialPlatform 根据明文、CA 信任或证书指纹固定配置创建平台连接
 func (c *Client) dialPlatform() (transport.Conn, error) {
 	address := c.config.Address
 	if c.config.AllowPlaintext {
@@ -210,7 +210,7 @@ func (c *Client) dialPlatform() (transport.Conn, error) {
 	return transport.DialWebSocket(address, tlsConfig)
 }
 
-// receiveMessages 持续解码平台消息，将普通事件放入队列并单独统计心跳响应。
+// receiveMessages 持续解码平台消息，将普通事件放入队列并单独统计心跳响应
 func (c *Client) receiveMessages(conn transport.Conn, incomingMessages chan protocol.Message, connectionClosed chan struct{}) {
 	defer c.closeConnection(connectionClosed)
 	for {
@@ -235,8 +235,8 @@ func (c *Client) receiveMessages(conn transport.Conn, incomingMessages chan prot
 	}
 }
 
-// closeConnection 关闭连接、清理连接状态并通知等待方。
-// 仅当 connectionClosed 属于当前连接时执行，避免旧连接协程关闭新连接。
+// closeConnection 关闭连接、清理连接状态并通知等待方
+// 仅当 connectionClosed 属于当前连接时执行，避免旧连接协程关闭新连接
 func (c *Client) closeConnection(connectionClosed chan struct{}) {
 	c.connectionMu.Lock()
 	defer c.connectionMu.Unlock()
@@ -251,7 +251,7 @@ func (c *Client) closeConnection(connectionClosed chan struct{}) {
 	close(connectionClosed)
 }
 
-// loadCertPool 读取 PEM 格式的 CA 文件并构建 TLS 根证书池。
+// loadCertPool 读取 PEM 格式的 CA 文件并构建 TLS 根证书池
 func loadCertPool(path string) (*x509.CertPool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -264,7 +264,7 @@ func loadCertPool(path string) (*x509.CertPool, error) {
 	return pool, nil
 }
 
-// hostnameFromAddress 从连接地址中提取 TLS 校验所需的主机名。
+// hostnameFromAddress 从连接地址中提取 TLS 校验所需的主机名
 func hostnameFromAddress(address string) string {
 	address = strings.TrimPrefix(strings.TrimPrefix(address, "wss://"), "ws://")
 	address = strings.TrimPrefix(strings.TrimPrefix(address, "tls://"), "tcp://")
@@ -277,7 +277,7 @@ func hostnameFromAddress(address string) string {
 	return address
 }
 
-// randomID 生成请求关联标识；随机源不可用时退回到纳秒时间戳。
+// randomID 生成请求关联标识；随机源不可用时退回到纳秒时间戳
 func randomID() string {
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {

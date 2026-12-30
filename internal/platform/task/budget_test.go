@@ -37,7 +37,7 @@ func TestResultFromCursorBudgetPaginatesAndAdvances(t *testing.T) {
 	if len(page3.Chunks) != 1 || page3.NextCursor != 4 {
 		t.Fatalf("page3 got %d chunks next=%d, want 1/4", len(page3.Chunks), page3.NextCursor)
 	}
-	// Single chunk larger than budget must still make forward progress.
+	// Single chunk larger than budget must still make forward progress
 	single, err := m.ResultFromCursorBudget("s1", "r1", 0, 10)
 	if err != nil {
 		t.Fatal(err)

@@ -57,7 +57,7 @@ PowerShellRunner::~PowerShellRunner() {
 }
 
 bool PowerShellRunner::start(QString *error) {
-    // 脚本不落在系统临时目录：跟着程序目录走（data	mp），绿色目录删掉就什么都不留。
+    // 脚本不落在系统临时目录：跟着程序目录走（data	mp），绿色目录删掉就什么都不留
     scriptPath_ = QDir(yiuk::vision::programDataPath(QStringLiteral("tmp")))
                       .filePath(QStringLiteral("yiuk-") + requestId_ + QStringLiteral(".ps1"));
     if (!writeUtf8PowerShellScript(scriptPath_, command_, error)) return false;
@@ -76,13 +76,13 @@ bool PowerShellRunner::start(QString *error) {
                             "-File", scriptPath_});
 #ifdef Q_OS_WIN
     // 没有 CREATE_NO_WINDOW 时会闪出 conhost 并抢走前台激活：
-    // 紧接着 SendInput 注入的按键/点击就落到控制台窗口，而不是目标应用。
+    // 紧接着 SendInput 注入的按键/点击就落到控制台窗口，而不是目标应用
     process_->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
         args->flags |= CREATE_NO_WINDOW;
     });
 #endif
     if (QDir(workingDirectory_).exists()) process_->setWorkingDirectory(workingDirectory_);
-    // 脚本里的临时产物（截图、导出）也放程序目录：scripts.go 优先读这个变量。
+    // 脚本里的临时产物（截图、导出）也放程序目录：scripts.go 优先读这个变量
     QProcessEnvironment processEnvironment = QProcessEnvironment::systemEnvironment();
     processEnvironment.insert(QStringLiteral("YIUK_DATA_DIR"), yiuk::vision::programDataPath(QString()));
     process_->setProcessEnvironment(processEnvironment);
@@ -134,7 +134,7 @@ void PowerShellRunner::readAndLimitOutput(bool isStandardError) {
 void PowerShellRunner::finishAndReport(const QString &status, int exitCode, const QString &error) {
     if (finished_) return;
     finished_ = true;
-    // stopProcessAndRemoveScript() 先断开进程信号，避免终止进程时重入 finishAndReport()。
+    // stopProcessAndRemoveScript() 先断开进程信号，避免终止进程时重入 finishAndReport()
     stopProcessAndRemoveScript();
     if (callbacks_.onFinished) callbacks_.onFinished(status, exitCode, error);
 }

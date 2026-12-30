@@ -13,7 +13,7 @@ type backendFuncStub2 func(context.Context, Request) (any, error)
 func (f backendFuncStub2) Invoke(ctx context.Context, req Request) (any, error) { return f(ctx, req) }
 
 // list_dir / stat_path 都是组合工具：脚本通过 execute_command 提交，
-// 输出从 get_command_result 取回。下面用桩后端验证解析与错误映射。
+// 输出从 get_command_result 取回。下面用桩后端验证解析与错误映射
 func fileToolBackend(t *testing.T, scriptOut string, seenScript *string) Backend {
 	t.Helper()
 	return backendFuncStub2(func(_ context.Context, req Request) (any, error) {

@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// 本文件：截屏状态机。
+// 本文件：截屏状态机
 
-// screenGeometry 记录某会话最近一次截屏的图像尺寸与对应的物理屏幕区域。
+// screenGeometry 记录某会话最近一次截屏的图像尺寸与对应的物理屏幕区域
 type screenGeometry struct {
 	Left         int `json:"left"`
 	Top          int `json:"top"`
@@ -21,8 +21,8 @@ type screenGeometry struct {
 	Height       int `json:"height"`
 }
 
-// screenshotRef 把「一张截图」的 id 与它当时的屏幕几何绑在一起。
-// 最近 5 张都保留，仅用于把 STALE_SCREENSHOT 的报错说清楚。
+// screenshotRef 把「一张截图」的 id 与它当时的屏幕几何绑在一起
+// 最近 5 张都保留，仅用于把 STALE_SCREENSHOT 的报错说清楚
 type screenshotRef struct {
 	ID       string
 	Geometry screenGeometry
@@ -30,13 +30,13 @@ type screenshotRef struct {
 }
 
 // 坐标空间契约（T-25）：所有视觉/坐标类工具的结果都带这三个字段，
-// 让 Agent 不必自己猜坐标是相对哪张图、缩放到什么比例。
+// 让 Agent 不必自己猜坐标是相对哪张图、缩放到什么比例
 const (
 	coordinateSpaceScreenshot = "screenshot"
 	coordinateNoteScreenshot  = "coordinates are pixels in the screenshot identified by screenshot_id; pass the same screenshot_id to click, move_mouse or drag"
 )
 
-// scale 输出像素 / 物理像素，保留 4 位小数。几何无效时返回 0。
+// scale 输出像素 / 物理像素，保留 4 位小数。几何无效时返回 0
 func (g screenGeometry) scale() float64 {
 	if g.Width <= 0 || g.ScreenWidth <= 0 {
 		return 0
@@ -44,8 +44,8 @@ func (g screenGeometry) scale() float64 {
 	return math.Round(float64(g.Width)/float64(g.ScreenWidth)*10000) / 10000
 }
 
-// annotateCoordinates 把 scale / coordinate_space / coordinate_note 写进结果。
-// 只新增字段，不改动调用方已经写好的任何字段。
+// annotateCoordinates 把 scale / coordinate_space / coordinate_note 写进结果
+// 只新增字段，不改动调用方已经写好的任何字段
 func (g screenGeometry) annotateCoordinates(result map[string]any) {
 	result["scale"] = g.scale()
 	result["coordinate_space"] = coordinateSpaceScreenshot
@@ -62,12 +62,12 @@ const (
 	maxScreenshotHistory = 5
 	// 变化判据：强变化像素占比，或整块平均差。阈值来自真机测量：
 	// 点中按钮（标签文字改变）changed_ratio ≈ 0.004~0.02，
-	// 点空白处 ≈ 0.000~0.001。
+	// 点空白处 ≈ 0.000~0.001
 	changedPixelRatioThreshold = 0.002
 	changedMeanThreshold       = 0.02
 )
 
-// newScreenshotID 生成短 id；只用于绑定坐标基准，不承担安全用途。
+// newScreenshotID 生成短 id；只用于绑定坐标基准，不承担安全用途
 func (s *desktopState) newScreenshotID(sessionID string) string {
 	s.mu.Lock()
 	s.sequence++
@@ -77,8 +77,8 @@ func (s *desktopState) newScreenshotID(sessionID string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// validScreenshotID 校验客户端上报的截图 id 形状：12 位小写 hex。
-// 原生抓屏的 id 由设备端生成，MCP 侧只校验形状，不重新生成。
+// validScreenshotID 校验客户端上报的截图 id 形状：12 位小写 hex
+// 原生抓屏的 id 由设备端生成，MCP 侧只校验形状，不重新生成
 func validScreenshotID(id string) bool {
 	if len(id) != 12 {
 		return false
@@ -127,14 +127,14 @@ func (s *desktopState) setMarks(sessionID, id string, marks []screenMark) {
 	}
 }
 
-// countInHistory 返回该会话保留的截图条数（测试与诊断用）。
+// countInHistory 返回该会话保留的截图条数（测试与诊断用）
 func (s *desktopState) countInHistory(sessionID string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return len(s.recent[sessionID])
 }
 
-// find 返回指定 id 在历史中的位置（0 = 最新）。
+// find 返回指定 id 在历史中的位置（0 = 最新）
 func (s *desktopState) find(sessionID, id string) (screenshotRef, int, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

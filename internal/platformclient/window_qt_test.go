@@ -23,7 +23,7 @@ import (
 )
 
 // Opt-in: shipped MCP over stdio -> loopback gateway/core or HTTP bridge -> actual Qt
-// MainWindow dispatcher -> a separate Win32 fixture. Never use an existing identity.
+// MainWindow dispatcher -> a separate Win32 fixture. Never use an existing identity
 func TestWindowMCPQtEndToEnd(t *testing.T) {
 	build := os.Getenv("YIUK_WINDOW_QT_BUILD")
 	if build == "" {
@@ -75,7 +75,7 @@ func exerciseWindowMCP(t *testing.T, build, address string) {
 	}
 	device := launch("yiuk-question-interop")
 	// Direct sessions open the same activity panel as production. Without it a modal
-	// installation warning interrupts the device's initial session notification.
+	// installation warning interrupts the device's initial session notification
 	panel, err := os.ReadFile(filepath.Join(build, "yiuk-activity-panel.exe"))
 	if err != nil {
 		t.Fatal(err)

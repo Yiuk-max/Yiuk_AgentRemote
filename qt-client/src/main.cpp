@@ -34,7 +34,7 @@
 namespace {
 
 // 扁长极简风自绘工具提示：避免 Windows 原生 QTipLabel 继承透明背景发黑或圆角外侧露黑边，
-// 保持与主界面一致的浅色圆角卡片风格。
+// 保持与主界面一致的浅色圆角卡片风格
 class MinimalToolTipBubble final : public QWidget {
 public:
     MinimalToolTipBubble()
@@ -201,10 +201,10 @@ int main(int argc, char *argv[]) {
     app.setApplicationName("Yiuk Device Assist");
     app.setOrganizationName("Yiuk");
     yiuk::i18n::loadLanguage();
-    // Inherited by the main window and dialogs, including the Windows taskbar.
+    // Inherited by the main window and dialogs, including the Windows taskbar
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/app.ico")));
 
-    // 解析看门狗自动重启传递的参数：等待旧实例退出，以及后台静默恢复。
+    // 解析看门狗自动重启传递的参数：等待旧实例退出，以及后台静默恢复
     qint64 waitPid = 0;
     bool autoRestarted = false;
     const QStringList args = app.arguments();
@@ -219,7 +219,7 @@ int main(int argc, char *argv[]) {
         ClientWatchdog::waitForPreviousProcess(waitPid, 5000);
     }
 
-    // 单实例锁避免两个 GUI 进程同时以同一设备身份注册。
+    // 单实例锁避免两个 GUI 进程同时以同一设备身份注册
     const QString configRoot = yiukConfigRoot();
     QDir().mkpath(configRoot);
     QLockFile instanceLock(QDir(configRoot).filePath("client-instance.lock"));
@@ -227,7 +227,7 @@ int main(int argc, char *argv[]) {
     const QString instanceServerName = QStringLiteral("Yiuk.DeviceAssist.SingleInstance");
     bool locked = instanceLock.tryLock(100);
     if (!locked && waitPid > 0) {
-        // 重启交接阶段短时间重试拿锁，避免旧进程刚释放锁但文件系统尚未同步。
+        // 重启交接阶段短时间重试拿锁，避免旧进程刚释放锁但文件系统尚未同步
         for (int attempt = 0; attempt < 25 && !locked; ++attempt) {
             QThread::msleep(100);
             locked = instanceLock.tryLock(100);
@@ -236,7 +236,7 @@ int main(int argc, char *argv[]) {
     if (!locked) {
 #ifdef Q_OS_WIN
         // 第二个实例是用户刚启动的（通常持有前台权限）：把前台权限让给已运行的实例，
-        // 否则 Windows 的前台锁会拒绝第一个实例的 SetForegroundWindow。
+        // 否则 Windows 的前台锁会拒绝第一个实例的 SetForegroundWindow
         qint64 ownerPid = 0;
         if (instanceLock.getLockInfo(&ownerPid, nullptr, nullptr) && ownerPid > 0)
             AllowSetForegroundWindow(static_cast<DWORD>(ownerPid));
@@ -245,7 +245,7 @@ int main(int argc, char *argv[]) {
 #endif
         QLocalSocket socket;
         // 第一个实例可能刚拿到锁、还没开始 listen；短时间重试，
-        // 避免双击过快时第二个实例连接失败就静默退出。
+        // 避免双击过快时第二个实例连接失败就静默退出
         bool connected = false;
         for (int attempt = 0; attempt < 40 && !connected; ++attempt) {
             socket.connectToServer(instanceServerName, QIODevice::WriteOnly);
@@ -292,7 +292,7 @@ int main(int argc, char *argv[]) {
         while (instanceServer.hasPendingConnections()) {
             QLocalSocket *socket = instanceServer.nextPendingConnection();
             // 只要收到第二个实例的连接就唤起窗口：不依赖 readyRead——
-            // 对方可能在我们挂上 readyRead 之前就已经把 "show\n" 写进缓冲区。
+            // 对方可能在我们挂上 readyRead 之前就已经把 "show\n" 写进缓冲区
             window.showMainWindow();
             if (socket->bytesAvailable() > 0) socket->readAll();
             QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket] { socket->readAll(); });

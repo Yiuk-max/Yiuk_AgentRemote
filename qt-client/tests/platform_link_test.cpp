@@ -1,10 +1,10 @@
 // 平台链路存活与重连状态机的离线测试：只驱动 PlatformClient，用进程内假平台断言
-// "平台静默要能发现自己掉线"、"建连失败要持续重试"、"断开必须可观测且不再自动重连"。
+// "平台静默要能发现自己掉线"、"建连失败要持续重试"、"断开必须可观测且不再自动重连"
 //
 // 假平台自己解析 HTTP 升级 + WebSocket 帧（QTcpServer 不做 WS 升级），不依赖外网、
-// 不依赖 Go 平台、不碰真实桌面；时间常量全部用毫秒级 Config 缩短，整套断言 < 15s。
+// 不依赖 Go 平台、不碰真实桌面；时间常量全部用毫秒级 Config 缩短，整套断言 < 15s
 //
-// 成功退出码 0；任一断言失败打印 FAIL 并退出码 1。
+// 成功退出码 0；任一断言失败打印 FAIL 并退出码 1
 #include "platformclient.h"
 
 #include <QCoreApplication>
@@ -43,7 +43,7 @@ void check(bool condition, const QString &what) {
 }
 
 // 假平台：Healthy 正常回包；Silent 注册后停止回任何帧但保持 TCP；
-// CloseAfterRegister 注册成功后立刻 RST。
+// CloseAfterRegister 注册成功后立刻 RST
 class FakePlatform final : public QObject {
 public:
     enum class Mode { Healthy, Silent, CloseAfterRegister };
@@ -199,7 +199,7 @@ private:
     int heartbeats_ = 0;
 };
 
-// 记录 PlatformClient 发出的信号序列，供断言使用。
+// 记录 PlatformClient 发出的信号序列，供断言使用
 struct Recorder {
     QStringList states;
     int linkLost = 0;
@@ -328,7 +328,7 @@ int main(int argc, char **argv) {
         attachRecorder(client, recorder);
         client.setConfig(fastConfig(QStringLiteral("127.0.0.1:%1").arg(port)));
         client.connectToPlatform();
-        // 端口上没有人监听：必须看到反复尝试，而不是一次之后就躺平。
+        // 端口上没有人监听：必须看到反复尝试，而不是一次之后就躺平
         waitFor([&] { return countState(recorder, QStringLiteral("connecting")) >= 3; }, 4000);
         check(countState(recorder, QStringLiteral("connecting")) >= 3,
               QStringLiteral("S3 失败后至少重试 3 次（D2）"));

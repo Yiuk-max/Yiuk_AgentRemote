@@ -1,9 +1,9 @@
-// Package userconfig resolves the per-user Yiuk configuration directory.
+// Package userconfig resolves the per-user Yiuk configuration directory
 //
 // The Qt client prefers the portable data directory beside its executable and
 // falls back to %LOCALAPPDATA%\Yiuk\DeviceAssist when that directory is not
 // writable. Go's os.UserConfigDir returns %APPDATA% on Windows, so CLI/MCP
-// processes must check %LOCALAPPDATA% to see the file the GUI just wrote.
+// processes must check %LOCALAPPDATA% to see the file the GUI just wrote
 package userconfig
 
 import (
@@ -13,8 +13,8 @@ import (
 	"runtime"
 )
 
-// ProgramDataRoot 是程序本地数据目录：**可执行文件旁边的 data\**。
-// 绿色目录里所有配置、缓存、下载都跟着程序走；目录不可写时才回退用户目录。
+// ProgramDataRoot 是程序本地数据目录：**可执行文件旁边的 data\**
+// 绿色目录里所有配置、缓存、下载都跟着程序走；目录不可写时才回退用户目录
 func ProgramDataRoot() string {
 	executable, err := os.Executable()
 	if err != nil {
@@ -32,10 +32,10 @@ func ProgramDataRoot() string {
 	return root
 }
 
-// Candidates returns the possible paths for name in preference order.
+// Candidates returns the possible paths for name in preference order
 //
 // 顺序：程序目录 data\（绿色版）→ 用户目录回退（Windows 为 %LOCALAPPDATA%，
-// 其它平台为 os.UserConfigDir）。
+// 其它平台为 os.UserConfigDir）
 func Candidates(name string) []string {
 	if name == "" {
 		return nil
@@ -67,7 +67,7 @@ func Candidates(name string) []string {
 }
 
 // Path returns the first existing candidate, or the preferred path when none
-// exists so callers can report a useful path in an error.
+// exists so callers can report a useful path in an error
 func Path(name string) (string, error) {
 	candidates := Candidates(name)
 	if len(candidates) == 0 {

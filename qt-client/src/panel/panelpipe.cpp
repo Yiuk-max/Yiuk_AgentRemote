@@ -50,7 +50,7 @@ bool StartStdinReader(HWND window) {
     const HANDLE pipe = GetStdHandle(STD_INPUT_HANDLE);
     if (pipe == nullptr || pipe == INVALID_HANDLE_VALUE) return false;
     // Only treat redirected pipes as a live parent protocol; standalone launches
-    // stay in the default waiting state until a session connects.
+    // stay in the default waiting state until a session connects
     if (GetFileType(pipe) != FILE_TYPE_PIPE) return false;
     const uintptr_t handle = _beginthreadex(nullptr, 0, ReaderMain, window, 0, nullptr);
     return handle != 0;

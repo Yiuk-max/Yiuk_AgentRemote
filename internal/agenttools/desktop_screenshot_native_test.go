@@ -9,7 +9,7 @@ import (
 )
 
 // nativeBackend 同时实现 Backend 与 NativeInvoker：
-// 用来验证 take_screenshot 的原生优先、脚本回退与错误处理。
+// 用来验证 take_screenshot 的原生优先、脚本回退与错误处理
 type nativeBackend struct {
 	nativeCalls  int
 	commands     int
@@ -25,7 +25,7 @@ func (b *nativeBackend) InvokeNative(_ context.Context, sessionID, operation str
 	timeout int) (json.RawMessage, error) {
 	b.nativeCalls++
 	// 临时截图回收在每条原生抓屏路径之后都会发生：统一在这里拦截，
-	// 各用例只需要关心自己的业务操作。
+	// 各用例只需要关心自己的业务操作
 	if operation == nativeScreenshotReleaseOperation {
 		var parsed struct {
 			Path string `json:"path"`
@@ -47,13 +47,13 @@ func (b *nativeBackend) Invoke(_ context.Context, req Request) (any, error) {
 		b.commands++
 		return map[string]any{"request_id": "r1", "status": "queued"}, nil
 	case GetCommandResult:
-		// 脚本路径：抓屏脚本回 JSON 几何，点击脚本回坐标。
+		// 脚本路径：抓屏脚本回 JSON 几何，点击脚本回坐标
 		return map[string]any{"status": "succeeded", "chunks": []map[string]any{
 			{"stream": "stdout", "data": `{"path":"C:\\temp\\shot.png","left":0,"top":0,"screen_width":2560,"screen_height":1600,"width":1568,"height":980,"x":0,"y":0}` + "\r\n"},
 		}}, nil
 	case DownloadFile:
 		b.downloads++
-		// 上一张截图读完就被删掉了；模拟设备每次都提供一个可读的新文件。
+		// 上一张截图读完就被删掉了；模拟设备每次都提供一个可读的新文件
 		if _, err := os.Stat(b.imagePath); err != nil {
 			_ = os.WriteFile(b.imagePath, []byte("png-bytes"), 0o600)
 		}
@@ -68,9 +68,9 @@ func nativeBackendWithImage(t *testing.T) *nativeBackend {
 	if err := os.WriteFile(imagePath, []byte("png-bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// 截图后的 screen.release 在后台限流执行（共享槽位只有 4 个）。
+	// 截图后的 screen.release 在后台限流执行（共享槽位只有 4 个）
 	// 每个测试结束前等它收敛，避免上一个测试遗留的后台 release 占满槽位，
-	// 让后续测试的异步 release 被直接丢弃而出现偶发失败。
+	// 让后续测试的异步 release 被直接丢弃而出现偶发失败
 	t.Cleanup(screenshotReleaseWait.Wait)
 	return &nativeBackend{imagePath: imagePath}
 }
@@ -79,7 +79,7 @@ func TestTakeScreenshotPrefersNativeChannel(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	backend.nativeImpl = func(sessionID, operation string, arguments json.RawMessage) (json.RawMessage, error) {
 		if operation == nativeClickOperation {
-			// 后续的 click 也会走原生通道：这里只回一个最小信封。
+			// 后续的 click 也会走原生通道：这里只回一个最小信封
 			return json.RawMessage(`{"x":100,"y":200,"screen_x":100,"screen_y":200,"foreground_title":"Notepad"}`), nil
 		}
 
@@ -109,7 +109,7 @@ func TestTakeScreenshotPrefersNativeChannel(t *testing.T) {
 	if len(response.Images) != 1 || string(response.Images[0].Data) != "png-bytes" {
 		t.Fatalf("unexpected images %#v", response.Images)
 	}
-	// 原生路径不能再去跑 PowerShell。
+	// 原生路径不能再去跑 PowerShell
 	if backend.commands != 0 {
 		t.Fatalf("native screenshot ran %d scripts, want 0", backend.commands)
 	}
@@ -127,7 +127,7 @@ func TestTakeScreenshotPrefersNativeChannel(t *testing.T) {
 	if data["capture_source"] != "native" {
 		t.Fatalf("capture_source = %#v, want native", data["capture_source"])
 	}
-	// T-25：结果必须带统一坐标空间标注；scale = 1568/3840 = 0.4083。
+	// T-25：结果必须带统一坐标空间标注；scale = 1568/3840 = 0.4083
 	if data["scale"] != 0.4083 {
 		t.Fatalf("scale = %#v, want 0.4083", data["scale"])
 	}
@@ -140,20 +140,20 @@ func TestTakeScreenshotPrefersNativeChannel(t *testing.T) {
 	if data["screen_left"] != -1920 || data["screen_width"] != 3840 {
 		t.Fatalf("negative virtual-screen origin was lost: %#v", data)
 	}
-	// 图片取走后设备上的临时文件必须被回收，否则长期运行会一直堆在设备磁盘上。
-	// 回收在后台执行：工具结果不等它，测试在断言前等后台收敛。
+	// 图片取走后设备上的临时文件必须被回收，否则长期运行会一直堆在设备磁盘上
+	// 回收在后台执行：工具结果不等它，测试在断言前等后台收敛
 	screenshotReleaseWait.Wait()
 	if backend.releases != 1 || backend.releasedPath != `C:\temp\shot.png` {
 		t.Fatalf("temp screenshot was not released: releases=%d path=%q", backend.releases, backend.releasedPath)
 	}
 
-	// 同一个 id 必须立刻能用于坐标操作：原生抓屏登记进 Go 侧快照。
+	// 同一个 id 必须立刻能用于坐标操作：原生抓屏登记进 Go 侧快照
 	clicked := core.Call(context.Background(), Click, json.RawMessage(
 		`{"session_id":"s1","x":100,"y":200,"screenshot_id":"0123456789ab"}`))
 	if !clicked.OK {
 		t.Fatalf("click with the native screenshot id failed: %#v", clicked)
 	}
-	// 再抓一张（换 id）后，旧 id 必须过期。
+	// 再抓一张（换 id）后，旧 id 必须过期
 	backend.nativeImpl = func(string, string, json.RawMessage) (json.RawMessage, error) {
 		return json.RawMessage(`{"screenshot_id":"ffffffffffff","path":"C:\\temp\\shot.png","format":"png",` +
 			`"width":1568,"height":980,"screen_left":0,"screen_top":0,"screen_width":2560,"screen_height":1600}`), nil
@@ -255,7 +255,7 @@ func TestScreenshotSchema(t *testing.T) {
 }
 
 func TestTakeScreenshotSucceedsWhenReleaseFails(t *testing.T) {
-	// 回收失败只能影响磁盘占用：截图本身已经读进内存，工具必须成功。
+	// 回收失败只能影响磁盘占用：截图本身已经读进内存，工具必须成功
 	backend := nativeBackendWithImage(t)
 	backend.releaseErr = &Error{Code: "NATIVE_OPERATION_FAILED", Message: "device busy"}
 	backend.nativeImpl = func(string, string, json.RawMessage) (json.RawMessage, error) {
@@ -272,7 +272,7 @@ func TestTakeScreenshotSucceedsWhenReleaseFails(t *testing.T) {
 }
 
 // binaryDownloadBackend 在原生后端之上实现 BinaryDownloader：
-// 截屏字节直接返回内存，不再走 download_file 的本地临时文件。
+// 截屏字节直接返回内存，不再走 download_file 的本地临时文件
 type binaryDownloadBackend struct {
 	*nativeBackend
 	data  []byte
@@ -325,7 +325,7 @@ func TestTakeScreenshotRejectsMalformedNativeResult(t *testing.T) {
 			if response.OK || response.Code != "SCREENSHOT_FAILED" {
 				t.Fatalf("got %#v, want SCREENSHOT_FAILED", response)
 			}
-			// 设备已经执行过抓屏：不能偷偷再跑一遍脚本。
+			// 设备已经执行过抓屏：不能偷偷再跑一遍脚本
 			if backend.commands != 0 || backend.downloads != 0 {
 				t.Fatalf("malformed native result triggered fallback (commands=%d downloads=%d)",
 					backend.commands, backend.downloads)
@@ -382,7 +382,7 @@ func TestValidateCaptureRegion(t *testing.T) {
 }
 
 func TestTakeScreenshotRegionValidatesAndForwards(t *testing.T) {
-	// 没有快照时 region 必须 SCREENSHOT_REQUIRED，且不能去抓屏。
+	// 没有快照时 region 必须 SCREENSHOT_REQUIRED，且不能去抓屏
 	noShot := nativeBackendWithImage(t)
 	noShot.nativeImpl = func(string, string, json.RawMessage) (json.RawMessage, error) {
 		t.Fatal("native capture must not run without a snapshot")
@@ -394,7 +394,7 @@ func TestTakeScreenshotRegionValidatesAndForwards(t *testing.T) {
 		t.Fatalf("got %#v, want SCREENSHOT_REQUIRED", resp)
 	}
 
-	// region 与 max_width 互斥；越界拒绝。
+	// region 与 max_width 互斥；越界拒绝
 	conflict := NewCore(nativeBackendWithImage(t))
 	conflict.desktop.remember("s1", screenshotRef{ID: "aaaaaaaaaaaa",
 		Geometry: screenGeometry{Width: 1568, Height: 980, ScreenWidth: 3840, ScreenHeight: 2400}})
@@ -407,7 +407,7 @@ func TestTakeScreenshotRegionValidatesAndForwards(t *testing.T) {
 		t.Fatalf("got %#v, want INVALID_ARGUMENT for out-of-bounds region", resp)
 	}
 
-	// 合法 region：转发 region + scale，且不发 max_width。
+	// 合法 region：转发 region + scale，且不发 max_width
 	backend := nativeBackendWithImage(t)
 	var forwarded map[string]any
 	backend.nativeImpl = func(_ string, operation string, arguments json.RawMessage) (json.RawMessage, error) {

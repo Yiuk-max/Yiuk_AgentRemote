@@ -21,8 +21,8 @@ func TestDeviceNameWorksOverThePlatform(t *testing.T) {
 	defer backend.Close()
 	core := agenttools.NewCore(backend)
 
-	// fakeDevice 注册时把名字写成 "fake"；按名字查询应命中同一台设备。
-	// GetDeviceStatus 返回 protocol.DeviceInfo，这里直接走原始的 Call 结果。
+	// fakeDevice 注册时把名字写成 "fake"；按名字查询应命中同一台设备
+	// GetDeviceStatus 返回 protocol.DeviceInfo，这里直接走原始的 Call 结果
 	rawStatus, _ := json.Marshal(map[string]any{"device_name": "fake"})
 	statusResponse := core.Call(context.Background(), agenttools.GetDeviceStatus, rawStatus)
 	if !statusResponse.OK {
@@ -32,7 +32,7 @@ func TestDeviceNameWorksOverThePlatform(t *testing.T) {
 	if !ok || deviceInfo.DeviceID != "555666777" {
 		t.Fatalf("device_name did not resolve: %#v", statusResponse.Data)
 	}
-	// 未知 id 必须自带现场：在线设备摘要与可执行建议。
+	// 未知 id 必须自带现场：在线设备摘要与可执行建议
 	raw, _ := json.Marshal(map[string]any{"device_id": "000000000"})
 	response := core.Call(context.Background(), agenttools.GetDeviceStatus, raw)
 	if response.OK || response.Code != "DEVICE_NOT_FOUND" {

@@ -12,7 +12,7 @@ void MainWindow::loadPlatformConfig() {
     platformConfig.deviceName = QSysInfo::machineHostName();
     platformConfig.ttlSeconds = identity.value("ttl_seconds").toInt(24 * 60 * 60);
     platformConfig.allowInsecure = false;
-    // 能力随每次保存配置刷新：客户端升级/降级后平台看到的是当前实现，而不是旧快照。
+    // 能力随每次保存配置刷新：客户端升级/降级后平台看到的是当前实现，而不是旧快照
     platformConfig.capabilities = nativeOps ? nativeOps->capabilities() : QStringList{};
     if (!platformConfig.capabilities.contains(QStringLiteral("screen.push")))
         platformConfig.capabilities << QStringLiteral("screen.push");
@@ -26,7 +26,7 @@ void MainWindow::loadPlatformConfig() {
     platformConfig.pinnedFingerprint = identity.value("certificate_fingerprint").toString();
     platformConfig.passwordVersion = identity.value("password_version").toInt(1);
     // 玩家密码不再由用户填写，也不再从旧配置读取：统一用内置默认值
-    //（仅测试/高级部署可用 YIUK_PLATFORM_PASSWORD 环境变量覆盖）。
+    //（仅测试/高级部署可用 YIUK_PLATFORM_PASSWORD 环境变量覆盖）
     const QString envPassword = qEnvironmentVariable("YIUK_PLATFORM_PASSWORD");
     platformConfig.playerPassword =
         envPassword.isEmpty() ? PlatformClient::defaultPlayerPassword() : envPassword;
@@ -64,14 +64,14 @@ void MainWindow::savePlatformConfig() {
         platformConfig.playerPassword = PlatformClient::defaultPlayerPassword();
     if (platformTls) platformConfig.tls = platformTls->isChecked();
     platformConfig.allowInsecure = false;
-    // 能力随每次保存配置刷新：客户端升级/降级后平台看到的是当前实现，而不是旧快照。
+    // 能力随每次保存配置刷新：客户端升级/降级后平台看到的是当前实现，而不是旧快照
     platformConfig.capabilities = nativeOps ? nativeOps->capabilities() : QStringList{};
     if (!platformConfig.capabilities.contains(QStringLiteral("screen.push")))
         platformConfig.capabilities << QStringLiteral("screen.push");
     platformConfig.clientVersion = QStringLiteral(YIUK_CLIENT_VERSION);
     platform->setConfig(platformConfig);
     // 设备码、临时密码和 password_version 在同一个文件里一次提交，
-    // 服务端重新分配设备码时不会出现“新码配旧密码”。
+    // 服务端重新分配设备码时不会出现“新码配旧密码”
     saveYiukIdentity(QJsonObject{
         {"device_id", deviceId()},
         {"device_name", platformConfig.deviceName},
@@ -99,7 +99,7 @@ QString MainWindow::mcpSetupPromptText() const {
     const QString agentGuide = QDir::toNativeSeparators(
         QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("AGENT_GUIDE.md")));
     const QString agentRules = QDir::toNativeSeparators(
-        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("AGENTS.md")));
+        QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("AGENT.md")));
     const QString readmeFile = QDir::toNativeSeparators(
         QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("README.txt")));
     const QString mcpExeJson = QDir::fromNativeSeparators(mcpExecutablePath());
@@ -111,16 +111,16 @@ QString MainWindow::mcpSetupPromptText() const {
             "2. Key files and docs\n"
             "- MCP Server executable (yiuk-mcp.exe, must stay in the install directory): %2\n"
             "- Platform client config (platform-client.json, maintained by the client): %3\n"
-            "- Agent operating rules (AGENTS.md, must read and follow first): %4\n"
+            "- Agent operating rules & adaptive memory (AGENT.md, must read first and update at the end of every turn): %4\n"
             "- Agent usage guide (AGENT_GUIDE.md, recommended): %5\n"
             "- App README (README.txt): %6\n"
             "- Sibling executables: yiuk-device-assist.exe (main app), yiuk-activity-panel.exe (floating Dock, launched automatically)\n\n"
             "3. Setup steps\n"
-            "1. Verify %1 contains yiuk-mcp.exe, AGENTS.md, and AGENT_GUIDE.md. Do not copy or move yiuk-mcp.exe.\n"
+            "1. Verify %1 contains yiuk-mcp.exe, AGENT.md, and AGENT_GUIDE.md. Do not copy or move yiuk-mcp.exe.\n"
             "2. Register this stdio MCP server using the Agent's config mechanism (recommended name: yiuk, empty args):\n"
             "   {\"mcpServers\":{\"yiuk\":{\"command\":\"%7\",\"args\":[]}}}\n"
             "3. Connection settings are automatically written to %3 (platform-client.json) when switching between Remote Mode and Local Mode (127.0.0.1:29564, auto-approve). Do not manually alter address, credentials, or TLS settings.\n"
-            "4. Read AGENTS.md and AGENT_GUIDE.md, verify config syntax, and tell me how to restart/reload the Agent.\n\n"
+            "4. Read AGENT.md and AGENT_GUIDE.md, verify config syntax, and tell me how to restart/reload the Agent.\n\n"
             "4. Capabilities\n"
             "Devices & sessions (list_devices, get_device_status, request_connection, get_session_status, close_session, takeover_session), commands & files (run_command, execute_command, get_command_result, cancel_command, download_file, upload_file, list_dir, stat_path), window & desktop control (list_windows, inspect_window, act_on_element, run_steps, take_screenshot, click, type_text, press_keys, find_on_screen, click_target), browser CDP (browser_open, browser_targets, browser_snapshot, browser_act), and human-in-the-loop (ask_user, get_user_reply).\n"
             "Note: Do not share the data directory containing identity.json."
@@ -133,16 +133,16 @@ QString MainWindow::mcpSetupPromptText() const {
         "二、关键文件与文档名称（请按名称和路径查找）\n"
         "- MCP Server 可执行文件（yiuk-mcp.exe，必须保持在安装位置）：%2\n"
         "- 平台连接配置文件（platform-client.json，由客户端自动维护）：%3\n"
-        "- 给 AI 看的操作规则文档（AGENTS.md，必须先阅读并遵守）：%4\n"
+        "- 给 AI 看的操作规则与自适应记录文档（AGENT.md，必须先阅读并在每轮对话结束后按规则维护）：%4\n"
         "- 给 AI 看的接入与工具使用文档（AGENT_GUIDE.md，建议完整阅读）：%5\n"
         "- 软件说明文档（README.txt）：%6\n"
         "- 同目录其他程序：yiuk-device-assist.exe（主软件）、yiuk-activity-panel.exe（悬浮 Dock，自动拉起，无需手动运行）\n\n"
         "三、配置步骤\n"
-        "1. 确认安装位置 %1 存在，且其中的 yiuk-mcp.exe、AGENTS.md、AGENT_GUIDE.md 均存在；不要复制或移动 yiuk-mcp.exe 到其他目录。\n"
+        "1. 确认安装位置 %1 存在，且其中的 yiuk-mcp.exe、AGENT.md、AGENT_GUIDE.md 均存在；不要复制或移动 yiuk-mcp.exe 到其他目录。\n"
         "2. 识别当前 Agent 自己的 MCP 注册方式，将下面的 stdio MCP Server 注册进去（名称推荐 yiuk，args 为空）：\n"
         "   {\"mcpServers\":{\"yiuk\":{\"command\":\"%7\",\"args\":[]}}}\n"
         "3. 连接配置由客户端自动写入 %3（platform-client.json），包含平台地址和 TLS/明文（allow_plaintext）设置；玩家密码已内置，无需手动填写。客户端切换「远程模式」或「本地模式（127.0.0.1:29564，自动批准会话）」时会自动更新该文件。不要擅自修改地址、凭据或 TLS 安全选项。\n"
-        "4. 先阅读 AGENTS.md，再阅读 AGENT_GUIDE.md 了解完整工具用法与约束，最后校验配置语法并告诉我如何重启/重新加载当前 Agent 使工具生效。\n\n"
+        "4. 先阅读 AGENT.md，再阅读 AGENT_GUIDE.md 了解完整工具用法与约束，最后校验配置语法并告诉我如何重启/重新加载当前 Agent 使工具生效。\n\n"
         "四、能力概览\n"
         "设备与会话（list_devices、get_device_status、request_connection、get_session_status、close_session、takeover_session）、命令与文件（run_command、execute_command、get_command_result、cancel_command、download_file、upload_file、list_dir、stat_path）、窗口与桌面控制（list_windows、inspect_window、act_on_element、run_steps、take_screenshot、click、type_text、press_keys、find_on_screen、click_target）、浏览器 CDP（browser_open、browser_targets、browser_snapshot、browser_act）以及人工协同（ask_user、get_user_reply）。\n"
         "说明：远程模式下无有效临时密码需等待本机弹窗批准；本地模式下不带密码的 request_connection 会自动批准，但 ask_user 仍会弹窗向人提问。不要将包含 identity.json 的 data 目录外发。"
@@ -150,8 +150,8 @@ QString MainWindow::mcpSetupPromptText() const {
 }
 
 
-// 将 Qt 平台连接配置转换并写入 Go MCP 客户端使用的 platform-client.json。
-// 只写地址与 TLS 设置：玩家密码不再由用户填写，也不写进这个文件（MCP 侧用内置默认值）。
+// 将 Qt 平台连接配置转换并写入 Go MCP 客户端使用的 platform-client.json
+// 只写地址与 TLS 设置：玩家密码不再由用户填写，也不写进这个文件（MCP 侧用内置默认值）
 bool MainWindow::writeMcpPlatformClientConfig(const PlatformClient::Config &platformConfig) {
     const auto mark = [this](bool ok) {
         if (!mcpState) return ok;
@@ -191,15 +191,15 @@ void MainWindow::copyMcpSetupPrompt() {
 }
 
 
-// 创建平台客户端、绑定信号并加载配置，已配置地址时安排首次连接。
+// 创建平台客户端、绑定信号并加载配置，已配置地址时安排首次连接
 void MainWindow::initializePlatformClient() {
-    // 原生分发器必须先于平台配置加载：注册时要把 capabilities 报给平台。
+    // 原生分发器必须先于平台配置加载：注册时要把 capabilities 报给平台
     setupNativeOperations();
     platform = new PlatformClient(this);
     setupScreenshotPush();
     connect(platform, &PlatformClient::stateChanged, this, [this](const QString &state) {
         updatePlatformState(state);
-        // 断线只取消平台投递的请求，不重放。本机 HTTP 桥共用分发器，仍可正常回包。
+        // 断线只取消平台投递的请求，不重放。本机 HTTP 桥共用分发器，仍可正常回包
         if (state == QLatin1String("disconnected") && nativeOps) {
             const auto pending = nativeRequestIds;
             for (const auto &id : pending) nativeOps->cancel(id);
@@ -238,7 +238,7 @@ void MainWindow::initializePlatformClient() {
         if (first) {
             appendActivity(sessionId, QStringLiteral("Agent 发起用户询问"));
             // Tray-resident owners may be working in another app; the window is
-            // top-most, and this reminder uses the same path as session alerts.
+            // top-most, and this reminder uses the same path as session alerts
             if (trayIcon && !isVisible() && QSystemTrayIcon::supportsMessages())
                 trayIcon->showMessage(QStringLiteral("Agent 需要你回答"),
                                       QStringLiteral("远程协助中的一个询问正在等待你的回复。"),
@@ -339,7 +339,7 @@ void MainWindow::initializePlatformClient() {
             ? yiuk::i18n::text(QStringLiteral("正在连接本地平台…"), QStringLiteral("Connecting to local platform…"))
             : yiuk::i18n::text(QStringLiteral("正在连接平台…"), QStringLiteral("Connecting to platform…")), 3000);
         // 等窗口首帧渲染后再连接，避免启动时 TLS 握手与证书弹框抢在界面出现前；
-        // 若刚拉起本地后端进程，留出 350ms 让网关监听就绪。
+        // 若刚拉起本地后端进程，留出 350ms 让网关监听就绪
         QTimer::singleShot(startedLocal ? 350 : 0, this, [this] {
             if (platform && platform->state() == "disconnected") platform->connectToPlatform();
         });
@@ -390,7 +390,7 @@ void MainWindow::updatePlatformState(const QString &state) {
     platformWasConnected = connected;
     if (linkLost) {
         // 会话中断在前、关闭模态框在后：interruptPlatformSessions() 已先把会话
-        // 标为 interrupted，applySessionDecision() 会因此早退，不会误报“用户拒绝”。
+        // 标为 interrupted，applySessionDecision() 会因此早退，不会误报“用户拒绝”
         interruptPlatformSessions();
         if (!platformDisconnectNotified) {
             platformDisconnectNotified = true;
@@ -409,8 +409,8 @@ void MainWindow::updatePlatformState(const QString &state) {
     refreshPlatformUi();
 }
 
-// 平台状态的唯一渲染入口：文案只由 platform->state() 推导，按钮文案与颜色同步。
-// updatePlatformState、按钮点击、platform->stateChanged 都汇到这里，避免界面与状态脱节。
+// 平台状态的唯一渲染入口：文案只由 platform->state() 推导，按钮文案与颜色同步
+// updatePlatformState、按钮点击、platform->stateChanged 都汇到这里，避免界面与状态脱节
 void MainWindow::refreshPlatformUi() {
     if (!platform) return;
     const QString state = platform->state();

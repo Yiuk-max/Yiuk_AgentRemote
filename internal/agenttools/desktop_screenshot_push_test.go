@@ -94,12 +94,12 @@ func TestScreenshotMarksFalseFallsBackWhenPushUnavailable(t *testing.T) {
 	core := NewCore(backendFunc(func(context.Context, Request) (any, error) {
 		return nil, errors.New("should not be called")
 	}))
-	// 后端未实现 PushedScreenshotFetcher：回退到原生抓屏路径，再因测试后端没有原生通道而报 UNSUPPORTED_CLIENT。
+	// 后端未实现 PushedScreenshotFetcher：回退到原生抓屏路径，再因测试后端没有原生通道而报 UNSUPPORTED_CLIENT
 	response := core.Call(context.Background(), Screenshot, json.RawMessage(`{"session_id":"s1","marks":false}`))
 	if response.OK || response.Code != "UNSUPPORTED_CLIENT" {
 		t.Fatalf("expected fallback to live path, got %#v", response)
 	}
-	// 暂无推送帧同样回退到实时抓屏。
+	// 暂无推送帧同样回退到实时抓屏
 	noFrame := &fakePushedBackend{status: "no_frame"}
 	core = NewCore(noFrame)
 	response = core.Call(context.Background(), Screenshot, json.RawMessage(`{"session_id":"s1","marks":false}`))

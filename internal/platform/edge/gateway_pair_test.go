@@ -23,10 +23,10 @@ import (
 )
 
 // 本文件：P3 的核心验收——操作者连 gw-1、设备连 gw-2，两条连接分处不同网关，
-// 所有帧都必须经 core 跨网关投递；设备所在网关退出后，会话要靠 Detach 收敛。
+// 所有帧都必须经 core 跨网关投递；设备所在网关退出后，会话要靠 Detach 收敛
 
-// startGateway 起一个完整网关：WSS 监听给客户端，Push gRPC 监听给 core。
-// 返回网关实例与客户端应连的 ws 地址。
+// startGateway 起一个完整网关：WSS 监听给客户端，Push gRPC 监听给 core
+// 返回网关实例与客户端应连的 ws 地址
 func startGateway(t *testing.T, gatewayID string, routes *registry.Registry, edgeClient *edge.CoreClient) (*gateway.Server, string) {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -80,7 +80,7 @@ func TestCrossGatewayDelivery(t *testing.T) {
 	t.Cleanup(func() { _ = redisClient.Close() })
 	routes := registry.New(redisClient, 30*time.Second, "")
 
-	// core：只一个，出口不留兜底地址，所以每一帧都必须真的查到路由才送得出去。
+	// core：只一个，出口不留兜底地址，所以每一帧都必须真的查到路由才送得出去
 	cfg := config.Default()
 	cfg.AllowInsecure = true // core 不开客户端监听，TLS 字段对它无意义
 	cfg.OperatorPassword = testOperatorPassword
@@ -114,7 +114,7 @@ func TestCrossGatewayDelivery(t *testing.T) {
 	_, wsOne := startGateway(t, "gw-1", routes, coreClient)
 	gatewayTwo, wsTwo := startGateway(t, "gw-2", routes, coreClient)
 
-	// 关键前提：操作者和设备连在不同的网关上。
+	// 关键前提：操作者和设备连在不同的网关上
 	operator, operatorConnID := dialAndAuthenticate(t, wsOne)
 	device, deviceConnID := dialAndAuthenticate(t, wsTwo)
 
@@ -131,7 +131,7 @@ func TestCrossGatewayDelivery(t *testing.T) {
 		}
 	}
 
-	// 设备在 gw-2 上注册。
+	// 设备在 gw-2 上注册
 	device.send(protocol.Message{
 		Type:              protocol.TypeRegisterDevice,
 		DeviceID:          testDeviceID,
@@ -145,7 +145,7 @@ func TestCrossGatewayDelivery(t *testing.T) {
 		return err == nil && route.ConnectionID == deviceConnID && route.GatewayID == "gw-2"
 	})
 
-	// 申请会话：core 要靠路由 + Alive 跨到 gw-2 去问设备连接。
+	// 申请会话：core 要靠路由 + Alive 跨到 gw-2 去问设备连接
 	operator.send(protocol.Message{
 		Type:              protocol.TypeRequestSession,
 		DeviceID:          testDeviceID,
@@ -181,7 +181,7 @@ func TestCrossGatewayDelivery(t *testing.T) {
 		t.Fatalf("command status = %q", result.Status)
 	}
 
-	// 设备所在网关退出：连接关闭 → Detach → core 中断会话并通知另一台网关上的操作者。
+	// 设备所在网关退出：连接关闭 → Detach → core 中断会话并通知另一台网关上的操作者
 	gatewayTwo.Close()
 	if interrupted := operator.expect(protocol.TypeSessionStatus); interrupted.Status != protocol.StatusInterrupted {
 		t.Fatalf("session status after gateway shutdown = %q", interrupted.Status)
@@ -195,7 +195,7 @@ func TestCrossGatewayDelivery(t *testing.T) {
 		return errors.Is(err, registry.ErrNotFound)
 	})
 
-	// 另一台网关上的操作者连接不受影响：仍然可以继续用（比如申请别的设备）。
+	// 另一台网关上的操作者连接不受影响：仍然可以继续用（比如申请别的设备）
 	operator.send(protocol.Message{Type: protocol.TypeListDevices})
 	operator.expect(protocol.TypeDeviceList)
 }

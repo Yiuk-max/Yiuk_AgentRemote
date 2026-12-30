@@ -7,9 +7,9 @@ import (
 	"agentremote/internal/platform/session"
 )
 
-// 出站消息统一走 send：编码一次，交给 Link 投递。
+// 出站消息统一走 send：编码一次，交给 Link 投递
 // 投递失败（连接已断、队列满被踢）返回 false，调用方按“设备不可用”处理，
-// 不谎报成功。
+// 不谎报成功
 func (s *Service) send(connectionID string, message protocol.Message) bool {
 	if connectionID == "" || s.link == nil {
 		return false
@@ -26,7 +26,7 @@ func (s *Service) send(connectionID string, message protocol.Message) bool {
 	return true
 }
 
-// encode 补齐协议元数据并编码成字节；编码失败时返回 nil 并记日志。
+// encode 补齐协议元数据并编码成字节；编码失败时返回 nil 并记日志
 func (s *Service) encode(message protocol.Message) []byte {
 	if message.Version == 0 {
 		message.Version = protocol.Version
@@ -42,7 +42,7 @@ func (s *Service) encode(message protocol.Message) []byte {
 	return frame
 }
 
-// sessionMessage 构造带会话快照的消息。withPassword 仅在发给操作者本人时为真。
+// sessionMessage 构造带会话快照的消息。withPassword 仅在发给操作者本人时为真
 func sessionMessage(messageType string, sessionRecord *session.Session, withPassword bool) protocol.Message {
 	info := protocolSessionInfo(sessionRecord)
 	message := protocol.Message{
@@ -58,7 +58,7 @@ func sessionMessage(messageType string, sessionRecord *session.Session, withPass
 	return message
 }
 
-// notifySessionStatus 通知会话状态变化，向操作者和设备发送会话状态消息。
+// notifySessionStatus 通知会话状态变化，向操作者和设备发送会话状态消息
 func (s *Service) notifySessionStatus(sessionRecord *session.Session) {
 	if sessionRecord == nil {
 		return
@@ -83,7 +83,7 @@ func (s *Service) notifySessionStatus(sessionRecord *session.Session) {
 	}
 }
 
-// attachSessionDeviceInfo 从设备快照补充系统版本、内存大小与显卡型号（允许缺失）。
+// attachSessionDeviceInfo 从设备快照补充系统版本、内存大小与显卡型号（允许缺失）
 func (s *Service) attachSessionDeviceInfo(message *protocol.Message) {
 	if message == nil || message.Session == nil || s.devices == nil {
 		return
@@ -97,10 +97,10 @@ func (s *Service) attachSessionDeviceInfo(message *protocol.Message) {
 	message.Session.GPUModel = info.GPUModel
 }
 
-// notifyOperatorApproval 把设备批准时交出的临时密码单独发给操作者。
+// notifyOperatorApproval 把设备批准时交出的临时密码单独发给操作者
 //
 // 这是唯一携带该密码的出站消息：notifySessionStatus 永远不带，
-// 因为同一条通知也会发给设备，而凭据只该到操作者手里。
+// 因为同一条通知也会发给设备，而凭据只该到操作者手里
 func (s *Service) notifyOperatorApproval(sessionRecord *session.Session, password string) {
 	if sessionRecord == nil || sessionRecord.OperatorConnectionID == "" || password == "" {
 		return
@@ -111,8 +111,8 @@ func (s *Service) notifyOperatorApproval(sessionRecord *session.Session, passwor
 	s.send(sessionRecord.OperatorConnectionID, message)
 }
 
-// sendResponse 回显请求的 correlation_id 后投递直接响应。
-// 异步事件不通过此方法发送。
+// sendResponse 回显请求的 correlation_id 后投递直接响应
+// 异步事件不通过此方法发送
 func (s *Service) sendResponse(caller *Caller, request, response protocol.Message) error {
 	response.CorrelationID = request.CorrelationID
 	s.send(caller.ConnectionID, response)

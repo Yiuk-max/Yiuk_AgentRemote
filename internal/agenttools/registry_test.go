@@ -2,8 +2,8 @@ package agenttools
 
 import "testing"
 
-// 目录、本地工具、组合工具、后端工具四者必须严丝合缝。
-// 加工具时最容易忘的就是某个分发层，这条测试就是拦这个的。
+// 目录、本地工具、组合工具、后端工具四者必须严丝合缝
+// 加工具时最容易忘的就是某个分发层，这条测试就是拦这个的
 func TestEveryToolHasExactlyOneHandler(t *testing.T) {
 	for _, spec := range toolSpecs {
 		handled := 0
@@ -23,7 +23,7 @@ func TestEveryToolHasExactlyOneHandler(t *testing.T) {
 		}
 	}
 
-	// 反过来：注册表里不能有目录之外的工具名（改名后忘了删会走到这里）。
+	// 反过来：注册表里不能有目录之外的工具名（改名后忘了删会走到这里）
 	for name := range localTools {
 		if _, ok := specByName[name]; !ok {
 			t.Fatalf("local tool %q is not in the catalog", name)
@@ -37,7 +37,7 @@ func TestEveryToolHasExactlyOneHandler(t *testing.T) {
 }
 
 // 组合工具依赖后端（除了 wait），所以必须有 backend 才能用；
-// 这条测试同时固定「wait 在 backend 判空之前处理」这个顺序。
+// 这条测试同时固定「wait 在 backend 判空之前处理」这个顺序
 func TestLocalToolsNeedNoBackend(t *testing.T) {
 	core := NewCore(nil)
 	response := core.Call(t.Context(), Wait, mustJSON(map[string]any{"ms": 0}))

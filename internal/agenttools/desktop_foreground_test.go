@@ -13,7 +13,7 @@ func clickForegroundCore(t *testing.T, impl func(operation string, arguments jso
 		return impl(operation, arguments)
 	}
 	core := NewCore(backend)
-	// 直接登记一张截图：这些用例只关心前台断言，不需要真的抓屏。
+	// 直接登记一张截图：这些用例只关心前台断言，不需要真的抓屏
 	core.desktop.remember("s1", screenshotRef{ID: "0123456789ab", Geometry: screenGeometry{
 		ScreenWidth: 1000, ScreenHeight: 800, Width: 1000, Height: 800,
 	}})

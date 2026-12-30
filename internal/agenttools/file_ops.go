@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// 本文件：list_dir / stat_path——把「列目录、看属性」固化成工具，省掉 Agent 自己写 PowerShell。
+// 本文件：list_dir / stat_path——把「列目录、看属性」固化成工具，省掉 Agent 自己写 PowerShell
 
 const (
 	listDirTimeoutSeconds = 30

@@ -117,7 +117,7 @@ func TestMismatchedPasswordGetsNewDeviceID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 设备码是公开标识，密码不匹配时不能抢走它，而是拿一个新码。
+	// 设备码是公开标识，密码不匹配时不能抢走它，而是拿一个新码
 	assigned, _, err := m.Register(Registration{ID: "d", TemporaryPass: other})
 	if err != nil {
 		t.Fatalf("mismatched password should be reassigned, got %v", err)
@@ -137,7 +137,7 @@ func TestMismatchedPasswordGetsNewDeviceID(t *testing.T) {
 		t.Fatalf("original password rejected after reassignment: %v", err)
 	}
 
-	// 新码可以凭自己的密码重连。
+	// 新码可以凭自己的密码重连
 	again, _, err := m.Register(Registration{ID: assigned.ID, TemporaryPass: other})
 	if err != nil || again.ID != assigned.ID {
 		t.Fatalf("reassigned device should reconnect: id=%q err=%v", again.ID, err)
@@ -164,7 +164,7 @@ func TestTombstoneBlocksReuseButAllowsOwnerReclaim(t *testing.T) {
 		t.Fatal("released device should leave the device map")
 	}
 
-	// 别人拿不到墓碑里的码。
+	// 别人拿不到墓碑里的码
 	intruder, _, err := m.Register(Registration{ID: "123456789", TemporaryPass: other})
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func TestTombstoneBlocksReuseButAllowsOwnerReclaim(t *testing.T) {
 		t.Fatal("tombstoned device id must not be reassigned to another device")
 	}
 
-	// 原持有者凭旧密码回来，沿用原码，版本递增。
+	// 原持有者凭旧密码回来，沿用原码，版本递增
 	reclaimed, _, err := m.Register(Registration{ID: "123456789", TemporaryPass: password})
 	if err != nil {
 		t.Fatalf("owner reclaim failed: %v", err)
@@ -206,7 +206,7 @@ func TestRevokedDeviceNeverReclaimedOrReassigned(t *testing.T) {
 		t.Fatalf("revoked device must not re-register, got %v", err)
 	}
 
-	// 释放后墓碑要继承 revoked，否则 revoke 会被过期或重启自动解除。
+	// 释放后墓碑要继承 revoked，否则 revoke 会被过期或重启自动解除
 	now = now.Add(10 * time.Minute)
 	m.RemoveExpiredOfflineDevices(time.Minute)
 	if _, _, err := m.Register(Registration{ID: "123456789", TemporaryPass: password}); !errors.Is(err, ErrPasswordRevoke) {
@@ -217,7 +217,7 @@ func TestRevokedDeviceNeverReclaimedOrReassigned(t *testing.T) {
 	}
 }
 
-// 从未建立过会话的设备只是占槽，空闲超时后释放成墓碑；打过交道的设备不受影响。
+// 从未建立过会话的设备只是占槽，空闲超时后释放成墓碑；打过交道的设备不受影响
 func TestUnusedDevicesAreReleasedAndCanReclaim(t *testing.T) {
 	now := time.Unix(1000, 0)
 	m := newManager(4, time.Hour, func() time.Time { return now })
@@ -243,7 +243,7 @@ func TestUnusedDevicesAreReleasedAndCanReclaim(t *testing.T) {
 		t.Fatal("device that hosted a session must be kept")
 	}
 
-	// 原持有者回来后仍然拿回自己的码。
+	// 原持有者回来后仍然拿回自己的码
 	reclaimed, _, err := m.Register(Registration{ID: "111111111", TemporaryPass: unusedPassword})
 	if err != nil {
 		t.Fatalf("reclaim after unused release failed: %v", err)

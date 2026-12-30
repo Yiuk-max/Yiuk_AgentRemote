@@ -19,7 +19,7 @@ const (
 	fileTransferTimeout     = 5 * time.Minute
 )
 
-// requireIDs 校验必需的标识字段，顺序与逐项 validateID 一致。
+// requireIDs 校验必需的标识字段，顺序与逐项 validateID 一致
 func (s *Service) requireIDs(pairs ...string) error {
 	for index := 0; index+1 < len(pairs); index += 2 {
 		if err := s.validateID(pairs[index], pairs[index+1]); err != nil {
@@ -39,7 +39,7 @@ func validateTemporaryPassword(password string) error {
 	return nil
 }
 
-// tempPasswordTTL 计算临时密码的 TTL：请求值会被限制在配置的上下限之间。
+// tempPasswordTTL 计算临时密码的 TTL：请求值会被限制在配置的上下限之间
 func (s *Service) tempPasswordTTL(expiresAt int64) time.Duration {
 	ttl := s.config.TempPasswordTTL()
 	if expiresAt <= 0 {
@@ -55,7 +55,7 @@ func (s *Service) tempPasswordTTL(expiresAt int64) time.Duration {
 	return requested
 }
 
-// authorizeForDevice 校验会话授权以及会话绑定的设备仍然在线。
+// authorizeForDevice 校验会话授权以及会话绑定的设备仍然在线
 func (s *Service) authorizeForDevice(caller *Caller, sessionID string) (*session.Session, error) {
 	previous, _ := s.sessions.Get(sessionID)
 	sessionRecord, err := s.sessions.Authorize(sessionID, caller.ConnectionID)
@@ -72,7 +72,7 @@ func (s *Service) authorizeForDevice(caller *Caller, sessionID string) (*session
 	return sessionRecord, nil
 }
 
-// deviceSession 查出属于当前设备连接的会话；不是该设备持有的会话一律按不存在处理。
+// deviceSession 查出属于当前设备连接的会话；不是该设备持有的会话一律按不存在处理
 func (s *Service) deviceSession(caller *Caller, sessionID string) (*session.Session, error) {
 	sessionRecord, ok := s.sessions.Get(sessionID)
 	if !ok || sessionRecord.DeviceID != caller.DeviceID || sessionRecord.DeviceConnectionID != caller.ConnectionID {
@@ -81,8 +81,8 @@ func (s *Service) deviceSession(caller *Caller, sessionID string) (*session.Sess
 	return sessionRecord, nil
 }
 
-// checkDeviceSessionOwnership：会话存在时必须是当前设备连接持有的那个。
-// 不存在时放行，由下游按正常错误路径处理（批准/拒绍的幂等语义）。
+// checkDeviceSessionOwnership：会话存在时必须是当前设备连接持有的那个
+// 不存在时放行，由下游按正常错误路径处理（批准/拒绍的幂等语义）
 func (s *Service) checkDeviceSessionOwnership(caller *Caller, sessionID string) error {
 	if existing, ok := s.sessions.Get(sessionID); ok &&
 		(existing.DeviceID != caller.DeviceID || existing.DeviceConnectionID != caller.ConnectionID) {
@@ -91,7 +91,7 @@ func (s *Service) checkDeviceSessionOwnership(caller *Caller, sessionID string) 
 	return nil
 }
 
-// accessibleSession 查出当前连接可访问的会话（操作者本人或绑定的设备连接）。
+// accessibleSession 查出当前连接可访问的会话（操作者本人或绑定的设备连接）
 func (s *Service) accessibleSession(caller *Caller, sessionID string) (*session.Session, error) {
 	sessionRecord, ok := s.sessions.Get(sessionID)
 	if !ok || !s.canAccessSession(caller, sessionRecord) {
@@ -242,7 +242,7 @@ func (s *Service) handleRegisterDevice(caller *Caller, message protocol.Message)
 		return newProtocolError("INVALID_ARGUMENT", err.Error())
 	}
 	// 注册发生在认证之后，auth 的按 IP 限流覆盖不到这一步，而“密码不匹配就
-	// 分配新码”会让一次注册就新建一个条目，所以这里单独限流。
+	// 分配新码”会让一次注册就新建一个条目，所以这里单独限流
 	if s.registrations != nil && !s.registrations.Allow(caller.RemoteAddr) {
 		s.audit.Warn("device_registration_rate_limited", "remote", caller.RemoteAddr, "device", audit.RedactID(message.DeviceID))
 		return newProtocolError("RATE_LIMITED", "too many device registrations")
@@ -266,7 +266,7 @@ func (s *Service) handleRegisterDevice(caller *Caller, message protocol.Message)
 
 	// A stale online entry can survive a crash before the read loop notices
 	// the disconnect. Clear it only when the owning connection is gone; the
-	// device manager still requires the current temporary password below.
+	// device manager still requires the current temporary password below
 	if deviceConnectionID, ok := s.devices.OnlineConnection(message.DeviceID); ok && !s.link.Alive(deviceConnectionID) {
 		s.devices.ForceOffline(message.DeviceID)
 	}
@@ -299,7 +299,7 @@ func (s *Service) handleRegisterDevice(caller *Caller, message protocol.Message)
 	caller.DisplayName = info.Name
 	if info.ID != message.DeviceID {
 		// 密码与请求的设备码不匹配时服务端会重新分配设备码；审计里必须同时留下
-		// 请求值和实际值，否则一台设备“悄悄换了身份”事后无法追查。
+		// 请求值和实际值，否则一台设备“悄悄换了身份”事后无法追查
 		s.audit.Event("device_id_reassigned", "requested", audit.RedactID(message.DeviceID),
 			"assigned", audit.RedactID(info.ID), "connection", audit.RedactID(caller.ConnectionID))
 	}

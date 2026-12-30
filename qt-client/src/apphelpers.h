@@ -24,8 +24,8 @@ QString yiukConfigRoot();
 QString yiukConfigPath(const QString &name);
 
 // identity.json 是本机身份的唯一来源：设备码 + 临时密码 + password_version +
-// 平台连接参数。它们必须一起提交，否则会出现“新码配旧密码”。
-// saveYiukIdentity 做读-改-写合并，不会弄丢未在 patch 里出现的字段。
+// 平台连接参数。它们必须一起提交，否则会出现“新码配旧密码”
+// saveYiukIdentity 做读-改-写合并，不会弄丢未在 patch 里出现的字段
 QJsonObject loadYiukIdentity();
 bool saveYiukIdentity(const QJsonObject &patch);
 
@@ -39,5 +39,5 @@ QString generateTemporaryPassword(int count);
 QString joinJsonStringArray(const QJsonArray &array);
 
 class QLayout;
-// 清空布局并异步释放其中控件。
+// 清空布局并异步释放其中控件
 void clearLayout(QLayout *layout);

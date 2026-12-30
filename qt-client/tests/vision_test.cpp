@@ -1,10 +1,10 @@
-// 视觉/抓屏公共库的行为测试（控制台程序，不需要平台，不注入键鼠）。
+// 视觉/抓屏公共库的行为测试（控制台程序，不需要平台，不注入键鼠）
 //
 // 覆盖：截图 id 格式、快照最近 5 张与文件回收、坐标基准校验（未知/过期/布局变化）、
-// 会话级串行与最小间隔、取消能打断排队、按宽度缩放、PNG/JPEG 落盘，以及一次真实抓屏。
+// 会话级串行与最小间隔、取消能打断排队、按宽度缩放、PNG/JPEG 落盘，以及一次真实抓屏
 //
 // 平台链路（MCP → Go → Qt）由 Go 侧测试与 yiuk-platform-interop 覆盖，这里只证明
-// 客户端内部的坐标与文件语义正确。
+// 客户端内部的坐标与文件语义正确
 
 #include "vision/screengrab.h"
 #include "vision/sessionlimiter.h"
@@ -48,7 +48,7 @@ void check(bool condition, const QString &what) {
     std::printf("FAIL %s\n", qPrintable(what));
 }
 
-// 写一个占位文件，用来验证快照回收时确实删掉了临时截图。
+// 写一个占位文件，用来验证快照回收时确实删掉了临时截图
 QString makeTempShot(const QTemporaryDir &dir, const QString &name) {
     const QString path = QDir(dir.path()).filePath(name);
     QFile file(path);
@@ -90,7 +90,7 @@ void testStore() {
     yiuk::vision::SnapshotStore store;
     const QString session = QStringLiteral("session-a");
 
-    // 最近 5 张：超出后丢最旧的一条，并删掉它的临时文件。
+    // 最近 5 张：超出后丢最旧的一条，并删掉它的临时文件
     QStringList paths;
     QStringList ids;
     for (int i = 0; i < yiuk::vision::SnapshotStore::kMaxPerSession + 2; ++i) {
@@ -108,7 +108,7 @@ void testStore() {
     check(store.latest(session, &latest), QStringLiteral("latest() reports the newest snapshot"));
     check(latest.id == ids.last(), QStringLiteral("latest() returns the last remembered id"));
 
-    // 坐标基准：最近一张有效，旧的过期，别的会话未知。
+    // 坐标基准：最近一张有效，旧的过期，别的会话未知
     check(store.validate(session, ids.last()) == yiuk::vision::SnapshotStore::Validation::Ok,
           QStringLiteral("newest screenshot id is a valid coordinate base"));
     check(store.validate(session, ids.at(ids.size() - 2)) == yiuk::vision::SnapshotStore::Validation::Stale,
@@ -120,14 +120,14 @@ void testStore() {
               yiuk::vision::SnapshotStore::Validation::Unknown,
           QStringLiteral("foreign screenshot id reports Unknown"));
 
-    // 布局变化立即让旧 id 失效（用伪造的 layout 版本模拟插拔显示器）。
+    // 布局变化立即让旧 id 失效（用伪造的 layout 版本模拟插拔显示器）
     const QString file = makeTempShot(dir, QStringLiteral("stale-layout.png"));
     store.remember(session, makeRef(QStringLiteral("aaaaaaaaaaaa"), QStringLiteral("deadbeefdeadbeef"), file));
     check(store.validate(session, QStringLiteral("aaaaaaaaaaaa")) ==
               yiuk::vision::SnapshotStore::Validation::Stale,
           QStringLiteral("snapshot taken under another layout is stale"));
 
-    // 会话结束：删掉该会话的临时文件，其它会话不受影响。
+    // 会话结束：删掉该会话的临时文件，其它会话不受影响
     const QString otherFile = makeTempShot(dir, QStringLiteral("other-session.png"));
     store.remember(QStringLiteral("session-b"), makeRef(yiuk::vision::SnapshotStore::newId(), layout, otherFile));
     store.forgetSession(session);
@@ -144,7 +144,7 @@ void testLimiter() {
     yiuk::vision::SessionLimiter limiter(0);
     QString error;
 
-    // 同会话串行：第二个必须先等第一个释放。
+    // 同会话串行：第二个必须先等第一个释放
     check(limiter.acquire(QStringLiteral("s1"), nullptr, &error), QStringLiteral("limiter grants the first slot"));
     std::atomic_bool secondDone{false};
     QElapsedTimer clock;
@@ -160,12 +160,12 @@ void testLimiter() {
     waiter.join();
     check(secondDone.load() && clock.elapsed() < 5000, QStringLiteral("second acquire proceeds after release"));
 
-    // 不同会话互不阻塞。
+    // 不同会话互不阻塞
     yiuk::vision::SessionLimiter other(0);
     check(other.acquire(QStringLiteral("s1"), nullptr, &error), QStringLiteral("other session acquires freely"));
     other.release(QStringLiteral("s1"));
 
-    // 排队期间取消：立刻返回 false，而不是等满最小间隔。
+    // 排队期间取消：立刻返回 false，而不是等满最小间隔
     yiuk::vision::SessionLimiter slow(600);
     check(slow.acquire(QStringLiteral("s1"), nullptr, &error), QStringLiteral("slow limiter grants the first slot"));
     slow.release(QStringLiteral("s1"));
@@ -183,7 +183,7 @@ void testLimiter() {
     check(cancelClock.elapsed() < 550, QStringLiteral("cancelled acquire does not wait out the full interval"));
     check(cancelError.contains(QStringLiteral("取消")), QStringLiteral("cancelled acquire explains why"));
 
-    // 最小间隔：两次成功的 acquire 之间至少隔 interval。
+    // 最小间隔：两次成功的 acquire 之间至少隔 interval
     yiuk::vision::SessionLimiter interval(120);
     QElapsedTimer intervalClock;
     intervalClock.start();
@@ -194,7 +194,7 @@ void testLimiter() {
     check(intervalClock.elapsed() >= 200, QStringLiteral("min interval is enforced between captures"));
 }
 
-// click_target 的选择策略：唯一/歧义/边界 0.03 都在这里钉死。
+// click_target 的选择策略：唯一/歧义/边界 0.03 都在这里钉死
 void testPickTarget() {
     using yiuk::vision::TargetCandidate;
     using yiuk::vision::TargetPickStatus;
@@ -208,43 +208,43 @@ void testPickTarget() {
         return candidate;
     };
 
-    // 没有候选：NOT_FOUND，而不是“点屏幕左上角”。
+    // 没有候选：NOT_FOUND，而不是“点屏幕左上角”
     auto outcome = yiuk::vision::pickTarget({}, QStringLiteral("unique"));
     check(outcome.status == TargetPickStatus::NotFound, QStringLiteral("empty candidate set is NOT_FOUND"));
 
-    // 单个候选：unique 直接点。
+    // 单个候选：unique 直接点
     outcome = yiuk::vision::pickTarget({make(100, 100, 0.9)}, QStringLiteral("unique"));
     check(outcome.status == TargetPickStatus::Picked && outcome.index == 0,
           QStringLiteral("unique picks the only candidate"));
 
-    // 两个不同位置、同分：判定为歧义，一个 down 也不发。
+    // 两个不同位置、同分：判定为歧义，一个 down 也不发
     outcome = yiuk::vision::pickTarget({make(100, 100, 0.9), make(400, 100, 0.9)}, QStringLiteral("unique"));
     check(outcome.status == TargetPickStatus::Ambiguous, QStringLiteral("equal scores at different places is ambiguous"));
     check(outcome.competitor == 1, QStringLiteral("ambiguity names the competing candidate"));
 
-    // 边界：得分差恰好 0.03 不算歧义（规则是“小于 0.03”）；0.029 算。
+    // 边界：得分差恰好 0.03 不算歧义（规则是“小于 0.03”）；0.029 算
     outcome = yiuk::vision::pickTarget({make(100, 100, 0.93), make(400, 100, 0.90)}, QStringLiteral("unique"));
     check(outcome.status == TargetPickStatus::Picked, QStringLiteral("score gap of exactly 0.03 is not ambiguous"));
     outcome = yiuk::vision::pickTarget({make(100, 100, 0.929), make(400, 100, 0.90)}, QStringLiteral("unique"));
     check(outcome.status == TargetPickStatus::Ambiguous, QStringLiteral("score gap below 0.03 is ambiguous"));
 
-    // 同一视觉目标的重叠命中（UIA 父子节点、NMS 残留）不是竞争：否则一个按钮永远点不了。
-    // 中心重合或一个框有 ≥60% 面积被另一个盖住，就算同一个目标。
+    // 同一视觉目标的重叠命中（UIA 父子节点、NMS 残留）不是竞争：否则一个按钮永远点不了
+    // 中心重合或一个框有 ≥60% 面积被另一个盖住，就算同一个目标
     outcome = yiuk::vision::pickTarget({make(100, 100, 0.90), make(101, 100, 0.90)}, QStringLiteral("unique"));
     check(outcome.status == TargetPickStatus::Picked, QStringLiteral("overlapping same-target hits are not a competitor"));
     outcome = yiuk::vision::pickTarget({make(100, 100, 0.90), make(100, 100, 0.90)}, QStringLiteral("unique"));
     check(outcome.status == TargetPickStatus::Picked, QStringLiteral("identical boxes are not a competitor"));
-    // 相邻但不重叠的图标（差 60px）就是两个不同目标，仍要判歧义。
+    // 相邻但不重叠的图标（差 60px）就是两个不同目标，仍要判歧义
     outcome = yiuk::vision::pickTarget({make(100, 100, 0.90), make(160, 100, 0.90)}, QStringLiteral("unique"));
     check(outcome.status == TargetPickStatus::Ambiguous, QStringLiteral("neighbouring icons are different targets"));
 
-    // 同位置的弱候选不能掩盖另一个位置的真竞争：比的是「不在同一目标上的最强对手」。
+    // 同位置的弱候选不能掩盖另一个位置的真竞争：比的是「不在同一目标上的最强对手」
     outcome = yiuk::vision::pickTarget(
         {make(100, 100, 0.95), make(102, 100, 0.94), make(500, 300, 0.94)}, QStringLiteral("unique"));
     check(outcome.status == TargetPickStatus::Ambiguous,
           QStringLiteral("a same-target duplicate does not hide a real competitor"));
 
-    // best / first / index:N 的语义。
+    // best / first / index:N 的语义
     const QVector<TargetCandidate> many{make(100, 100, 0.80, QStringLiteral("first")), make(400, 100, 0.99),
                                         make(700, 100, 0.90)};
     outcome = yiuk::vision::pickTarget(many, QStringLiteral("best"));
@@ -263,12 +263,12 @@ void testPickTarget() {
     outcome = yiuk::vision::pickTarget(many, QStringLiteral("nearest"));
     check(outcome.status == TargetPickStatus::InvalidPick, QStringLiteral("unknown pick mode is rejected"));
 
-    // pick 大小写与空白宽容（Agent 手写参数经常带空格）。
+    // pick 大小写与空白宽容（Agent 手写参数经常带空格）
     outcome = yiuk::vision::pickTarget(many, QStringLiteral(" Best "));
     check(outcome.status == TargetPickStatus::Picked && outcome.index == 1,
           QStringLiteral("pick is trimmed and case-insensitive"));
 
-    // 中心点与 find_on_screen 的取法一致（左 + 宽/2），点击落在同一个像素上。
+    // 中心点与 find_on_screen 的取法一致（左 + 宽/2），点击落在同一个像素上
     check(make(100, 100, 0.9).center() == QPoint(120, 110),
           QStringLiteral("candidate center matches find_on_screen rounding"));
 }
@@ -296,7 +296,7 @@ void testTextNormalization() {
 void testTextQueryParsing() {
     using namespace yiuk::vision;
 
-    // 口语查询：Name 含「搜索」且类型为 Button。
+    // 口语查询：Name 含「搜索」且类型为 Button
     const ParsedTextQuery zh = parseTextQuery(QStringLiteral("搜索按钮"), QString());
     check(zh.needle == QStringLiteral("搜索") && zh.controlTypeId == controlTypeId(QStringLiteral("Button")) &&
               zh.roleStripped,
@@ -308,7 +308,7 @@ void testTextQueryParsing() {
     check(spaced.needle == QStringLiteral("保存") && spaced.roleStripped,
           QStringLiteral("role suffix works with a space before it"));
 
-    // 不能误伤：整句就是角色名 / 普通文本 / 显式类型优先级。
+    // 不能误伤：整句就是角色名 / 普通文本 / 显式类型优先级
     const ParsedTextQuery loneZh = parseTextQuery(QStringLiteral("按钮"), QString());
     check(!loneZh.roleStripped && loneZh.needle == QStringLiteral("按钮") && loneZh.controlTypeId == 0,
           QStringLiteral("a bare role word stays the query text"));
@@ -329,7 +329,7 @@ void testTextQueryParsing() {
               explicitOther.controlTypeId == controlTypeId(QStringLiteral("Edit")),
           QStringLiteral("a conflicting explicit control_type keeps the full text"));
 
-    // 匹配：名称 > AutomationId；类型过滤优先。
+    // 匹配：名称 > AutomationId；类型过滤优先
     TextElementInfo element;
     element.name = QStringLiteral("搜索");
     element.controlTypeId = controlTypeId(QStringLiteral("Button"));
@@ -354,7 +354,7 @@ void testTextQueryParsing() {
 }
 
 void testTextSearchOnDesktop() {
-    // 在真实桌面上查一个几乎不可能存在的字符串：只验证 UIA 链路能跑通并给出空结果。
+    // 在真实桌面上查一个几乎不可能存在的字符串：只验证 UIA 链路能跑通并给出空结果
     yiuk::vision::TextQuery query;
     query.text = QStringLiteral("yiuk-nonexistent-label-9f3a");
     query.limit = 3;
@@ -366,17 +366,17 @@ void testTextSearchOnDesktop() {
         check(outcome.visitedNodes >= 0, QStringLiteral("UIA search reports visited nodes"));
         std::printf("     uia: %d nodes, %d ms\n", outcome.visitedNodes, outcome.elapsedMs);
     } else {
-        // 锁屏 / 无前台窗口 / CI 服务会话：不判失败，但必须说清楚没有验收。
+        // 锁屏 / 无前台窗口 / CI 服务会话：不判失败，但必须说清楚没有验收
         std::printf("WARN UIA search unavailable in this session: %s (%s)\n", qPrintable(code),
                     qPrintable(message));
     }
 
-    // 空查询必须被拒绝，而不是遍历整棵树。
+    // 空查询必须被拒绝，而不是遍历整棵树
     yiuk::vision::TextQuery empty;
     check(!yiuk::vision::findText(empty, &outcome, &code, &message) && code == QLatin1String("INVALID_ARGUMENT"),
           QStringLiteral("empty text query is rejected"));
 
-    // 未知 control_type 同样在遍历前拒绝。
+    // 未知 control_type 同样在遍历前拒绝
     yiuk::vision::TextQuery badType;
     badType.text = QStringLiteral("x");
     badType.controlType = QStringLiteral("NotAControlType");
@@ -390,7 +390,7 @@ void testTemplateMatching() {
         std::printf("WARN OpenCV template matching is not compiled into this build\n");
         return;
     }
-    // 背景必须有纹理：纯色背景会让 TM_CCOEFF_NORMED 退化（方差为 0）。
+    // 背景必须有纹理：纯色背景会让 TM_CCOEFF_NORMED 退化（方差为 0）
     QImage haystack(400, 300, QImage::Format_Grayscale8);
     for (int y = 0; y < haystack.height(); ++y)
         for (int x = 0; x < haystack.width(); ++x)
@@ -420,14 +420,14 @@ void testTemplateMatching() {
         check(hits.first().score > 0.99, QStringLiteral("template match score is high"));
     }
 
-    // region 之外不再搜到。
+    // region 之外不再搜到
     TemplateOptions elsewhere = options;
     elsewhere.region = QRect(0, 220, 200, 80);
     hits.clear();
     check(matchTemplateImage(haystack, needle, elsewhere, &hits, nullptr, &code, &message) && hits.isEmpty(),
           QStringLiteral("region limits the search area"));
 
-    // 不存在的模板不能命中（负样本）。
+    // 不存在的模板不能命中（负样本）
     QImage absent(48, 32, QImage::Format_Grayscale8);
     for (int y = 0; y < absent.height(); ++y)
         for (int x = 0; x < absent.width(); ++x)
@@ -437,7 +437,7 @@ void testTemplateMatching() {
           QStringLiteral("matching an absent template does not fail"));
     check(hits.isEmpty(), QStringLiteral("absent template yields no match"));
 
-    // 模板比搜索区域大：明确报错，不是"找不到"。
+    // 模板比搜索区域大：明确报错，不是"找不到"
     TemplateOptions tooSmall = options;
     tooSmall.region = QRect(0, 0, 20, 20);
     hits.clear();
@@ -446,7 +446,7 @@ void testTemplateMatching() {
           QStringLiteral("template larger than the region is rejected"));
 }
 
-// 用真实截图做一次匹配（可选）：YIUK_VISION_MATCH_HAYSTACK / _TEMPLATE 指向两张 PNG。
+// 用真实截图做一次匹配（可选）：YIUK_VISION_MATCH_HAYSTACK / _TEMPLATE 指向两张 PNG
 void testTemplateMatchingOnFiles() {
     const QString haystackPath = qEnvironmentVariable("YIUK_VISION_MATCH_HAYSTACK");
     const QString templatePath = qEnvironmentVariable("YIUK_VISION_MATCH_TEMPLATE");
@@ -482,7 +482,7 @@ void testDeviceGate() {
     QString code;
     QString message;
 
-    // 门被占用时，另一个"会话"必须排队；持有者离开后立刻放行。
+    // 门被占用时，另一个"会话"必须排队；持有者离开后立刻放行
     std::atomic_bool secondHeld{false};
     std::thread other;
     QElapsedTimer clock;
@@ -503,7 +503,7 @@ void testDeviceGate() {
     check(secondHeld.load() && clock.elapsed() < 5000,
           QStringLiteral("blocked operation proceeds after the holder leaves"));
 
-    // 排队期间取消：立刻放弃，而不是等门自己空出来。
+    // 排队期间取消：立刻放弃，而不是等门自己空出来
     std::atomic_bool cancelled{false};
     {
         yiuk::vision::VisionService::DeviceLock holder(service, nullptr, &code, &message);
@@ -599,7 +599,7 @@ void testVisionServiceCapture() {
     QString code;
     QString message;
     if (!service.capture(QStringLiteral("session-capture"), options, nullptr, &outcome, &code, &message)) {
-        // 无桌面会话（例如 CI 服务进程）下不判失败，但要说清楚没有验收。
+        // 无桌面会话（例如 CI 服务进程）下不判失败，但要说清楚没有验收
         std::printf("WARN capture unavailable in this session: %s (%s)\n", qPrintable(code), qPrintable(message));
         return;
     }
@@ -610,7 +610,7 @@ void testVisionServiceCapture() {
           QStringLiteral("service returns the physical desktop rect"));
     check(outcome.filePath.isEmpty(), QStringLiteral("save=false does not write a file"));
 
-    // 没有落盘时 latest 依然存在（坐标基准可用），且 id 校验通过。
+    // 没有落盘时 latest 依然存在（坐标基准可用），且 id 校验通过
     check(service.validateScreenshotId(QStringLiteral("session-capture"), outcome.screenshotId, &code, &message),
           QStringLiteral("service accepts its own screenshot id"));
     check(!service.validateScreenshotId(QStringLiteral("session-capture"), QStringLiteral("ffffffffffff"), &code,
@@ -656,7 +656,7 @@ void testVisionServiceCapture() {
               QStringLiteral("wait_until_stable returns a normal stable/timed-out result"));
     }
 
-    // 落盘分支：文件真实写入，下载完可以用 screen.release 单独回收。
+    // 落盘分支：文件真实写入，下载完可以用 screen.release 单独回收
     yiuk::vision::CaptureOptions saved = options;
     saved.saveToDisk = true;
     saved.format = QStringLiteral("png");
@@ -665,7 +665,7 @@ void testVisionServiceCapture() {
         check(QFileInfo::exists(savedOutcome.filePath), QStringLiteral("save=true writes a screenshot file"));
         check(savedOutcome.sizeBytes > 0, QStringLiteral("saved screenshot reports its size"));
 
-        // 只允许删截图目录内的文件：这条能力不能被用来删用户的任意文件。
+        // 只允许删截图目录内的文件：这条能力不能被用来删用户的任意文件
         const QString outside = QDir(QDir::tempPath()).filePath(QStringLiteral("yiuk-outside.png"));
         check(!service.releaseScreenshotFile(QStringLiteral("session-capture"), outside, &code, &message) &&
                   code == QLatin1String("INVALID_ARGUMENT"),
@@ -674,12 +674,12 @@ void testVisionServiceCapture() {
         check(service.releaseScreenshotFile(QStringLiteral("session-capture"), savedOutcome.filePath, &code, &message),
               QStringLiteral("release deletes a downloaded screenshot"));
         check(!QFileInfo::exists(savedOutcome.filePath), QStringLiteral("release actually removes the file"));
-        // 文件没了，但坐标基准还在：screenshot_id 仍然可以用于后续点击。
+        // 文件没了，但坐标基准还在：screenshot_id 仍然可以用于后续点击
         check(service.validateScreenshotId(QStringLiteral("session-capture"), savedOutcome.screenshotId, &code,
                                            &message),
               QStringLiteral("release keeps the screenshot id usable as a coordinate base"));
 
-        // 会话结束仍然要兜底删掉剩下的文件。
+        // 会话结束仍然要兜底删掉剩下的文件
         if (service.capture(QStringLiteral("session-capture"), saved, nullptr, &savedOutcome, &code, &message))
             service.forgetSession(QStringLiteral("session-capture"));
         check(!QFileInfo::exists(savedOutcome.filePath), QStringLiteral("forgetSession() deletes the screenshot"));
@@ -688,7 +688,7 @@ void testVisionServiceCapture() {
     }
 }
 
-// QJsonArray 在 MinGW/Qt6 下不接受 QJsonArray{0,0,100,50} 这种写法，包一层。
+// QJsonArray 在 MinGW/Qt6 下不接受 QJsonArray{0,0,100,50} 这种写法，包一层
 QJsonArray intArray(std::initializer_list<int> values) {
     QJsonArray array;
     for (int value : values) array.append(value);
@@ -696,13 +696,13 @@ QJsonArray intArray(std::initializer_list<int> values) {
 }
 
 // 原生操作参数解析：客户端 handler 与互操作程序共用 buildLocateRequest /
-// buildClickTargetOptions，这里把默认值与边界钉住（纯函数，不碰屏幕）。
+// buildClickTargetOptions，这里把默认值与边界钉住（纯函数，不碰屏幕）
 void testRequestParsing() {
     using namespace yiuk::vision;
     QString code;
     QString message;
 
-    // 1) 文本定位：默认值来自 TextQuery（contains / limit 5），不塞不该有的东西。
+    // 1) 文本定位：默认值来自 TextQuery（contains / limit 5），不塞不该有的东西
     LocateRequest textRequest;
     check(buildLocateRequest(QJsonObject{{QStringLiteral("text"), QStringLiteral("收藏")}}, &textRequest, &code,
                              &message),
@@ -714,7 +714,7 @@ void testRequestParsing() {
     check(!textRequest.locate.hasRegion && textRequest.text.region.isEmpty(),
           QStringLiteral("text request has no region by default"));
 
-    // 2) 显式参数与钳制：limit 99 -> 20；threshold 0.01 -> 0.10（图像路径）。
+    // 2) 显式参数与钳制：limit 99 -> 20；threshold 0.01 -> 0.10（图像路径）
     LocateRequest explicitRequest;
     check(buildLocateRequest(QJsonObject{{QStringLiteral("text"), QStringLiteral("收藏")},
                                          {QStringLiteral("match"), QStringLiteral("exact")},
@@ -730,7 +730,7 @@ void testRequestParsing() {
     check(explicitRequest.text.region == QRect(0, 0, 100, 50),
           QStringLiteral("region [left,top,right,bottom] becomes a QRect"));
 
-    // 3) 拒绝：text 与图像同时给 / 都不给 / region 空面积。
+    // 3) 拒绝：text 与图像同时给 / 都不给 / region 空面积
     LocateRequest rejected;
     check(!buildLocateRequest(QJsonObject{{QStringLiteral("text"), QStringLiteral("收藏")},
                                           {QStringLiteral("image_path"), QStringLiteral("C:\tpl\a.png")}},
@@ -751,7 +751,7 @@ void testRequestParsing() {
                   code == "INVALID_ARGUMENT", QStringLiteral("invalid region coordinate cannot turn into zero"));
     }
 
-    // 4) 图像路径：合法 PNG 走 OpenCV（未编译 OpenCV 时跳过）。
+    // 4) 图像路径：合法 PNG 走 OpenCV（未编译 OpenCV 时跳过）
     if (templateMatchingAvailable()) {
         QImage needle(8, 8, QImage::Format_ARGB32);
         needle.fill(Qt::red);
@@ -773,7 +773,7 @@ void testRequestParsing() {
               QStringLiteral("threshold is clamped to 0.10"));
         check(imageRequest.image.limit == 3, QStringLiteral("image limit is forwarded"));
 
-        // 超过 64 KiB 的解码上限：宁可报错，也不悄悄截断模板。
+        // 超过 64 KiB 的解码上限：宁可报错，也不悄悄截断模板
         const QString huge = QString::fromLatin1(QByteArray(70 * 1024, 'A').toBase64());
         check(!buildLocateRequest(QJsonObject{{QStringLiteral("image_b64"), huge}}, &imageRequest, &code,
                                   &message) &&
@@ -784,7 +784,7 @@ void testRequestParsing() {
     }
 
 
-    // 8) template_id：与另外三种来源互斥，且只带 id（像素由 VisionService 读）。
+    // 8) template_id：与另外三种来源互斥，且只带 id（像素由 VisionService 读）
     LocateRequest templateRequest;
     check(buildLocateRequest(QJsonObject{{QStringLiteral("template_id"), QStringLiteral("aabbccddeeff")},
                                          {QStringLiteral("threshold"), 0.95}},
@@ -810,7 +810,7 @@ void testRequestParsing() {
               code == QStringLiteral("INVALID_ARGUMENT"),
           QStringLiteral("image_b64 + template_id is rejected"));
 
-    // 5) click_target 的冻结默认值：unique / left / 不双击 / 检测变化 / settle 250 / 不等待。
+    // 5) click_target 的冻结默认值：unique / left / 不双击 / 检测变化 / settle 250 / 不等待
     ClickTargetOptions clickOptions;
     check(buildClickTargetOptions(QJsonObject{{QStringLiteral("text"), QStringLiteral("收藏")}}, &clickOptions,
                                   &code, &message),
@@ -822,7 +822,7 @@ void testRequestParsing() {
           QStringLiteral("click_target detects change with a 250ms settle by default"));
     check(!clickOptions.waitUntilFound, QStringLiteral("click_target does not wait by default"));
 
-    // 6) 显式值优先，0 与 false 不能被当成"没给"。
+    // 6) 显式值优先，0 与 false 不能被当成"没给"
     ClickTargetOptions explicitClick;
     check(buildClickTargetOptions(QJsonObject{{QStringLiteral("text"), QStringLiteral("收藏")},
                                               {QStringLiteral("pick"), QStringLiteral("index:2")},
@@ -838,7 +838,7 @@ void testRequestParsing() {
     check(!explicitClick.detectChange && explicitClick.settleMs == 0,
           QStringLiteral("detect_change=false and settle_ms=0 survive parsing"));
 
-    // 7) 等待预算：省略 -> 10 秒；超上限 -> 20 秒（平台 25 秒留 5 秒余量）。
+    // 7) 等待预算：省略 -> 10 秒；超上限 -> 20 秒（平台 25 秒留 5 秒余量）
     ClickTargetOptions waitDefault;
     buildClickTargetOptions(QJsonObject{{QStringLiteral("text"), QStringLiteral("收藏")},
                                         {QStringLiteral("wait_until_found"), true}},
@@ -853,7 +853,7 @@ void testRequestParsing() {
     check(waitCapped.waitTimeoutMs == 20000, QStringLiteral("wait budget is capped at 20s"));
 }
 
-// 用 GDI 画一张带文字的图（不依赖 Qt 字体/窗口），给 OCR 测试当输入。
+// 用 GDI 画一张带文字的图（不依赖 Qt 字体/窗口），给 OCR 测试当输入
 QImage renderTextImage(const QStringList &lines) {
     const int width = 640;
     const int height = 60 + int(lines.size()) * 60;
@@ -882,7 +882,7 @@ QImage renderTextImage(const QStringList &lines) {
     DeleteObject(textFont);
     GdiFlush();
     // 32 位 DIB 才是 BGRA；用 GetDIBits 拿不到就直接按 DDB 逐行读像素不可靠，
-    // 这里改用 DIB section 重画一遍保证内存布局可控。
+    // 这里改用 DIB section 重画一遍保证内存布局可控
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = width;
@@ -914,7 +914,7 @@ QImage renderTextImage(const QStringList &lines) {
     return image;
 }
 
-// OCR 文本匹配：词窗口、得分、去重、region 过滤（纯函数，不需要真 OCR）。
+// OCR 文本匹配：词窗口、得分、去重、region 过滤（纯函数，不需要真 OCR）
 void testOcrMatching() {
     using namespace yiuk::vision;
     OcrLine line;
@@ -937,11 +937,11 @@ void testOcrMatching() {
     check(matches.size() == 1, QStringLiteral("OCR matches a two-word CJK phrase"));
     check(matches.at(0).source == QStringLiteral("ocr") && matches.at(0).score > 0.89,
           QStringLiteral("OCR hits are scored like text matches and tagged with source=ocr"));
-    // 框应该是“收 + 藏”两词的并集，而不是整行。
+    // 框应该是“收 + 藏”两词的并集，而不是整行
     check(matches.at(0).rect.left() == 30 && matches.at(0).rect.width() < 200,
           QStringLiteral("OCR bounding box covers only the matched words"));
 
-    // 单字命中：只框那一个字。
+    // 单字命中：只框那一个字
     TextQuery single;
     single.text = QStringLiteral("页");
     matches.clear();
@@ -949,7 +949,7 @@ void testOcrMatching() {
     check(matches.size() == 1 && matches.at(0).rect.width() <= 44,
           QStringLiteral("a single OCR word is boxed tightly"));
 
-    // exact 语义：整窗完全一致才命中（“收藏”不会匹配到“收藏夹”这类更长文本）。
+    // exact 语义：整窗完全一致才命中（“收藏”不会匹配到“收藏夹”这类更长文本）
     TextQuery exact;
     exact.text = QStringLiteral("收藏");
     exact.match = QStringLiteral("exact");
@@ -958,14 +958,14 @@ void testOcrMatching() {
     check(matches.size() == 1 && matches.at(0).score == 1.0,
           QStringLiteral("exact OCR matching reports score 1.0"));
 
-    // region 过滤：交集为空就不算命中。
+    // region 过滤：交集为空就不算命中
     TextQuery inRegion;
     inRegion.text = QStringLiteral("收藏");
     matches.clear();
     matchOcrText(outcome, inRegion, QRect(0, 0, 20, 20), &matches);
     check(matches.isEmpty(), QStringLiteral("a region without overlap filters OCR hits out"));
 
-    // 找不到就是空，不编造候选。
+    // 找不到就是空，不编造候选
     TextQuery missing;
     missing.text = QStringLiteral("下载");
     matches.clear();
@@ -973,7 +973,7 @@ void testOcrMatching() {
     check(matches.isEmpty(), QStringLiteral("OCR returns no match for absent text"));
 }
 
-// 真 OCR：GDI 画字 → Windows.Media.Ocr → 词框。没有语言包时跳过（不算失败）。
+// 真 OCR：GDI 画字 → Windows.Media.Ocr → 词框。没有语言包时跳过（不算失败）
 void testOcrRecognition() {
     using namespace yiuk::vision;
     const QImage image = renderTextImage({QStringLiteral("收藏 首页 设置"), QStringLiteral("Settings 2026")});
@@ -1007,7 +1007,7 @@ void testOcrRecognition() {
         std::printf("     ocr %s: %d lines, %d ms, box=%d,%d %dx%d\n", qPrintable(outcome.language),
                     int(outcome.lines.size()), outcome.elapsedMs, box.left(), box.top(), box.width(),
                     box.height());
-        // 文字画在 (30,40) 附近，框应该落在图内且不在右下角。
+        // 文字画在 (30,40) 附近，框应该落在图内且不在右下角
         check(box.left() < image.width() / 2 && box.top() < image.height() / 2,
               QStringLiteral("OCR bounding box lands where the text was drawn"));
     }
@@ -1020,14 +1020,14 @@ void testOcrRecognition() {
     check(!matches.isEmpty(), QStringLiteral("OCR finds Latin text too"));
 }
 
-// 模板管理（P5）：从最近一帧保留的像素裁剪、配额、路径穿越与损坏判定。
+// 模板管理（P5）：从最近一帧保留的像素裁剪、配额、路径穿越与损坏判定
 void testTemplates() {
     using namespace yiuk::vision;
     VisionService service;
     QString code;
     QString message;
 
-    // 需要一个真实抓屏：没有桌面会话时降级为警告（与其它真机用例一致）。
+    // 需要一个真实抓屏：没有桌面会话时降级为警告（与其它真机用例一致）
     CaptureOptions captureOptions;
     CaptureOptions saved = captureOptions;
     saved.saveToDisk = false;
@@ -1042,7 +1042,7 @@ void testTemplates() {
     const int height = shot.geometry.height;
     check(shot.screenshotId.size() == 12, QStringLiteral("template source frame has a screenshot id"));
 
-    // 1) 正常裁剪：尺寸与来源 region 一致，id 是 12 位 hex。
+    // 1) 正常裁剪：尺寸与来源 region 一致，id 是 12 位 hex
     const QRect region(40, 40, 160, 80);
     const QString templateName = QStringLiteral("save-button-%1").arg(QDateTime::currentMSecsSinceEpoch());
     TemplateOutcome saved1;
@@ -1059,7 +1059,7 @@ void testTemplates() {
     check(service.loadTemplate(saved1.templateId, &loaded, &code, &message),
           QStringLiteral("loadTemplate reads the saved template"));
     check(loaded.size() == QSize(160, 80), QStringLiteral("template keeps the requested pixel size"));
-    // 存下来的像素必须真的来自那一帧（不是纯色占位）。
+    // 存下来的像素必须真的来自那一帧（不是纯色占位）
     check(!loaded.isNull() && loaded.pixelColor(0, 0).isValid(),
           QStringLiteral("template contains real pixels"));
     check(saved1.templateName == templateName,
@@ -1075,7 +1075,7 @@ void testTemplates() {
               code == QStringLiteral("TEMPLATE_NAME_EXISTS"),
           QStringLiteral("duplicate template names are rejected"));
 
-    // 2) 旧 screenshot_id / 越界 region / 超大模板都要明确拒绝。
+    // 2) 旧 screenshot_id / 越界 region / 超大模板都要明确拒绝
     TemplateOutcome rejected;
     check(!service.saveTemplate(QStringLiteral("session-template"), QStringLiteral("000000000000"), region,
                                 &rejected, &code, &message) &&
@@ -1090,7 +1090,7 @@ void testTemplates() {
               (code == QStringLiteral("INVALID_ARGUMENT") || code == QStringLiteral("TEMPLATE_TOO_LARGE")),
           QStringLiteral("an oversized region is rejected"));
 
-    // 3) 第二次抓屏之后，旧帧的像素被放掉：模板只能从"当前这一帧"裁。
+    // 3) 第二次抓屏之后，旧帧的像素被放掉：模板只能从"当前这一帧"裁
     CaptureOutcome second;
     if (service.capture(QStringLiteral("session-template"), saved, nullptr, &second, &code, &message)) {
         check(!service.saveTemplate(QStringLiteral("session-template"), shot.screenshotId, region, &rejected,
@@ -1102,7 +1102,7 @@ void testTemplates() {
               QStringLiteral("the newest frame can still be sliced"));
     }
 
-    // 4) 路径穿越 / 不存在 / 损坏。
+    // 4) 路径穿越 / 不存在 / 损坏
     QImage ignored;
     check(!service.loadTemplate(QStringLiteral("../../windows/win.ini"), &ignored, &code, &message) &&
               code == QStringLiteral("INVALID_ARGUMENT"),
@@ -1125,7 +1125,7 @@ void testTemplates() {
           QStringLiteral("a corrupted template file is reported, not silently ignored"));
     QFile::remove(corruptPath);
 
-    // 5) 配额：写满 100 条索引后必须明确拒绝（先备份现有索引，测完还原）。
+    // 5) 配额：写满 100 条索引后必须明确拒绝（先备份现有索引，测完还原）
     const QString indexPath = QDir(VisionService::templatesDirectory()).filePath(QStringLiteral("index.json"));
     QByteArray backup;
     bool hadIndex = false;
@@ -1161,24 +1161,24 @@ void testTemplates() {
         }
     }
 
-    // 清理本次会话与它产生的模板文件，避免污染真实目录。
+    // 清理本次会话与它产生的模板文件，避免污染真实目录
     service.forgetSession(QStringLiteral("session-template"));
     QFile::remove(QDir(VisionService::templatesDirectory()).filePath(saved1.templateId + QStringLiteral(".png")));
 }
 
 
-// 失败 hint 必须按现场说话：纯色、阈值、歧义、OCR 语言包各说各的。
+// 失败 hint 必须按现场说话：纯色、阈值、歧义、OCR 语言包各说各的
 void testFailureHints() {
     using namespace yiuk::vision;
 
-    // 纯色区域：不要说“降低阈值”，因为那没有意义。
+    // 纯色区域：不要说“降低阈值”，因为那没有意义
     const QString uniform = failureHint(QStringLiteral("NOT_FOUND"),
                                         QJsonObject{{QStringLiteral("uniform_area"), true},
                                                     {QStringLiteral("area_stddev"), 0.4}});
     check(uniform.contains(QStringLiteral("纯色")) && !uniform.contains(QStringLiteral("threshold")),
           QStringLiteral("a uniform search area is described as textureless"));
 
-    // 有最高分：把“最高分 vs 阈值”说清楚，而不是空泛建议。
+    // 有最高分：把“最高分 vs 阈值”说清楚，而不是空泛建议
     const QString scored = failureHint(QStringLiteral("NOT_FOUND"),
                                        QJsonObject{{QStringLiteral("max_score"), 0.71},
                                                    {QStringLiteral("threshold"), 0.88},
@@ -1188,13 +1188,13 @@ void testFailureHints() {
     check(scored.contains(QStringLiteral("take_screenshot")),
           QStringLiteral("the hint sends the agent back to the live screen first"));
 
-    // OCR 也没命中：把 OCR 的原因带上。
+    // OCR 也没命中：把 OCR 的原因带上
     const QString ocrNote = failureHint(QStringLiteral("NOT_FOUND"),
                                         QJsonObject{{QStringLiteral("ocr_note"), QStringLiteral("没有可用的 OCR 引擎")}});
     check(ocrNote.contains(QStringLiteral("OCR")) && ocrNote.contains(QStringLiteral("没有可用的 OCR 引擎")),
           QStringLiteral("the hint carries the OCR reason when both locators missed"));
 
-    // NOT_FOUND 带回"区域里真实存在的可访问名"：这是可见文字≠可访问名的唯一解（todo 43）。
+    // NOT_FOUND 带回"区域里真实存在的可访问名"：这是可见文字≠可访问名的唯一解（todo 43）
     const QString named = failureHint(
         QStringLiteral("NOT_FOUND"),
         QJsonObject{{QStringLiteral("nearby_names"),
@@ -1204,14 +1204,14 @@ void testFailureHints() {
     check(!named.contains(QStringLiteral("没有命中")),
           QStringLiteral("the accessible-name hint replaces the generic fallback"));
 
-    // 只有 OCR 读到文字时（UIA 没名字可用），把读到的文本回给 Agent。
+    // 只有 OCR 读到文字时（UIA 没名字可用），把读到的文本回给 Agent
     const QString readText = failureHint(
         QStringLiteral("NOT_FOUND"),
         QJsonObject{{QStringLiteral("nearby_text"), QJsonArray{QStringLiteral("地址和搜索栏")}}});
     check(readText.contains(QStringLiteral("OCR")) && readText.contains(QStringLiteral("地址和搜索栏")),
           QStringLiteral("the hint quotes what OCR actually read in the region"));
 
-    // 可访问名优先于 ocr_note：现场信息比“为什么 OCR 没用”更有用。
+    // 可访问名优先于 ocr_note：现场信息比“为什么 OCR 没用”更有用
     const QString bothHints = failureHint(
         QStringLiteral("NOT_FOUND"),
         QJsonObject{{QStringLiteral("nearby_names"), QJsonArray{QStringLiteral("地址和搜索栏")}},
@@ -1220,13 +1220,13 @@ void testFailureHints() {
               !bothHints.contains(QStringLiteral("没有可用的 OCR 引擎")),
           QStringLiteral("nearby accessible names win over the OCR note"));
 
-    // 歧义：给候选数与操作方式，且不包含“已点击”这种谎话。
+    // 歧义：给候选数与操作方式，且不包含“已点击”这种谎话
     const QString ambiguous = failureHint(QStringLiteral("AMBIGUOUS_TARGET"),
                                           QJsonObject{{QStringLiteral("candidate_count"), 3}});
     check(ambiguous.contains(QStringLiteral("3")) && ambiguous.contains(QStringLiteral("pick=best")),
           QStringLiteral("the ambiguity hint names the candidate count and the pick options"));
 
-    // 缺语言包 / 模板配额 / 模板不存在：各自指向具体动作。
+    // 缺语言包 / 模板配额 / 模板不存在：各自指向具体动作
     check(failureHint(QStringLiteral("OCR_UNAVAILABLE"), QJsonObject()).contains(QStringLiteral("语言")),
           QStringLiteral("OCR_UNAVAILABLE points at the language pack"));
     check(failureHint(QStringLiteral("TEMPLATE_QUOTA_EXCEEDED"), QJsonObject()).contains(QStringLiteral("templates")),
@@ -1239,11 +1239,11 @@ void testFailureHints() {
 
 
 // ROI 缓存（P5）：只在"只要一个命中"的只读查找里用；命中必须在当前帧上重新验证；
-// 换目标/换布局/过期都不许命中旧位置；click_target 一律不用它。
+// 换目标/换布局/过期都不许命中旧位置；click_target 一律不用它
 void testRoiCache() {
     using namespace yiuk::vision;
 
-    // 纯逻辑：键、扩框、TTL、条目上限。
+    // 纯逻辑：键、扩框、TTL、条目上限
     TemplateOptions options;
     QImage needle(16, 16, QImage::Format_Grayscale8);
     needle.fill(0x40);
@@ -1275,8 +1275,8 @@ void testRoiCache() {
         cache.store(keyA + QString::number(i), QRect(i, i, 10, 10), 2000);
     check(cache.size() <= RoiCache::kMaxEntries, QStringLiteral("the ROI cache stays bounded"));
 
-    // 固定素材验证缓存框与当前帧匹配器，不依赖两次真实桌面保持静止。
-    // VisionService 的 roi_cached / 全屏回退 / limit 门禁另做桌面集成验收。
+    // 固定素材验证缓存框与当前帧匹配器，不依赖两次真实桌面保持静止
+    // VisionService 的 roi_cached / 全屏回退 / limit 门禁另做桌面集成验收
     if (!templateMatchingAvailable()) return;
     QImage frame(640, 480, QImage::Format_Grayscale8);
     frame.fill(150);
@@ -1376,7 +1376,7 @@ void testRoiCache() {
     check(hits.size() == 1 && hits.first().rect == target,
           QStringLiteral("the ROI match preserves full-frame coordinates"));
 
-    frame.fill(150);  // 目标消失后，旧缓存框不能伪造一次命中。
+    frame.fill(150);  // 目标消失后，旧缓存框不能伪造一次命中
     hits.clear();
     check(matchTemplateImage(frame, templ, search, &hits, nullptr, &code, &message) && hits.isEmpty(),
           QStringLiteral("a cached location without the target yields no match"));

@@ -28,13 +28,13 @@ func (s *Service) handleExecuteCommand(caller *Caller, message protocol.Message)
 	if timeoutSeconds < 1 || timeoutSeconds > 3600 {
 		return newProtocolError("INVALID_ARGUMENT", "timeout_seconds must be between 1 and 3600")
 	}
-	// 连接是否有权限执行命令，且绑定的设备仍然在线。
+	// 连接是否有权限执行命令，且绑定的设备仍然在线
 	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID)
 	if err != nil {
 		return err
 	}
 	// 提交到设备：任务限额、request_id 幂等、会话激活、投递与回执都在 submitTask 里，
-	// 与原生操作共用同一套语义（见 handler_native.go）。
+	// 与原生操作共用同一套语义（见 handler_native.go）
 	return s.submitTask(caller, taskSubmission{
 		message: message,
 		session: sessionRecord,
@@ -54,8 +54,8 @@ func (s *Service) handleExecuteCommand(caller *Caller, message protocol.Message)
 	})
 }
 
-// handleCommandOutput 处理设备回传的输出分块。
-// 仅在写入新分块或首次进入截断状态时转发，避免截断后重复下发最后一帧（薄弱点 #8）。
+// handleCommandOutput 处理设备回传的输出分块
+// 仅在写入新分块或首次进入截断状态时转发，避免截断后重复下发最后一帧（薄弱点 #8）
 func (s *Service) handleCommandOutput(caller *Caller, message protocol.Message) error {
 	// 校验-----------------------------------------------------
 	if caller.Role != RoleDevice {
@@ -138,7 +138,7 @@ func (s *Service) handleGetCommandResult(caller *Caller, message protocol.Messag
 	}
 	// 校验完，开始处理业务---------------------------------------
 	// 获取命令执行结果，可能是终态，也可能是中间态
-	// 按协议帧上限的一半切页，留足 JSON 编码与转义余量（薄弱点 #3）。
+	// 按协议帧上限的一半切页，留足 JSON 编码与转义余量（薄弱点 #3）
 	pageBudget := s.config.MaxFrameBytes / 2
 	if pageBudget < 16<<10 {
 		pageBudget = 16 << 10
@@ -199,7 +199,7 @@ func (s *Service) handleCancelCommand(caller *Caller, message protocol.Message) 
 	if err != nil {
 		return s.taskProtocolError(err)
 	}
-	// 设备主动取消意味着本地进程已经在停止了。
+	// 设备主动取消意味着本地进程已经在停止了
 	if caller.Role == RoleDevice && sessionRecord.DeviceID == caller.DeviceID {
 		commandTask, err = s.tasks.Finish(sessionRecord.ID, message.RequestID, task.StatusCancelled, nil, true)
 		if err != nil {

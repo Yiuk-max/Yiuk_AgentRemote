@@ -8,7 +8,7 @@
 namespace yiuk::vision {
 
 // Whitelist of safe, non-destructive prompt buttons that may be dismissed
-// automatically during an explicit plan wait when auto_dismiss=true.
+// automatically during an explicit plan wait when auto_dismiss=true
 inline bool isAutoDismissLabel(const QString &rawName) {
     const QString name = rawName.simplified().toLower();
     static const QStringList kAllowed = {
@@ -43,7 +43,7 @@ inline bool isSensitiveDismissContext(const QJsonObject &row) {
 }
 
 // Returns the unique safe element index (0-based) matching the dismiss whitelist,
-// or -1 if none or ambiguous (never guesses between multiple candidates).
+// or -1 if none or ambiguous (never guesses between multiple candidates)
 inline int findUniqueSafeDismissIndex(const QJsonArray &rows, QString *matchedLabel = nullptr) {
     int found = -1;
     QString label;
@@ -54,7 +54,7 @@ inline int findUniqueSafeDismissIndex(const QJsonArray &rows, QString *matchedLa
         if (isSensitiveDismissContext(row)) continue;
         const QString name = row.value(QStringLiteral("name")).toString().simplified();
         if (!isAutoDismissLabel(name)) continue;
-        if (found >= 0) return -1; // Ambiguous: refuse to guess.
+        if (found >= 0) return -1; // Ambiguous: refuse to guess
         found = i;
         label = name;
     }

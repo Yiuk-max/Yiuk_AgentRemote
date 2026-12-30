@@ -1,14 +1,14 @@
-// 原生输入/变化检测的真机验收目标窗口（纯 Win32，不依赖 Qt）。
+// 原生输入/变化检测的真机验收目标窗口（纯 Win32，不依赖 Qt）
 //
 // 行为：
 //   * 左半区：每次左键按下都把左半区换色（并计数）——用来验证 detect_change 的"确实变了"；
-//   * 右半区：鼠标移入会被记录；左键按下只计数，**不改任何像素**——用来验证"没变时不能误报"。
+//   * 右半区：鼠标移入会被记录；左键按下只计数，**不改任何像素**——用来验证"没变时不能误报"
 //
 // 参数：--expect-clicks N（默认 1）
 //   看到右半区移入、且左键按下次数达到 N 时打印 FIXTURE OK 并退出 0；
-//   30 秒内没达到就打印 FIXTURE FAIL 并退出 1。
+//   30 秒内没达到就打印 FIXTURE FAIL 并退出 1
 //
-// 坐标不在这里算：调用方（yiuk-platform-interop）用 FindWindowW 找到窗口、读 GetWindowRect 自己换算。
+// 坐标不在这里算：调用方（yiuk-platform-interop）用 FindWindowW 找到窗口、读 GetWindowRect 自己换算
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -35,7 +35,7 @@ int expectedClicks = 1;
 ULONGLONG startedAt = 0;
 
 void paint(HWND hwnd) {
-    // 验收用：把每一次重绘都记下来，便于对照"点击/采样"的先后顺序。
+    // 验收用：把每一次重绘都记下来，便于对照"点击/采样"的先后顺序
     std::printf("EVENT paint toggled=%d\n", leftToggled ? 1 : 0);
     std::fflush(stdout);
     PAINTSTRUCT ps{};
@@ -48,7 +48,7 @@ void paint(HWND hwnd) {
     right.left = client.right / 2;
 
     // 左半区两种"亮度"相差很大的底色：detect_change 采样的是灰度，
-    // 只换色相不换亮度（例如 255,158,96 与 96,158,255 的灰度都是 169）是看不出来的。
+    // 只换色相不换亮度（例如 255,158,96 与 96,158,255 的灰度都是 169）是看不出来的
     HBRUSH leftBrush = CreateSolidBrush(leftToggled ? RGB(30, 34, 44) : RGB(230, 240, 255));
     HBRUSH rightBrush = CreateSolidBrush(RGB(232, 236, 244));
     FillRect(dc, &left, leftBrush);
@@ -100,7 +100,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
                 ++clicks;
                 leftToggled = !leftToggled;
                 std::printf("EVENT click_left toggled=%d\n", leftToggled ? 1 : 0);
-                // 立刻重绘，让"点击后"的采样能看到新颜色，而不是等下一次 WM_PAINT。
+                // 立刻重绘，让"点击后"的采样能看到新颜色，而不是等下一次 WM_PAINT
                 RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
             } else {
                 clickInRightHalf = true;
@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    // 与客户端一致：物理像素坐标，避免 125% 缩放下把点击投到别处。
+    // 与客户端一致：物理像素坐标，避免 125% 缩放下把点击投到别处
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     WNDCLASSEXW windowClass{};

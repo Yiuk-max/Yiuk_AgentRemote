@@ -19,7 +19,7 @@ import (
 )
 
 // Opt in after building yiuk-question-interop. Exercises the real Qt MainWindow
-// and user widgets through the MCP adapter and a real local WebSocket platform.
+// and user widgets through the MCP adapter and a real local WebSocket platform
 func TestMCPQuestionQtEndToEnd(t *testing.T) {
 	executable := os.Getenv("YIUK_QUESTION_QT_EXE")
 	if executable == "" {
@@ -181,10 +181,10 @@ func TestMCPQuestionQtEndToEnd(t *testing.T) {
 			}
 		})
 	}
-	// wait_seconds: 长轮询在超时后返回 ok + timed_out，而不是报错。
+	// wait_seconds: 长轮询在超时后返回 ok + timed_out，而不是报错
 	waitArgs := map[string]any{"session_id": sid}
 	_ = waitArgs
-	// A second session verifies real device disconnect dismisses the live window.
+	// A second session verifies real device disconnect dismisses the live window
 	session = call(agenttools.RequestConnection, map[string]any{"device_id": ready["device_id"], "temporary_password": ready["password"], "purpose": "disconnect cleanup"})
 	sid = session["session_id"]
 	pending := call(agenttools.AskUser, map[string]any{"session_id": sid, "question": "wait"})
@@ -206,7 +206,7 @@ func TestMCPQuestionQtEndToEnd(t *testing.T) {
 		t.Fatal(answer)
 	}
 	_ = os.WriteFile(control, []byte("quit"), 0600)
-	// Drain events, checking Qt's own UI assertions and lifecycle notifications.
+	// Drain events, checking Qt's own UI assertions and lifecycle notifications
 	closed := map[string]int{}
 	timer := time.NewTimer(3 * time.Second)
 	defer timer.Stop()

@@ -8,8 +8,8 @@ import (
 )
 
 // 这条测试盯的是「schema 与运行时校验漂移」——历史上出现过：schema 说
-// device_id 必填、且没有 device_name 属性，而校验器与后端都允许 device_name。
-// 现在校验完全由 schema 驱动，所以只要这里通过，两边就不可能再分叉。
+// device_id 必填、且没有 device_name 属性，而校验器与后端都允许 device_name
+// 现在校验完全由 schema 驱动，所以只要这里通过，两边就不可能再分叉
 func TestToolSchemasMatchRuntimeValidation(t *testing.T) {
 	if len(compiledSchemas) != len(toolSpecs) {
 		t.Fatalf("compiled %d schemas for %d tools", len(compiledSchemas), len(toolSpecs))
@@ -30,7 +30,7 @@ func TestDeviceNameIsAcceptedWhereDeviceIDIs(t *testing.T) {
 	accepted := []struct{ name, input string }{
 		{GetDeviceStatus, `{"device_name":"lab-pc"}`},
 		{RequestConnection, `{"device_name":"lab-pc","purpose":"install driver"}`},
-		// run_command 的临时密码是可选的：不带就走审批。
+		// run_command 的临时密码是可选的：不带就走审批
 		{RunCommand, `{"device_name":"lab-pc","command":"whoami"}`},
 		{RunCommand, `{"device_name":"lab-pc","command":"whoami","temporary_password":"0123456789abcdef0123456789abcdef"}`},
 	}
@@ -41,7 +41,7 @@ func TestDeviceNameIsAcceptedWhereDeviceIDIs(t *testing.T) {
 		}
 	}
 
-	// 两个都给、或一个都不给，都必须在本地被拒（oneOf）。
+	// 两个都给、或一个都不给，都必须在本地被拒（oneOf）
 	rejected := []struct{ name, input string }{
 		{GetDeviceStatus, `{"device_id":"d","device_name":"d"}`},
 		{GetDeviceStatus, `{}`},
@@ -57,7 +57,7 @@ func TestDeviceNameIsAcceptedWhereDeviceIDIs(t *testing.T) {
 	}
 }
 
-// schema 里的数字必须真在生效，不能只是写给人看的。
+// schema 里的数字必须真在生效，不能只是写给人看的
 func TestSchemaBoundsAreEnforced(t *testing.T) {
 	accepted := []struct{ name, input string }{
 		{Wait, `{"ms":0}`},
@@ -74,7 +74,7 @@ func TestSchemaBoundsAreEnforced(t *testing.T) {
 		{Wait, `{"ms":25001}`},
 		{ExecuteCommand, `{"session_id":"s","command":"whoami","timeout_seconds":3601}`},
 		{TypeText, `{"session_id":"s","text":"` + strings.Repeat("字", 4001) + `"}`},
-		// 只由空白字符组成的必填字符串应被判为非法（schema 里的 pattern:"\\S"）。
+		// 只由空白字符组成的必填字符串应被判为非法（schema 里的 pattern:"\\S"）
 		{ExecuteCommand, `{"session_id":"  ","command":"whoami"}`},
 		{RunCommand, `{"device_id":"d","command":"  "}`},
 	}
@@ -85,7 +85,7 @@ func TestSchemaBoundsAreEnforced(t *testing.T) {
 	}
 }
 
-// 报错必须能指出是哪个字段坏了，否则 Agent 只能瞎改。
+// 报错必须能指出是哪个字段坏了，否则 Agent 只能瞎改
 func TestSchemaErrorsNameTheField(t *testing.T) {
 	err := validateInput(json.RawMessage(`{"session_id":"s","wait_seconds":90}`), GetSessionStatus)
 	if err == nil {

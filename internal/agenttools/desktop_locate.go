@@ -4,7 +4,7 @@ import (
 	"strings"
 )
 
-// locateTargetInput 是 find_on_screen 与 click_target 共用的目标选择参数。
+// locateTargetInput 是 find_on_screen 与 click_target 共用的目标选择参数
 type locateTargetInput struct {
 	SessionID      string  `json:"session_id"`
 	Text           string  `json:"text"`
@@ -21,8 +21,8 @@ type locateTargetInput struct {
 	WaitUntilFound bool    `json:"wait_until_found"`
 }
 
-// buildLocateArguments 校验「四选一」目标参数并生成原生操作的 arguments。
-// 文本定位与图像/模板定位共用同一套参数结构，避免 find 与 click_target 出现两套规则。
+// buildLocateArguments 校验「四选一」目标参数并生成原生操作的 arguments
+// 文本定位与图像/模板定位共用同一套参数结构，避免 find 与 click_target 出现两套规则
 func buildLocateArguments(input locateTargetInput) (map[string]any, error) {
 	text := strings.TrimSpace(input.Text)
 	imagePath := strings.TrimSpace(input.ImagePath)
@@ -77,7 +77,7 @@ func buildLocateArguments(input locateTargetInput) (map[string]any, error) {
 	return arguments, nil
 }
 
-// locateMatch 是 find_on_screen / click_target 返回的一个候选。
+// locateMatch 是 find_on_screen / click_target 返回的一个候选
 type locateMatch struct {
 	BBox        []int   `json:"bbox"`
 	Center      []int   `json:"center"`
@@ -85,7 +85,7 @@ type locateMatch struct {
 	Source      string  `json:"source"`
 	Text        string  `json:"text"`
 	ControlType string  `json:"control_type"`
-	// UIA 候选额外带 AutomationId 与 IsEnabled；OCR / OpenCV 候选为空/缺省。
+	// UIA 候选额外带 AutomationId 与 IsEnabled；OCR / OpenCV 候选为空/缺省
 	AutomationID string `json:"automation_id"`
 	Enabled      *bool  `json:"enabled"`
 }
@@ -120,7 +120,7 @@ func locateMatchesJSON(matches []locateMatch) []map[string]any {
 	return result
 }
 
-// locateGeometry 是视觉操作返回的坐标基准几何。
+// locateGeometry 是视觉操作返回的坐标基准几何
 type locateGeometry struct {
 	ScreenshotID string `json:"screenshot_id"`
 	ScreenLeft   int    `json:"screen_left"`
@@ -147,7 +147,7 @@ func (g locateGeometry) screenGeometry() screenGeometry {
 }
 
 // rememberLocateGeometry 把设备回显的坐标基准登记到 Go 侧快照表：
-// 未知就登记，已知就不动（find 通常复用最近一张截图，重复登记会把历史挤掉）。
+// 未知就登记，已知就不动（find 通常复用最近一张截图，重复登记会把历史挤掉）
 func (c *Core) rememberLocateGeometry(sessionID string, g locateGeometry) screenGeometry {
 	geometry := g.screenGeometry()
 	if validScreenshotID(g.ScreenshotID) {

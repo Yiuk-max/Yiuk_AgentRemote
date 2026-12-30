@@ -1,8 +1,8 @@
-// Package agenttools 定义 Agent 可调用的工具目录、输入校验和统一后端接口。
+// Package agenttools 定义 Agent 可调用的工具目录、输入校验和统一后端接口
 //
 // 目录本身（catalog.go）是唯一事实来源：工具名、JSON Schema、字段白名单都在这里；
 // 组合工具（desktop*.go、file_ops.go、wait.go）用 execute_command 在设备上跑
-// scripts.go 里的 PowerShell，不新增协议帧。
+// scripts.go 里的 PowerShell，不新增协议帧
 package agenttools
 
 import (
@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	// 以下常量是工具目录中的稳定名称，也用于分发后端调用。
+	// 以下常量是工具目录中的稳定名称，也用于分发后端调用
 	AskUser           = "ask_user"
 	GetUserReply      = "get_user_reply"
 	ListDevices       = "list_devices"
@@ -65,13 +65,13 @@ const (
 	BrowserAct        = "browser_act"
 )
 
-// Image 是工具返回给 Agent 的图片内容，不进入 JSON 结果。
+// Image 是工具返回给 Agent 的图片内容，不进入 JSON 结果
 type Image struct {
 	MIMEType string
 	Data     []byte
 }
 
-// ToolSpec 描述一个可供 Agent 调用的工具及其输入、输出结构。
+// ToolSpec 描述一个可供 Agent 调用的工具及其输入、输出结构
 type ToolSpec struct {
 	Name         string          `json:"name"`
 	Description  string          `json:"description"`
@@ -80,19 +80,19 @@ type ToolSpec struct {
 	Annotations  ToolAnnotations `json:"annotations"`
 }
 
-// Request 是后端收到的工具名称和原始 JSON 参数。
+// Request 是后端收到的工具名称和原始 JSON 参数
 type Request struct {
 	Name  string
 	Input json.RawMessage
 }
 
-// Response 是工具调用的统一结果格式；业务错误通过 Code 和 Message 返回。
+// Response 是工具调用的统一结果格式；业务错误通过 Code 和 Message 返回
 type Response struct {
 	OK      bool   `json:"ok"`
 	Code    string `json:"code"`
 	Message string `json:"message,omitempty"`
 	// Hint 是可执行的下一步建议（例如“先调用 list_devices”），
-	// 让 agent 不用猜错误含义。
+	// 让 agent 不用猜错误含义
 	Hint   string  `json:"hint,omitempty"`
 	Data   any     `json:"data,omitempty"`
 	Images []Image `json:"-"`
@@ -131,7 +131,7 @@ func NewCore(backend Backend) *Core { return &Core{backend: backend} }
 func (c *Core) Tools() []ToolSpec { return append([]ToolSpec(nil), toolSpecs...) }
 
 // ToolsForProfile 返回模型可见工具面。full 保留完整目录，
-// computer-use/minimal 暴露高内聚语义与视觉工具（33 个）；底层 Core.Call 仍可调用完整目录。
+// computer-use/minimal 暴露高内聚语义与视觉工具（33 个）；底层 Core.Call 仍可调用完整目录
 func (c *Core) ToolsForProfile(profile string) ([]ToolSpec, error) {
 	switch profile {
 	case ToolProfileFull:
@@ -153,7 +153,7 @@ func (c *Core) ToolsForProfile(profile string) ([]ToolSpec, error) {
 }
 
 // hideLocatorRoutingDetails keeps the default model-facing profile independent
-// of implementation choices. The full profile retains the advanced source override.
+// of implementation choices. The full profile retains the advanced source override
 func hideLocatorRoutingDetails(spec ToolSpec) ToolSpec {
 	var schema map[string]any
 	if json.Unmarshal(spec.InputSchema, &schema) == nil {
@@ -168,7 +168,7 @@ func hideLocatorRoutingDetails(spec ToolSpec) ToolSpec {
 	return spec
 }
 
-// Call 校验工具名称和参数，再调用后端并将错误归一化为 Response。
+// Call 校验工具名称和参数，再调用后端并将错误归一化为 Response
 func (c *Core) Call(ctx context.Context, name string, input json.RawMessage) Response {
 	spec, ok := specByName[name]
 	if !ok {
@@ -189,9 +189,9 @@ func (c *Core) Call(ctx context.Context, name string, input json.RawMessage) Res
 }
 
 // invoke 按三层分发：本地工具（只睡，不碰设备和后端）、组合工具（在设备上跑脚本）、
-// 以及必须由后端实现的平台操作。
+// 以及必须由后端实现的平台操作
 //
-// 顺序有意义：本地工具在 backend 判空之前，因为它根本不需要后端。
+// 顺序有意义：本地工具在 backend 判空之前，因为它根本不需要后端
 func (c *Core) invoke(ctx context.Context, name string, input json.RawMessage) (any, []Image, error) {
 	if run, ok := localTools[name]; ok {
 		data, err := run(ctx, c, input)
@@ -207,15 +207,15 @@ func (c *Core) invoke(ctx context.Context, name string, input json.RawMessage) (
 	return data, nil, err
 }
 
-// localTools 是不接触设备也不需要后端的工具。目前只有 wait：宿主的沙箱里没有 sleep。
+// localTools 是不接触设备也不需要后端的工具。目前只有 wait：宿主的沙箱里没有 sleep
 var localTools = map[string]func(ctx context.Context, core *Core, raw json.RawMessage) (any, error){
 	Wait: func(ctx context.Context, core *Core, raw json.RawMessage) (any, error) {
 		return core.wait(ctx, raw)
 	},
 }
 
-// backendTools 是必须由 Backend 实现的工具集合（组合工具与本地工具都不在内）。
-// 导出它是为了让 platformclient 用同一条清单自检「有没有漏实现」。
+// backendTools 是必须由 Backend 实现的工具集合（组合工具与本地工具都不在内）
+// 导出它是为了让 platformclient 用同一条清单自检「有没有漏实现」
 func backendTools() []string {
 	names := make([]string, 0, len(specByName))
 	for name := range specByName {
@@ -230,15 +230,15 @@ func backendTools() []string {
 	return names
 }
 
-// BackendTools 返回必须由 Backend 实现的工具名，供 backend 实现方自检。
+// BackendTools 返回必须由 Backend 实现的工具名，供 backend 实现方自检
 func BackendTools() []string { return backendTools() }
 
-// Error 表示可安全传递给工具调用方的结构化业务错误。
+// Error 表示可安全传递给工具调用方的结构化业务错误
 type Error struct {
 	Code    string
 	Message string
 	Hint    string
-	// Data 用于错误也需要现场信息的场景（例如 DEVICE_NOT_FOUND 附带在线设备）。
+	// Data 用于错误也需要现场信息的场景（例如 DEVICE_NOT_FOUND 附带在线设备）
 	Data any
 }
 
@@ -254,15 +254,15 @@ type ToolAnnotations struct {
 	OpenWorld   *bool //可能与本系统之外的外部实体或环境交互
 }
 
-// 表达可选的布尔提示。
+// 表达可选的布尔提示
 func boolPtr(value bool) *bool { return &value }
 
-// tool 构造工具定义，并为所有工具附加相同的响应结构。
+// tool 构造工具定义，并为所有工具附加相同的响应结构
 func tool(name, description, input string, annotations ToolAnnotations) ToolSpec {
 	return ToolSpec{Name: name, Description: description, InputSchema: json.RawMessage(input), OutputSchema: append(json.RawMessage(nil), responseSchema...), Annotations: annotations}
 }
 
-// toolSpecs 是 MCP 暴露给 Agent 的唯一工具目录，输入 schema 与运行时校验需保持一致。
+// toolSpecs 是 MCP 暴露给 Agent 的唯一工具目录，输入 schema 与运行时校验需保持一致
 var toolSpecs = []ToolSpec{
 	tool(AskUser, "Ask the device owner one question in an approved session. Shows up to six choices and always allows a custom text answer. Returns a request_id immediately; use get_user_reply later, without busy-polling. Do not repeat a pending question or perform actions that depend on its answer. A reply does not grant extra permissions. Never request passwords, verification codes or private keys.", `{"type":"object","properties":{"session_id":{"type":"string","pattern":"\\S","minLength":1,"maxLength":128},"question":{"type":"string","pattern":"\\S","minLength":1,"maxLength":1000},"options":{"type":"array","maxItems":6,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":100}},"timeout_seconds":{"type":"integer","minimum":15,"maximum":300}},"required":["session_id","question"],"additionalProperties":false}`, ToolAnnotations{Destructive: boolPtr(false), OpenWorld: boolPtr(false)}),
 	tool(GetUserReply, "Read the status and reply to ask_user. Returns pending, answered, cancelled, timed_out or result_unknown; only answered is an explicit user response and none of the other states implies consent. Set wait_seconds (0-25) to poll internally; a timeout returns ok with timed_out=true. Do not automatically reissue questions after a disconnect.", `{"type":"object","properties":{"session_id":{"type":"string","pattern":"\\S","minLength":1,"maxLength":128},"request_id":{"type":"string","pattern":"\\S","minLength":1,"maxLength":128},"wait_seconds":{"type":"integer","minimum":0,"maximum":25}},"required":["session_id","request_id"],"additionalProperties":false}`, ToolAnnotations{ReadOnly: true, Idempotent: true, OpenWorld: boolPtr(false)}),
@@ -319,10 +319,10 @@ var specByName = func() map[string]ToolSpec {
 	return m
 }()
 
-// compiledSchemas 是把 toolSpecs 里的 InputSchema 编译成的校验器。
+// compiledSchemas 是把 toolSpecs 里的 InputSchema 编译成的校验器
 //
 // 编译失败意味着发布出去的契约本身有问题，所以直接 panic：这是一个写了就错的
-// 常量（由 TestToolCatalog 在测试阶段先探到），不应该等到运行到某个工具才报错。
+// 常量（由 TestToolCatalog 在测试阶段先探到），不应该等到运行到某个工具才报错
 var compiledSchemas = func() map[string]*jsonschema.Schema {
 	compiler := jsonschema.NewCompiler()
 	compiled := make(map[string]*jsonschema.Schema, len(toolSpecs))
@@ -344,11 +344,11 @@ var compiledSchemas = func() map[string]*jsonschema.Schema {
 	return compiled
 }()
 
-// validateInput 在调用后端前执行校验。
+// validateInput 在调用后端前执行校验
 //
 // 约束只有一份：toolSpecs 里的 InputSchema —— 宿主看到的也是它。这里不再重复写
 // "必填、长度、区间、枚举、未知字段"，因为两份拷贝必然会漂移（历史上就漂移过：
-// schema 说 device_id 必填，校验器却允许 device_name）。
+// schema 说 device_id 必填，校验器却允许 device_name）
 func validateInput(raw json.RawMessage, name string) error {
 	schema, ok := compiledSchemas[name]
 	if !ok {
@@ -367,7 +367,7 @@ func validateInput(raw json.RawMessage, name string) error {
 	if err := schema.Validate(document); err != nil {
 		return schemaError(err)
 	}
-	// 只有这一条规则 schema 表达不了：选项去掉首尾空白后仍不得为空或重复。
+	// 只有这一条规则 schema 表达不了：选项去掉首尾空白后仍不得为空或重复
 	if name == AskUser {
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &fields); err != nil {
@@ -378,7 +378,7 @@ func validateInput(raw json.RawMessage, name string) error {
 	return nil
 }
 
-// schemaError 把校验器给的多行报告压成一行，供 Agent 和日志直接读。
+// schemaError 把校验器给的多行报告压成一行，供 Agent 和日志直接读
 func schemaError(err error) error {
 	var validation *jsonschema.ValidationError
 	if !errors.As(err, &validation) {

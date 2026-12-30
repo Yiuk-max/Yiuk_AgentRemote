@@ -11,21 +11,21 @@ import (
 	"agentremote/internal/platform/protocol"
 )
 
-// 原生操作（视觉定位、鼠标动作）的客户端入口。
+// 原生操作（视觉定位、鼠标动作）的客户端入口
 //
 // 这里刻意不注册成 MCP 工具：工具契约（find_on_screen / click_target / drag）
-// 在 P3 才冻结，先只把"提交 → 能力校验 → 结果解码"这条内部通路做好并测通。
-// 将来工具 handler 只需要解析参数后调用 InvokeNative。
+// 在 P3 才冻结，先只把"提交 → 能力校验 → 结果解码"这条内部通路做好并测通
+// 将来工具 handler 只需要解析参数后调用 InvokeNative
 //
 // 协议上它与 execute_command 共用任务、幂等与取消：设备回传的 stdout 是业务信封
-// {"ok":true,"data":...} 或 {"ok":false,"code":...}，任务状态只表示执行生命周期。
+// {"ok":true,"data":...} 或 {"ok":false,"code":...}，任务状态只表示执行生命周期
 
 const (
 	nativeDefaultTimeoutSeconds = 10
 	nativeMaxTimeoutSeconds     = 25
 )
 
-// InvokeNative 提交一条白名单内的原生操作，等待终态并解码业务信封。
+// InvokeNative 提交一条白名单内的原生操作，等待终态并解码业务信封
 func (c *Client) InvokeNative(ctx context.Context, sessionID, operation string, arguments json.RawMessage, timeoutSeconds int) (json.RawMessage, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	operation = strings.TrimSpace(operation)
@@ -46,15 +46,15 @@ func (c *Client) InvokeNative(ctx context.Context, sessionID, operation string, 
 		timeout = nativeMaxTimeoutSeconds
 	}
 
-	// 先看设备自报的能力：缺失就不发请求，并把"该升级客户端"说清楚。
-	// 平台侧还会再校验一次，两条检查互不替代。
+	// 先看设备自报的能力：缺失就不发请求，并把"该升级客户端"说清楚
+	// 平台侧还会再校验一次，两条检查互不替代
 	device, err := c.sessionDevice(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
 	if !deviceSupports(device.Capabilities, operation) {
-		// 客户端可能持有旧快照（设备在我们上次拉列表之后才升级/降级）。
-		// 能力缺失时刷新一次再判断，避免把"刚升级完"误报成 UNSUPPORTED_CLIENT。
+		// 客户端可能持有旧快照（设备在我们上次拉列表之后才升级/降级）
+		// 能力缺失时刷新一次再判断，避免把"刚升级完"误报成 UNSUPPORTED_CLIENT
 		if refreshed, refreshErr := c.sessionDeviceFresh(ctx, sessionID); refreshErr == nil {
 			device = refreshed
 		}
@@ -83,14 +83,14 @@ func (c *Client) InvokeNative(ctx context.Context, sessionID, operation string, 
 		return nil, err
 	}
 	if isTerminalTaskStatus(response.Status) {
-		// 平台在重复 request_id 时会直接返回终态，此时没有必要再轮询。
+		// 平台在重复 request_id 时会直接返回终态，此时没有必要再轮询
 		return nil, &agenttools.Error{
 			Code:    "REQUEST_ALREADY_FINISHED",
 			Message: "operation with this request id already finished: " + response.Status,
 		}
 	}
 
-	// 设备侧超时 + 传输余量；任务超时由平台自己收敛，这里只兜住"没有回音"。
+	// 设备侧超时 + 传输余量；任务超时由平台自己收敛，这里只兜住"没有回音"
 	wait := time.Duration(timeout)*time.Second + 20*time.Second
 	result, err := c.waitForCommandResult(ctx, sessionID, requestID, wait)
 	if err != nil {
@@ -99,13 +99,13 @@ func (c *Client) InvokeNative(ctx context.Context, sessionID, operation string, 
 	return decodeNativeResult(operation, result)
 }
 
-// decodeNativeResult 把任务终态 + stdout 信封转换成工具层可用的结果或结构化错误。
+// decodeNativeResult 把任务终态 + stdout 信封转换成工具层可用的结果或结构化错误
 func decodeNativeResult(operation string, result map[string]any) (json.RawMessage, error) {
 	status, _ := result["status"].(string)
 	stdout, _ := result["stdout"].(string)
 	resultKnown, _ := result["result_known"].(bool)
 
-	// 断线/超时的任务是"可能已生效"，必须与 failed 区分开。
+	// 断线/超时的任务是"可能已生效"，必须与 failed 区分开
 	if status == protocol.TaskResultUnknown && !resultKnown {
 		return nil, &agenttools.Error{
 			Code:    "RESULT_UNKNOWN",
@@ -143,7 +143,7 @@ func decodeNativeResult(operation string, result map[string]any) (json.RawMessag
 			code = "NATIVE_OPERATION_FAILED"
 		}
 		// 失败也带现场：click_target 的 NOT_FOUND / AMBIGUOUS_TARGET 会把候选、得分、
-		// 阈值放在这里，Agent 靠它决定换 pick 还是缩 region，而不是靠猜。
+		// 阈值放在这里，Agent 靠它决定换 pick 还是缩 region，而不是靠猜
 		var data any
 		if len(envelope.Data) > 0 && string(envelope.Data) != "null" {
 			if err := json.Unmarshal(envelope.Data, &data); err != nil {
@@ -158,10 +158,10 @@ func decodeNativeResult(operation string, result map[string]any) (json.RawMessag
 	return envelope.Data, nil
 }
 
-// sessionDevice 解析会话所属设备：先读缓存，缺失时向平台查一次会话状态与设备列表。
+// sessionDevice 解析会话所属设备：先读缓存，缺失时向平台查一次会话状态与设备列表
 //
 // 缓存本身就是"最近一次看到的设备快照"，设备重连会刷新能力；
-// 这里额外刷新一次列表，保证升级后的客户端不会被旧能力挡住。
+// 这里额外刷新一次列表，保证升级后的客户端不会被旧能力挡住
 func (c *Client) sessionDevice(ctx context.Context, sessionID string) (protocol.DeviceInfo, error) {
 	if c.cachedSessionDeviceID(sessionID) == "" {
 		if _, err := c.sendRequest(ctx, protocol.Message{
@@ -180,14 +180,14 @@ func (c *Client) sessionDevice(ctx context.Context, sessionID string) (protocol.
 	if !errors.As(err, &toolErr) || toolErr.Code != "DEVICE_NOT_FOUND" {
 		return protocol.DeviceInfo{}, err
 	}
-	// 缓存里没有（例如刚连上平台）：拉一次设备列表再查。
+	// 缓存里没有（例如刚连上平台）：拉一次设备列表再查
 	if _, err := c.handleListDevices(ctx); err != nil {
 		return protocol.DeviceInfo{}, err
 	}
 	return c.deviceForSession(sessionID, true)
 }
 
-// sessionDeviceFresh 强制刷新设备列表后再解析会话所属设备。
+// sessionDeviceFresh 强制刷新设备列表后再解析会话所属设备
 func (c *Client) sessionDeviceFresh(ctx context.Context, sessionID string) (protocol.DeviceInfo, error) {
 	if _, err := c.handleListDevices(ctx); err != nil {
 		return protocol.DeviceInfo{}, err
@@ -195,7 +195,7 @@ func (c *Client) sessionDeviceFresh(ctx context.Context, sessionID string) (prot
 	return c.deviceForSession(sessionID, false)
 }
 
-// deviceForSession 从会话与设备缓存解析会话所属设备。withHint 控制错误是否带操作建议。
+// deviceForSession 从会话与设备缓存解析会话所属设备。withHint 控制错误是否带操作建议
 func (c *Client) deviceForSession(sessionID string, withHint bool) (protocol.DeviceInfo, error) {
 	deviceID := c.cachedSessionDeviceID(sessionID)
 	if deviceID == "" {

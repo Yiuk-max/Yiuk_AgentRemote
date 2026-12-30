@@ -27,7 +27,7 @@ func (c *Core) waitFor(ctx context.Context, raw json.RawMessage) (any, error) {
 		"{{VALUE_BASE64}}", base64.StdEncoding.EncodeToString([]byte(input.Value)),
 		"{{TIMEOUT}}", strconv.Itoa(input.Timeout),
 	).Replace(waitForScript)
-	// 设备侧最多轮询 timeout 秒，命令超时留 10 秒余量给提交与取回结果。
+	// 设备侧最多轮询 timeout 秒，命令超时留 10 秒余量给提交与取回结果
 	var result struct {
 		Matched   bool   `json:"matched"`
 		TimedOut  bool   `json:"timed_out"`
@@ -48,7 +48,7 @@ func (c *Core) waitFor(ctx context.Context, raw json.RawMessage) (any, error) {
 	}, nil
 }
 
-// wait 在 MCP 本地睡眠，不接触设备。被取消时返回实际等待时长，由调用方自行判断。
+// wait 在 MCP 本地睡眠，不接触设备。被取消时返回实际等待时长，由调用方自行判断
 func (c *Core) wait(ctx context.Context, raw json.RawMessage) (any, error) {
 	var input struct {
 		MS int `json:"ms"`

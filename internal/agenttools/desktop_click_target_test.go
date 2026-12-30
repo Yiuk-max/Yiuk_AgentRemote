@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// click_target：客户端内 find -> pick -> click 一笔事务的 MCP 侧行为。
+// click_target：客户端内 find -> pick -> click 一笔事务的 MCP 侧行为
 
 func clickTargetEnvelope() json.RawMessage {
 	return json.RawMessage(`{"captured":true,"screenshot_id":"aabbccddee11","layout_version":"0123456789abcdef",` +
@@ -50,7 +50,7 @@ func TestClickTargetForwardsPickAndReportsPicked(t *testing.T) {
 	if forwarded["pick"] != "best" || forwarded["button"] != "right" || forwarded["double"] != true {
 		t.Fatalf("pick/button/double were not forwarded: %#v", forwarded)
 	}
-	// 没给 detect_change / settle_ms 时不要伪造：由客户端取默认值（true / 250）。
+	// 没给 detect_change / settle_ms 时不要伪造：由客户端取默认值（true / 250）
 	if _, sent := forwarded["detect_change"]; sent {
 		t.Fatalf("detect_change must not be invented when omitted: %#v", forwarded)
 	}
@@ -69,19 +69,19 @@ func TestClickTargetForwardsPickAndReportsPicked(t *testing.T) {
 	if picked["index"] != 1 || picked["text"] != "收藏" {
 		t.Fatalf("which candidate was clicked must be reported: %#v", picked)
 	}
-	// 变化判据与 click 一致：changed_ratio 0.2 明显超过强变化占比阈值。
+	// 变化判据与 click 一致：changed_ratio 0.2 明显超过强变化占比阈值
 	if data["changed"] != true || data["diff_ratio"] != 0.5 {
 		t.Fatalf("detect_change fields missing: %#v", data)
 	}
 	if data["screenshot_id"] != "aabbccddee11" || data["width"] != 2560 {
 		t.Fatalf("coordinate base missing from the result: %#v", data)
 	}
-	// T-25：click_target 同样带统一坐标空间标注（2560/2560 → scale=1）。
+	// T-25：click_target 同样带统一坐标空间标注（2560/2560 → scale=1）
 	if data["scale"] != 1.0 || data["coordinate_space"] != "screenshot" {
 		t.Fatalf("coordinate fields missing from click_target result: scale=%#v space=%#v", data["scale"], data["coordinate_space"])
 	}
 
-	// 这一帧就是点击的坐标基准：Go 侧必须同步登记，后续 click 带同一个 id 不算过期。
+	// 这一帧就是点击的坐标基准：Go 侧必须同步登记，后续 click 带同一个 id 不算过期
 	if _, _, known := core.desktop.find("s1", "aabbccddee11"); !known {
 		t.Fatalf("click_target did not register the screenshot it clicked")
 	}
@@ -96,7 +96,7 @@ func TestClickTargetForwardsExplicitDetectChangeZeroSettle(t *testing.T) {
 	}
 	core := NewCore(backend)
 
-	// 显式 0 / false 必须原样送到设备：省略与显式给了 0 是两件事。
+	// 显式 0 / false 必须原样送到设备：省略与显式给了 0 是两件事
 	response := core.Call(context.Background(), ClickTarget, json.RawMessage(
 		`{"session_id":"s1","text":"收藏","detect_change":false,"settle_ms":0,"pick":"index:2"}`))
 	if !response.OK {
@@ -116,7 +116,7 @@ func TestClickTargetForwardsExplicitDetectChangeZeroSettle(t *testing.T) {
 func TestClickTargetKeepsDeviceFindingsOnFailure(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {
-		// 设备侧判歧义：一个 down 都没发，但必须把候选带回来。
+		// 设备侧判歧义：一个 down 都没发，但必须把候选带回来
 		return nil, &Error{
 			Code:    "AMBIGUOUS_TARGET",
 			Message: "命中 2 个候选，第一与第二名得分差小于 0.03，不点击",
@@ -139,7 +139,7 @@ func TestClickTargetKeepsDeviceFindingsOnFailure(t *testing.T) {
 		t.Fatalf("候选现场没有传给 Agent: %#v", response.Data)
 	}
 	// 失败也不能登记坐标基准：这一帧从来没有被点过，但它是设备的真实画面，
-	// 登记与否不影响正确性；这里只确认失败路径不产生 clicked=true 之类的谎话。
+	// 登记与否不影响正确性；这里只确认失败路径不产生 clicked=true 之类的谎话
 	if _, has := data["clicked"]; has {
 		t.Fatalf("failure must not claim a click: %#v", data)
 	}
@@ -148,24 +148,24 @@ func TestClickTargetKeepsDeviceFindingsOnFailure(t *testing.T) {
 func TestClickTargetValidatesArguments(t *testing.T) {
 	core := NewCore(nativeBackendWithImage(t))
 
-	// text 与 image_path 同时给：设备会拒绝，但在 MCP 边界就挡住更便宜。
+	// text 与 image_path 同时给：设备会拒绝，但在 MCP 边界就挡住更便宜
 	both := core.Call(context.Background(), ClickTarget, json.RawMessage(
 		`{"session_id":"s1","text":"收藏","image_path":"C:\\tpl\\a.png"}`))
 	if both.OK || both.Code != "INVALID_ARGUMENT" {
 		t.Fatalf("text+image must be rejected: %#v", both)
 	}
-	// 什么都没给：schema 的 anyOf 挡住。
+	// 什么都没给：schema 的 anyOf 挡住
 	empty := core.Call(context.Background(), ClickTarget, json.RawMessage(`{"session_id":"s1"}`))
 	if empty.OK || empty.Code != "INVALID_ARGUMENT" {
 		t.Fatalf("missing target must be rejected: %#v", empty)
 	}
-	// region 必须是有正面积的四个整数。
+	// region 必须是有正面积的四个整数
 	badRegion := core.Call(context.Background(), ClickTarget, json.RawMessage(
 		`{"session_id":"s1","text":"收藏","region":[100,100,100,200]}`))
 	if badRegion.OK || badRegion.Code != "INVALID_ARGUMENT" {
 		t.Fatalf("degenerate region must be rejected: %#v", badRegion)
 	}
-	// pick 只认唯一的几种写法（不做"差不多"的模糊接受）。
+	// pick 只认唯一的几种写法（不做"差不多"的模糊接受）
 	for _, pick := range []string{`"nearest"`, `"index:0"`, `"index:"`, `"unique "`} {
 		response := core.Call(context.Background(), ClickTarget, json.RawMessage(
 			`{"session_id":"s1","text":"收藏","pick":`+pick+`}`))
@@ -176,7 +176,7 @@ func TestClickTargetValidatesArguments(t *testing.T) {
 }
 
 // 等目标出现：等待在客户端的一笔事务里做（定位到就点，中间不放门），
-// MCP 侧只负责把参数与预算送下去，并挡住超出平台 25 秒上限的组合。
+// MCP 侧只负责把参数与预算送下去，并挡住超出平台 25 秒上限的组合
 func TestClickTargetForwardsWaitUntilFound(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	var forwarded map[string]any
@@ -195,7 +195,7 @@ func TestClickTargetForwardsWaitUntilFound(t *testing.T) {
 		t.Fatalf("wait parameters were not forwarded: %#v", forwarded)
 	}
 
-	// 只给 wait_until_found 时用 10 秒默认值，不把 0 当成"无限等"。
+	// 只给 wait_until_found 时用 10 秒默认值，不把 0 当成"无限等"
 	forwarded = nil
 	response = core.Call(context.Background(), ClickTarget, json.RawMessage(
 		`{"session_id":"s1","text":"保存","wait_until_found":true}`))
@@ -206,7 +206,7 @@ func TestClickTargetForwardsWaitUntilFound(t *testing.T) {
 		t.Fatalf("default wait budget should be 10s: %#v", forwarded)
 	}
 
-	// 不等待时不要凭空塞参数：客户端默认就是"只查一次"。
+	// 不等待时不要凭空塞参数：客户端默认就是"只查一次"
 	forwarded = nil
 	response = core.Call(context.Background(), ClickTarget, json.RawMessage(
 		`{"session_id":"s1","text":"保存"}`))
@@ -217,7 +217,7 @@ func TestClickTargetForwardsWaitUntilFound(t *testing.T) {
 		t.Fatalf("wait_until_found must not be invented: %#v", forwarded)
 	}
 
-	// 21 秒超过平台单次原生操作的 25 秒上限余量：schema 的 maximum=20 挡住。
+	// 21 秒超过平台单次原生操作的 25 秒上限余量：schema 的 maximum=20 挡住
 	tooLong := core.Call(context.Background(), ClickTarget, json.RawMessage(
 		`{"session_id":"s1","text":"保存","wait_until_found":true,"timeout_seconds":21}`))
 	if tooLong.OK || tooLong.Code != "INVALID_ARGUMENT" {
@@ -225,7 +225,7 @@ func TestClickTargetForwardsWaitUntilFound(t *testing.T) {
 	}
 }
 
-// OCR 兜底：source 参数直通客户端，结果里的 ocr_language 也会带回给 Agent。
+// OCR 兜底：source 参数直通客户端，结果里的 ocr_language 也会带回给 Agent
 func TestClickTargetForwardsSource(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	var forwarded map[string]any
@@ -244,7 +244,7 @@ func TestClickTargetForwardsSource(t *testing.T) {
 		t.Fatalf("source was not forwarded: %#v", forwarded)
 	}
 
-	// 显式要 OCR 却缺语言包：设备回 OCR_UNAVAILABLE，MCP 不能把它降级成 NOT_FOUND。
+	// 显式要 OCR 却缺语言包：设备回 OCR_UNAVAILABLE，MCP 不能把它降级成 NOT_FOUND
 	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {
 		return nil, &Error{Code: "OCR_UNAVAILABLE", Message: "系统没有安装任何 OCR 识别语言包"}
 	}
@@ -256,10 +256,10 @@ func TestClickTargetForwardsSource(t *testing.T) {
 }
 
 // 真机实测（todo 42/43）：客户端已经把 source/requested_source/nearby_* 都回了，
-// 但 Go 侧没解析，MCP 调用方看不到——"参数没生效"和"没命中没线索"都出在这里。
+// 但 Go 侧没解析，MCP 调用方看不到——"参数没生效"和"没命中没线索"都出在这里
 func TestClickTargetForwardsSourceAndNearbyFindings(t *testing.T) {
 	backend := nativeBackendWithImage(t)
-	// 客户端回一个"已点击 + 带现场"的成功信封。
+	// 客户端回一个"已点击 + 带现场"的成功信封
 	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {
 		return json.RawMessage(`{"captured":true,"screenshot_id":"aabbccddee11",` +
 			`"width":2560,"height":1600,"screen_left":0,"screen_top":0,"screen_width":2560,"screen_height":1600,` +
@@ -297,7 +297,7 @@ func TestClickTargetForwardsSourceAndNearbyFindings(t *testing.T) {
 	}
 }
 
-// 旧客户端不返回这些字段时，返回形状不能变（不能凭空造空数组）。
+// 旧客户端不返回这些字段时，返回形状不能变（不能凭空造空数组）
 func TestClickTargetOmitsNearbyFindingsWhenClientDoesNotSendThem(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {
@@ -325,7 +325,7 @@ func TestClickTargetOmitsNearbyFindingsWhenClientDoesNotSendThem(t *testing.T) {
 }
 
 // 新客户端通过 UIA InvokePattern 直接激活按钮时不发送鼠标输入：
-// action/invoked 与 UIA 候选的 automation_id/enabled 必须原样透传给 Agent。
+// action/invoked 与 UIA 候选的 automation_id/enabled 必须原样透传给 Agent
 func TestClickTargetReportsUiaInvokeResult(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {
@@ -360,7 +360,7 @@ func TestClickTargetReportsUiaInvokeResult(t *testing.T) {
 	}
 }
 
-// 旧客户端没有 action/invoked 字段：返回形状不新增空值。
+// 旧客户端没有 action/invoked 字段：返回形状不新增空值
 func TestClickTargetOmitsInvokeFieldsForOldClients(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {

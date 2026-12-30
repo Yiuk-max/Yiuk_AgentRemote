@@ -27,7 +27,7 @@ QString hexSha256(const QByteArray &data) {
 }  // namespace
 
 MainWindow::~MainWindow() {
-    // 退出时等待推流抓屏线程收尾，避免工作线程继续访问即将析构的 VisionService。
+    // 退出时等待推流抓屏线程收尾，避免工作线程继续访问即将析构的 VisionService
     if (pushPool) pushPool->waitForDone(5000);
 }
 
@@ -41,7 +41,7 @@ void MainWindow::setupScreenshotPush() {
     if (platform) {
         connect(platform, &PlatformClient::screenPushHint, this,
                 [this](const QString &, qint64, const QString &) {
-                    // 需求提示后的下一拍即使画面未变也要发一次 unchanged 心跳，不能被心跳节流吞掉。
+                    // 需求提示后的下一拍即使画面未变也要发一次 unchanged 心跳，不能被心跳节流吞掉
                     for (auto it = pushStates.begin(); it != pushStates.end(); ++it)
                         it->lastUnchangedAtMs = 0;
                     notifyScreenshotPushDemand();
@@ -50,7 +50,7 @@ void MainWindow::setupScreenshotPush() {
                 [this](const QString &sessionId, const QString &frameId, const QString &, const QString &) {
                     pushScheduler.notifyCongestion(QDateTime::currentMSecsSinceEpoch());
                     // 被拒绝的帧平台没有保存：清掉本地记录，下一拍强制编码重新推送，
-                    // 否则未变化心跳会一直引用不存在的 frame_id。
+                    // 否则未变化心跳会一直引用不存在的 frame_id
                     auto it = pushStates.find(sessionId);
                     if (it != pushStates.end() && (frameId.isEmpty() || it->lastFrameId == frameId)) {
                         it->lastFrameId.clear();
@@ -73,7 +73,7 @@ void MainWindow::tickScreenshotPush() {
     if (pushCaptureInFlight || !vision) return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
 
-    // 本机输入检测：只读 GetLastInputInfo 的 tick，不安装任何钩子。
+    // 本机输入检测：只读 GetLastInputInfo 的 tick，不安装任何钩子
 #ifdef Q_OS_WIN
     LASTINPUTINFO inputInfo;
     inputInfo.cbSize = sizeof(inputInfo);
@@ -104,7 +104,7 @@ void MainWindow::tickScreenshotPush() {
         if (it == pushStates.constEnd() || it.value().lastFrameId.isEmpty()) needsInitialFrame = true;
     }
     if (platformActive.isEmpty()) {
-        // 无活动会话：停表，不抓屏不检测输入；下次会话开始时重置调度器。
+        // 无活动会话：停表，不抓屏不检测输入；下次会话开始时重置调度器
         if (pushHadActiveSessions) {
             pushScheduler.reset();
             pushHadActiveSessions = false;
@@ -113,7 +113,7 @@ void MainWindow::tickScreenshotPush() {
         return;
     }
     pushHadActiveSessions = true;
-    // 慢网络背压：待写字节积压时不再产帧，并进入拥塞降速/降质量。
+    // 慢网络背压：待写字节积压时不再产帧，并进入拥塞降速/降质量
     if (platform && platform->isConnected() && platform->pendingWriteBytes() > (512 << 10)) {
         pushScheduler.notifyCongestion(now);
         return;
@@ -121,7 +121,7 @@ void MainWindow::tickScreenshotPush() {
     if (!pushScheduler.due(now)) return;
 
     pushCaptureInFlight = true;
-    // 需求窗口内也只在画面变化时编码；首帧（新会话还没有图）强制编码一次。
+    // 需求窗口内也只在画面变化时编码；首帧（新会话还没有图）强制编码一次
     const bool forceEncode = needsInitialFrame;
     const int quality = pushScheduler.quality();
     yiuk::vision::VisionService *visionService = vision;
@@ -146,7 +146,7 @@ void MainWindow::onPushCaptureDone(const yiuk::vision::PushCaptureResult &result
     pushCaptureInFlight = false;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (!ok) {
-        // 锁屏/UAC/设备忙/编码失败：静默退避，不刷活动面板和日志。
+        // 锁屏/UAC/设备忙/编码失败：静默退避，不刷活动面板和日志
         pushScheduler.notifyFailure(now);
         return;
     }
@@ -186,7 +186,7 @@ void MainWindow::onPushCaptureDone(const yiuk::vision::PushCaptureResult &result
             }
         }
     } else if (!result.encoded) {
-        // 画面无有效变化：不编码、不上传图像，只发未变化心跳刷新平台验证时间。
+        // 画面无有效变化：不编码、不上传图像，只发未变化心跳刷新平台验证时间
         for (const QString &sessionId : sessionIds) {
             const QJsonObject session = sessions.value(sessionId);
             const QString status = session.value("status").toString();

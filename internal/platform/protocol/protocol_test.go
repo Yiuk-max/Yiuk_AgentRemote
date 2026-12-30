@@ -53,7 +53,7 @@ func TestCodecRejectsEmptyMessage(t *testing.T) {
 }
 
 // 旧客户端（A' 之前）还会在注册帧里带 "mode" 字段。这个字段已经从契约里删掉了，
-// 但服务端必须仍然接受这些帧：删字段不能变成一次强制升级。
+// 但服务端必须仍然接受这些帧：删字段不能变成一次强制升级
 func TestCodecIgnoresFieldsRemovedFromTheContract(t *testing.T) {
 	legacy := []byte(`{"version":1,"business_type":"agent-assist","type":"register_device",
 		"device_id":"111222333","device_name":"old-client","platform":"windows",

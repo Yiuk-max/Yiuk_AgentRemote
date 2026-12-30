@@ -11,7 +11,7 @@ namespace {
 
 bool directoryIsWritable(const QString &path) {
     if (!QDir().mkpath(path)) return false;
-    // 真正写一次：只判断权限位在 Windows 上不可靠（ACL、只读介质）。
+    // 真正写一次：只判断权限位在 Windows 上不可靠（ACL、只读介质）
     QFile probe(QDir(path).filePath(QStringLiteral(".yiuk-write-test")));
     if (!probe.open(QIODevice::WriteOnly)) return false;
     probe.close();

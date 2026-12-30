@@ -176,7 +176,7 @@ void YiukComboBox::showPopup() {
         return;
     }
     // 点击已展开的下拉框本身时，Qt::Popup 会先因外部点击自动关闭，
-    // 这里屏蔽紧随其后的同一次点击重开，实现干净的点击收起。
+    // 这里屏蔽紧随其后的同一次点击重开，实现干净的点击收起
     if (QDateTime::currentMSecsSinceEpoch() - lastPopupClosedMs < 120) {
         return;
     }
@@ -209,7 +209,7 @@ void YiukComboBox::showPopup() {
     const int popupHeight = 8 + count() * 34 + qMax(0, count() - 1) * 2;
     popup->setFixedSize(popupWidth, popupHeight);
 
-    // 始终从输入框正下方 4px 处向下展开；仅当屏幕底部确实放不下时才向上翻转。
+    // 始终从输入框正下方 4px 处向下展开；仅当屏幕底部确实放不下时才向上翻转
     QPoint globalPos = mapToGlobal(QPoint(0, height() + 4));
     QScreen *scr = screen();
     if (!scr) scr = QGuiApplication::screenAt(globalPos);

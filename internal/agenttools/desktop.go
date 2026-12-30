@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// 本文件：组合工具的公共骨架——超时参数、分发与脚本执行。
+// 本文件：组合工具的公共骨架——超时参数、分发与脚本执行
 
 const (
 	defaultScreenshotMaxWidth = 1568
@@ -15,13 +15,13 @@ const (
 )
 
 // 组合工具：通过设备原生通道或少量辅助脚本完成操作；它们和 wait 的区别是需要后端，
-// 所以登记在单独的表里。
+// 所以登记在单独的表里
 //
 // 加一个组合工具 = 目录里加一条 schema + 这里加一行；TestEveryToolHasExactlyOneHandler
-// 会检查两边没有漏项。
+// 会检查两边没有漏项
 type composedHandler func(*Core, context.Context, json.RawMessage) (any, []Image, error)
 
-// noImages 适配只返回 JSON 数据的组合工具，图片结果由 take_screenshot / inspect_window 单独返回。
+// noImages 适配只返回 JSON 数据的组合工具，图片结果由 take_screenshot / inspect_window 单独返回
 func noImages(handler func(*Core, context.Context, json.RawMessage) (any, error)) composedHandler {
 	return func(core *Core, ctx context.Context, raw json.RawMessage) (any, []Image, error) {
 		data, err := handler(core, ctx, raw)
@@ -63,7 +63,7 @@ var composedTools = map[string]composedHandler{
 
 // findOnScreenWithPixelFallback appends a current screenshot when the device's
 // structured and visual lookup paths cannot resolve the requested target. The marker
-// is private to the Go implementation and never appears in the model response.
+// is private to the Go implementation and never appears in the model response
 func findOnScreenWithPixelFallback(core *Core, ctx context.Context, raw json.RawMessage) (any, []Image, error) {
 	data, err := core.findOnScreen(ctx, raw)
 	if err != nil {
@@ -100,7 +100,7 @@ func findOnScreenWithPixelFallback(core *Core, ctx context.Context, raw json.Raw
 	return result, images, nil
 }
 
-// decodeArguments 解析工具原始 JSON 参数。
+// decodeArguments 解析工具原始 JSON 参数
 func decodeArguments(raw json.RawMessage, out any) error {
 	if err := json.Unmarshal(raw, out); err != nil {
 		return &Error{Code: "INVALID_ARGUMENT", Message: "invalid arguments"}
@@ -108,8 +108,8 @@ func decodeArguments(raw json.RawMessage, out any) error {
 	return nil
 }
 
-// runDesktopJSON 运行组合脚本，并把 stdout 最后一行解析到 out。
-// 所有输入类工具共用，避免每个 handler 重复“解析失败就报 DESKTOP_COMMAND_FAILED”。
+// runDesktopJSON 运行组合脚本，并把 stdout 最后一行解析到 out
+// 所有输入类工具共用，避免每个 handler 重复“解析失败就报 DESKTOP_COMMAND_FAILED”
 func (c *Core) runDesktopJSON(ctx context.Context, sessionID, script string, timeoutSeconds int, out any) error {
 	output, err := c.runDesktopScript(ctx, sessionID, script, timeoutSeconds)
 	if err != nil {
@@ -124,7 +124,7 @@ func (c *Core) runDesktopJSON(ctx context.Context, sessionID, script string, tim
 	return nil
 }
 
-// runDesktopScript 提交脚本并等待结束，返回 stdout 最后一个非空行。
+// runDesktopScript 提交脚本并等待结束，返回 stdout 最后一个非空行
 func (c *Core) runDesktopScript(ctx context.Context, sessionID, script string, timeoutSeconds int) (string, error) {
 	submitted, err := c.backend.Invoke(ctx, Request{Name: ExecuteCommand, Input: mustJSON(map[string]any{
 		"session_id": sessionID, "command": script, "timeout_seconds": timeoutSeconds,

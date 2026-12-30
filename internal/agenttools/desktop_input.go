@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// 修饰键与命名键只接受白名单，脚本里最终只出现数字 VK 码。
+// 修饰键与命名键只接受白名单，脚本里最终只出现数字 VK 码
 var modifierKeyCodes = map[string]uint16{
 	"ctrl":  0x11,
 	"shift": 0x10,
@@ -30,8 +30,8 @@ func init() {
 	}
 }
 
-// parseKeyChord 把 "ctrl+shift+o" 解析成正序按下的 VK 码。
-// 规则：1-4 段；最后一段必须是主键，前面只能是修饰键且不得重复。
+// parseKeyChord 把 "ctrl+shift+o" 解析成正序按下的 VK 码
+// 规则：1-4 段；最后一段必须是主键，前面只能是修饰键且不得重复
 func parseKeyChord(spec string) ([]uint16, error) {
 	if spec == "" || len(spec) > 64 {
 		return nil, fmt.Errorf("keys must contain 1-4 parts")
@@ -77,14 +77,14 @@ func keyCode(name string) (uint16, bool) {
 	return 0, false
 }
 
-// 前台窗口断言（todo 27/38）：press_keys / type_text / click / click_target 共用。
+// 前台窗口断言（todo 27/38）：press_keys / type_text / click / click_target 共用
 //
-// 语义：expect_window_title 与真实标题做子串匹配、大小写不敏感；空值 = 不校验。
+// 语义：expect_window_title 与真实标题做子串匹配、大小写不敏感；空值 = 不校验
 // 校验必须发生在**投递点之前**（脚本里的"读标题→发按键"，客户端里的
-// SendInput 之前），否则"不匹配就不发按键"只是句口号。
+// SendInput 之前），否则"不匹配就不发按键"只是句口号
 
-// foregroundUnverifiedError：调用方要求了校验，但设备没有确认校验过。
-// 必须失败，不能当成"通过"。
+// foregroundUnverifiedError：调用方要求了校验，但设备没有确认校验过
+// 必须失败，不能当成"通过"
 func foregroundUnverifiedError(tool, expected, actual string) *Error {
 	return &Error{
 		Code:    "FOREGROUND_UNVERIFIED",
@@ -98,7 +98,7 @@ func foregroundUnverifiedError(tool, expected, actual string) *Error {
 	}
 }
 
-// unsupportedClient 是「设备不支持某原生操作」的唯一构造点。
+// unsupportedClient 是「设备不支持某原生操作」的唯一构造点
 func unsupportedClient(operation, hint string) *Error {
 	return &Error{
 		Code:    "UNSUPPORTED_CLIENT",
@@ -108,7 +108,7 @@ func unsupportedClient(operation, hint string) *Error {
 }
 
 // applyForegroundAssertion 把设备回报的前台断言应用到工具结果；
-// 调用方要求了校验而设备没有确认时返回错误，绝不把「没校验」当成通过。
+// 调用方要求了校验而设备没有确认时返回错误，绝不把「没校验」当成通过
 func applyForegroundAssertion(result map[string]any, tool, expectTitle string, expectChange bool,
 	verified *bool, actual, after string, changed *bool) error {
 	if expectTitle == "" && !expectChange {
@@ -133,7 +133,7 @@ func applyForegroundAssertion(result map[string]any, tool, expectTitle string, e
 	return nil
 }
 
-// screenPoint 把「最近一次截图」的像素坐标换算成物理屏幕坐标，click 与 move_mouse 共用。
+// screenPoint 把「最近一次截图」的像素坐标换算成物理屏幕坐标，click 与 move_mouse 共用
 func (c *Core) screenPoint(sessionID string, x, y int) (int, int, screenGeometry, error) {
 	ref, ok := c.desktop.latest(sessionID)
 	if !ok {
@@ -143,13 +143,13 @@ func (c *Core) screenPoint(sessionID string, x, y int) (int, int, screenGeometry
 	if x < 0 || y < 0 || x >= geometry.Width || y >= geometry.Height {
 		return 0, 0, screenGeometry{}, &Error{Code: "INVALID_ARGUMENT", Message: fmt.Sprintf("x/y must be inside the latest screenshot (%dx%d)", geometry.Width, geometry.Height)}
 	}
-	// 放大截图的最后一个像素四舍五入后可能恰好越过右/下边界，与 Qt 侧一致地限位。
+	// 放大截图的最后一个像素四舍五入后可能恰好越过右/下边界，与 Qt 侧一致地限位
 	screenX := geometry.Left + min(geometry.ScreenWidth-1, int(math.Round(float64(x)*float64(geometry.ScreenWidth)/float64(geometry.Width))))
 	screenY := geometry.Top + min(geometry.ScreenHeight-1, int(math.Round(float64(y)*float64(geometry.ScreenHeight)/float64(geometry.Height))))
 	return screenX, screenY, geometry, nil
 }
 
-// pressKeysInput 是 press_keys 的入参；原生分支与脚本分支都要把它传给结果构造函数。
+// pressKeysInput 是 press_keys 的入参；原生分支与脚本分支都要把它传给结果构造函数
 type pressKeysInput struct {
 	SessionID         string `json:"session_id"`
 	Keys              string `json:"keys"`
@@ -176,7 +176,7 @@ func (c *Core) pressKeys(ctx context.Context, raw json.RawMessage) (any, error) 
 	expectTitle := strings.TrimSpace(input.ExpectWindowTitle)
 
 	// parseKeyChord 已经把 chord 解析成 VK 码，这里直接传数组，
-	// 不在设备端重复解析规则；repeat / interval_ms 原样透传。
+	// 不在设备端重复解析规则；repeat / interval_ms 原样透传
 	nativeCodes := make([]int, len(codes))
 	for i, code := range codes {
 		nativeCodes[i] = int(code)
@@ -200,13 +200,13 @@ func (c *Core) pressKeys(ctx context.Context, raw json.RawMessage) (any, error) 
 	return c.nativePressKeysResult(input, expectTitle, nativeRaw)
 }
 
-// moveMouseInput 单独命名：原生分支与脚本分支都要把它传给结果构造函数。
+// moveMouseInput 单独命名：原生分支与脚本分支都要把它传给结果构造函数
 type moveMouseInput struct {
 	SessionID string `json:"session_id"`
 	X         int    `json:"x"`
 	Y         int    `json:"y"`
 	SettleMS  int    `json:"settle_ms"`
-	// DurationMS > 0 时走确定性平滑路径（需要客户端支持 input.move 的 duration_ms）。
+	// DurationMS > 0 时走确定性平滑路径（需要客户端支持 input.move 的 duration_ms）
 	DurationMS   int    `json:"duration_ms"`
 	ScreenshotID string `json:"screenshot_id"`
 }
@@ -225,7 +225,7 @@ func (c *Core) moveMouse(ctx context.Context, raw json.RawMessage) (any, error) 
 	}
 	latest, _ := c.desktop.latest(input.SessionID)
 
-	// duration_ms 原样透传（0 = 瞬移，>0 = 确定性平滑移动）。
+	// duration_ms 原样透传（0 = 瞬移，>0 = 确定性平滑移动）
 	arguments := map[string]any{
 		"x":             input.X,
 		"y":             input.Y,

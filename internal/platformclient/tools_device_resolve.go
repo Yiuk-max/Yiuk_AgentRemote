@@ -10,11 +10,11 @@ import (
 	"agentremote/internal/platform/protocol"
 )
 
-// maxDeviceErrorCandidates 限制错误信息里列出的设备数量，避免把整张表塞回上下文。
+// maxDeviceErrorCandidates 限制错误信息里列出的设备数量，避免把整张表塞回上下文
 const maxDeviceErrorCandidates = 20
 
 // matchDevice 实现设备解析规则：id 精确优先；name 先精确、再包含；
-// 包含匹配命中多个时不猜，直接报候选。纯函数，便于单测。
+// 包含匹配命中多个时不猜，直接报候选。纯函数，便于单测
 func matchDevice(devices []protocol.DeviceInfo, deviceID, deviceName string) (protocol.DeviceInfo, error) {
 	id := strings.TrimSpace(deviceID)
 	name := strings.TrimSpace(deviceName)
@@ -74,7 +74,7 @@ func matchDevice(devices []protocol.DeviceInfo, deviceID, deviceName string) (pr
 	}
 }
 
-// deviceCandidates 生成在线设备摘要（最多 20 条），让错误回复自带现场。
+// deviceCandidates 生成在线设备摘要（最多 20 条），让错误回复自带现场
 func deviceCandidates(devices []protocol.DeviceInfo) []map[string]any {
 	candidates := make([]map[string]any, 0, len(devices))
 	for _, device := range devices {
@@ -103,7 +103,7 @@ func joinDeviceNames(devices []protocol.DeviceInfo) string {
 	return strings.Join(names, ", ")
 }
 
-// resolveDevice 取一次设备列表并解析目标设备。
+// resolveDevice 取一次设备列表并解析目标设备
 func (c *Client) resolveDevice(ctx context.Context, deviceID, deviceName string) (protocol.DeviceInfo, error) {
 	if strings.TrimSpace(deviceID) == "" && strings.TrimSpace(deviceName) == "" {
 		return protocol.DeviceInfo{}, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "provide device_id or device_name"}

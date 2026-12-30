@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// list_windows / window_at：设备端窗口枚举与坐标查窗口的 MCP 侧行为。
-// 复用 desktop_screenshot_native_test.go 的 nativeBackend 假后端，不另造设施。
+// list_windows / window_at：设备端窗口枚举与坐标查窗口的 MCP 侧行为
+// 复用 desktop_screenshot_native_test.go 的 nativeBackend 假后端，不另造设施
 
 func listWindowsEnvelope() json.RawMessage {
 	return json.RawMessage(`{"windows":[{"handle":"123456","title":"记事本","class":"Notepad",` +
@@ -66,7 +66,7 @@ func TestListWindowsForwardsAndMaps(t *testing.T) {
 		t.Fatalf("count = %#v, want 1", data["count"])
 	}
 
-	// 省略 limit 时补默认 200，而不是把 0 当成"只要 0 个"。
+	// 省略 limit 时补默认 200，而不是把 0 当成"只要 0 个"
 	forwarded = nil
 	response = core.Call(context.Background(), ListWindows, json.RawMessage(`{"session_id":"s1"}`))
 	if !response.OK {

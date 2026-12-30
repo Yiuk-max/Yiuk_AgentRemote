@@ -7,7 +7,7 @@ import (
 )
 
 // 原生点击 / 移动的优先与回退。fake 后端同时实现 Backend 与 NativeInvoker，
-// 所以这里的断言能直接看到"到底走了哪条路径"。
+// 所以这里的断言能直接看到"到底走了哪条路径"
 
 func captureEnvelope() json.RawMessage {
 	return json.RawMessage(`{"screenshot_id":"0123456789ab","path":"C:\\temp\\shot.png","format":"png",` +
@@ -42,11 +42,11 @@ func TestClickPrefersNativeInput(t *testing.T) {
 	if !response.OK {
 		t.Fatalf("native click failed: %#v", response)
 	}
-	// 原生路径不能再启动 PowerShell，也不能走脚本的截图节流。
+	// 原生路径不能再启动 PowerShell，也不能走脚本的截图节流
 	if backend.commands != 0 {
 		t.Fatalf("native click ran %d scripts, want 0", backend.commands)
 	}
-	// 坐标、幂等键与变化检测参数必须原样送到设备。
+	// 坐标、幂等键与变化检测参数必须原样送到设备
 	if clickArguments["screenshot_id"] != "0123456789ab" || clickArguments["detect_change"] != true {
 		t.Fatalf("unexpected native click arguments %#v", clickArguments)
 	}
@@ -64,11 +64,11 @@ func TestClickPrefersNativeInput(t *testing.T) {
 	if data["foreground_title"] != "未命名 - 记事本" {
 		t.Fatalf("foreground_title = %#v", data["foreground_title"])
 	}
-	// 屏幕坐标以 Go 侧校验过的换算为准（截图 1568 宽 -> 3840 物理宽，原点 -1920）。
+	// 屏幕坐标以 Go 侧校验过的换算为准（截图 1568 宽 -> 3840 物理宽，原点 -1920）
 	if data["screen_x"] != -1675 || data["screen_y"] != 327 {
 		t.Fatalf("screen coordinates = (%#v,%#v), want (-1675,327)", data["screen_x"], data["screen_y"])
 	}
-	// T-25：click 结果同样带统一坐标空间标注，scale 与基准截图一致。
+	// T-25：click 结果同样带统一坐标空间标注，scale 与基准截图一致
 	if data["scale"] != 0.4083 || data["coordinate_space"] != "screenshot" {
 		t.Fatalf("coordinate fields missing from click result: scale=%#v space=%#v", data["scale"], data["coordinate_space"])
 	}
@@ -137,7 +137,7 @@ func TestPressKeysPrefersNativeInput(t *testing.T) {
 	if backend.commands != 0 {
 		t.Fatalf("native press_keys ran %d scripts, want 0", backend.commands)
 	}
-	// parseKeyChord 已经在 Go 侧解析成 VK 码，原生路径原样传数组，不重复解析规则。
+	// parseKeyChord 已经在 Go 侧解析成 VK 码，原生路径原样传数组，不重复解析规则
 	codes, _ := keysArguments["keys"].([]any)
 	if len(codes) != 3 || codes[0] != float64(0x11) || codes[1] != float64(0x10) || codes[2] != float64(0x4F) {
 		t.Fatalf("unexpected keys argument %#v", keysArguments["keys"])
@@ -205,7 +205,7 @@ func TestNativeKeysGuardedRequiresVerification(t *testing.T) {
 		if operation != nativeKeysOperation {
 			t.Fatalf("unexpected native operation %q", operation)
 		}
-		// 旧客户端静默忽略 expect_window_title：信封里没有 foreground_verified。
+		// 旧客户端静默忽略 expect_window_title：信封里没有 foreground_verified
 		return json.RawMessage(`{"sent":true,"foreground_title":"记事本"}`), nil
 	}
 	core := NewCore(backend)
@@ -259,7 +259,7 @@ func TestNativeInputErrorsAreNotRetriedWithScripts(t *testing.T) {
 		if operation == nativeScreenshotOperation {
 			return captureEnvelope(), nil
 		}
-		// 设备明确说这个 screenshot_id 过期了：这是业务失败，不能退回脚本再点一次。
+		// 设备明确说这个 screenshot_id 过期了：这是业务失败，不能退回脚本再点一次
 		return nil, &Error{Code: "STALE_SCREENSHOT", Message: "screenshot_id is stale"}
 	}
 	core := NewCore(backend)

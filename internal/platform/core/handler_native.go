@@ -11,11 +11,11 @@ import (
 	"agentremote/internal/platform/task"
 )
 
-// 原生操作：与 execute_command 共用授权、任务、幂等与取消，但不接受脚本文本。
+// 原生操作：与 execute_command 共用授权、任务、幂等与取消，但不接受脚本文本
 //
-// 白名单是唯一入口：operation 只能是下面这些名字之一，参数是结构化 JSON。
+// 白名单是唯一入口：operation 只能是下面这些名字之一，参数是结构化 JSON
 // 客户端（Qt）对同一份名单再校验一次，平台侧校验不能省：被攻破的设备连接
-// 不能靠“我已经校验过”绕过平台。
+// 不能靠“我已经校验过”绕过平台
 var nativeOperations = map[string]struct{}{
 	"screen.capture":       {}, // 抓屏并存快照，返回截图几何
 	"screen.release":       {}, // 删除设备上的临时截图（MCP 取走图片后回收）
@@ -46,16 +46,16 @@ var nativeOperations = map[string]struct{}{
 	"vision.read_progress": {}, // 进度条填充读取
 }
 
-// 原生操作的超时：默认 10 秒、上限 25 秒，都要小于单次工具调用 30 秒预算。
+// 原生操作的超时：默认 10 秒、上限 25 秒，都要小于单次工具调用 30 秒预算
 const (
 	defaultNativeTimeoutSeconds = 10
 	maxNativeTimeoutSeconds     = 25
 )
 
-// supportsOperation 判断设备是否声明了某个原生能力。
+// supportsOperation 判断设备是否声明了某个原生能力
 //
 // 能力是设备自报的，平台只做“是否声明”的判断；真正的授权仍由会话决定，
-// 能力缺失只影响可用性，不能用来放宽权限。
+// 能力缺失只影响可用性，不能用来放宽权限
 func supportsOperation(capabilities []string, operation string) bool {
 	for _, capability := range capabilities {
 		if capability == operation {
@@ -65,10 +65,10 @@ func supportsOperation(capabilities []string, operation string) bool {
 	return false
 }
 
-// sanitizeCapabilities 校验设备自报的能力集合：去空白、去重、限制长度与数量。
+// sanitizeCapabilities 校验设备自报的能力集合：去空白、去重、限制长度与数量
 //
-// 不认识的字符串不报错也不保留语义——平台只把它当作“客户端说它支持”。
-// 未知名字忽略掉，避免客户端升级后旧平台因为不认识的条目拒绝注册。
+// 不认识的字符串不报错也不保留语义——平台只把它当作“客户端说它支持”
+// 未知名字忽略掉，避免客户端升级后旧平台因为不认识的条目拒绝注册
 func sanitizeCapabilities(raw []string) ([]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
@@ -98,7 +98,7 @@ func sanitizeCapabilities(raw []string) ([]string, error) {
 	return cleaned, nil
 }
 
-// supportsCapability 判断设备是否声明了某个非操作类能力（例如 screen.push）。
+// supportsCapability 判断设备是否声明了某个非操作类能力（例如 screen.push）
 func supportsCapability(capabilities []string, capability string) bool {
 	for _, value := range capabilities {
 		if value == capability {
@@ -108,10 +108,10 @@ func supportsCapability(capabilities []string, capability string) bool {
 	return false
 }
 
-// handleExecuteNative 处理一条原生操作请求。
+// handleExecuteNative 处理一条原生操作请求
 //
 // 与 handleExecuteCommand 的差别只在“载荷是白名单操作 + JSON”：
-// 会话授权、设备在线、任务限额、request_id 幂等、取消与终态语义全部复用。
+// 会话授权、设备在线、任务限额、request_id 幂等、取消与终态语义全部复用
 func (s *Service) handleExecuteNative(caller *Caller, message protocol.Message) error {
 	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
 		return err
@@ -141,7 +141,7 @@ func (s *Service) handleExecuteNative(caller *Caller, message protocol.Message) 
 		return newProtocolError("INVALID_ARGUMENT", "timeout_seconds must be between 1 and 25")
 	}
 
-	// 授权与命令完全一致：已批准/活跃会话、同一操作者连接、会话仍有余期。
+	// 授权与命令完全一致：已批准/活跃会话、同一操作者连接、会话仍有余期
 	sessionRecord, err := s.authorizeForDevice(caller, message.SessionID)
 	if err != nil {
 		return err
@@ -151,7 +151,7 @@ func (s *Service) handleExecuteNative(caller *Caller, message protocol.Message) 
 		return newProtocolError("DEVICE_OFFLINE", "device is no longer online")
 	}
 	if !supportsOperation(deviceInfo.Capabilities, operation) {
-		// 明确区分“客户端太旧”与“操作不存在”，让 Agent 知道该升级还是该改参数。
+		// 明确区分“客户端太旧”与“操作不存在”，让 Agent 知道该升级还是该改参数
 		return newProtocolError("UNSUPPORTED_CLIENT",
 			"device does not advertise capability "+operation+"; ask the owner to upgrade the client")
 	}
@@ -176,10 +176,10 @@ func (s *Service) handleExecuteNative(caller *Caller, message protocol.Message) 
 	})
 }
 
-// taskSubmission 描述一次“提交给设备执行的任务”。
+// taskSubmission 描述一次“提交给设备执行的任务”
 //
-// 命令与原生操作共用同一套：任务限额与幂等 → 会话激活 → 投递 → 回执。
-// 差异只在帧内容、超时上限、审计事件与投递失败文案。
+// 命令与原生操作共用同一套：任务限额与幂等 → 会话激活 → 投递 → 回执
+// 差异只在帧内容、超时上限、审计事件与投递失败文案
 type taskSubmission struct {
 	message     protocol.Message // 原始请求帧：用于回执的 correlation_id 与 request_id
 	session     *session.Session
@@ -296,7 +296,7 @@ func (s *Service) drainTaskQueue(sessionID string) {
 			s.clearTaskQueue(sessionID)
 			return
 		}
-		// 排队等待期间已超过自身截止时间的任务不再派发，避免迟到的点击/命令误伤当前界面。
+		// 排队等待期间已超过自身截止时间的任务不再派发，避免迟到的点击/命令误伤当前界面
 		if !item.deadline.IsZero() && !time.Now().Before(item.deadline) {
 			s.cancelQueuedTask(sessionID, item.submission.message.RequestID)
 			s.send(sessionRecord.OperatorConnectionID, protocol.Message{
@@ -344,12 +344,12 @@ func (s *Service) drainTaskQueue(sessionID string) {
 	}
 }
 
-// submitTask 是命令与原生操作唯一的提交入口。
+// submitTask 是命令与原生操作唯一的提交入口
 //
 // 幂等语义与原来的 handleExecuteCommand 完全一致：
 // 同一会话内重复的 request_id 返回原任务状态而不重复执行；
 // 并发达到 max_tasks_per_session 时不直接拒绝，而是进入会话 FIFO 队列等待空位；
-// 投递失败一律把任务收敛成 result_unknown（可能已生效），不当作失败。
+// 投递失败一律把任务收敛成 result_unknown（可能已生效），不当作失败
 func (s *Service) submitTask(caller *Caller, submission taskSubmission) error {
 	if s.hasQueuedTask(submission.session.ID, submission.message.RequestID) {
 		return s.sendResponse(caller, submission.message, protocol.Message{

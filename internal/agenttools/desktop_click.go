@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// clickInput 是 click 的入参；单独命名是因为原生分支需要把它整份传给结果构造函数。
+// clickInput 是 click 的入参；单独命名是因为原生分支需要把它整份传给结果构造函数
 type clickInput struct {
 	SessionID    string `json:"session_id"`
 	X            *int   `json:"x"`
@@ -18,7 +18,7 @@ type clickInput struct {
 	ScreenshotID string `json:"screenshot_id"`
 	DetectChange bool   `json:"detect_change"`
 	SettleMS     int    `json:"settle_ms"`
-	// 前台断言（todo 38）：不传 = 不校验，保持旧行为。
+	// 前台断言（todo 38）：不传 = 不校验，保持旧行为
 	ExpectWindowTitle      string `json:"expect_window_title"`
 	ExpectForegroundChange bool   `json:"expect_foreground_change"`
 	resolvedX              int
@@ -80,7 +80,7 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 
-	// 坐标换算、SendInput、点击后的局部变化采样都在设备内部完成。
+	// 坐标换算、SendInput、点击后的局部变化采样都在设备内部完成
 	arguments := map[string]any{
 		"x":             input.resolvedX,
 		"y":             input.resolvedY,
@@ -90,7 +90,7 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 		"detect_change": input.DetectChange,
 		"settle_ms":     input.SettleMS,
 	}
-	// expect_* 只在显式要求时下发。
+	// expect_* 只在显式要求时下发
 	if expectTitle != "" {
 		arguments["expect_window_title"] = expectTitle
 	}
@@ -108,7 +108,7 @@ func (c *Core) click(ctx context.Context, raw json.RawMessage) (any, error) {
 	return c.nativeClickResult(input, latest.ID, screenX, screenY, latest.Geometry, nativeRaw)
 }
 
-// typeTextInput 是 type_text 的入参；原生分支与脚本分支都要把它传给结果构造函数。
+// typeTextInput 是 type_text 的入参；原生分支与脚本分支都要把它传给结果构造函数
 type typeTextInput struct {
 	SessionID            string `json:"session_id"`
 	Text                 string `json:"text"`
@@ -132,7 +132,7 @@ func (c *Core) typeText(ctx context.Context, raw json.RawMessage) (any, error) {
 	input.ExpectedAutomationID = strings.TrimSpace(input.ExpectedAutomationID)
 
 	// 设备用 KEYEVENTF_UNICODE 逐 UTF-16 单元发送（换行 Shift+Enter），
-	// paste 走剪贴板 Ctrl+V 并恢复原文。
+	// paste 走剪贴板 Ctrl+V 并恢复原文
 	arguments := map[string]any{
 		"text":        input.Text,
 		"method":      input.Method,

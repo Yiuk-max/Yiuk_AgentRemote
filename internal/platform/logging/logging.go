@@ -1,7 +1,7 @@
 // Package logging 提供平台各进程共用的日志初始化
 //
-// 日志写 JSON 行；指定了文件就写文件（0600），否则写 stderr。
-// 平台日志只记录脱敏 ID、状态与错误码，不记录临时密码、命令正文与完整输出。
+// 日志写 JSON 行；指定了文件就写文件（0600），否则写 stderr
+// 平台日志只记录脱敏 ID、状态与错误码，不记录临时密码、命令正文与完整输出
 package logging
 
 import (
@@ -10,7 +10,7 @@ import (
 	"os"
 )
 
-// Setup 建立日志记录器，返回关闭函数。
+// Setup 建立日志记录器，返回关闭函数
 func Setup(path string) (func(), *slog.Logger, error) {
 	handler := slog.NewJSONHandler(os.Stderr, nil)
 	if path == "" {

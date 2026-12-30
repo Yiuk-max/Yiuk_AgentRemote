@@ -12,7 +12,7 @@ import (
 	"agentremote/internal/platform/protocol"
 )
 
-// 平台客户端从平台内存缓存查询元数据并分块取回推送帧，不访问设备。
+// 平台客户端从平台内存缓存查询元数据并分块取回推送帧，不访问设备
 
 func pushedScreenshotMetaFromProtocol(meta *protocol.ScreenshotFrame) *agenttools.PushedScreenshotMeta {
 	if meta == nil {
@@ -34,7 +34,7 @@ func pushedScreenshotMetaFromProtocol(meta *protocol.ScreenshotFrame) *agenttool
 	}
 }
 
-// QueryPushedScreenshot 查询会话最新推送帧的元数据。
+// QueryPushedScreenshot 查询会话最新推送帧的元数据
 func (c *Client) QueryPushedScreenshot(ctx context.Context, sessionID string) (agenttools.PushedScreenshotSnapshot, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return agenttools.PushedScreenshotSnapshot{}, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "session_id is required"}
@@ -56,7 +56,7 @@ func (c *Client) QueryPushedScreenshot(ctx context.Context, sessionID string) (a
 	}, nil
 }
 
-// FetchPushedScreenshot 从平台内存缓存分块取回该会话最新帧。
+// FetchPushedScreenshot 从平台内存缓存分块取回该会话最新帧
 func (c *Client) FetchPushedScreenshot(ctx context.Context, sessionID string) (agenttools.PushedScreenshotMeta, []byte, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return agenttools.PushedScreenshotMeta{}, nil, &agenttools.Error{Code: "INVALID_ARGUMENT", Message: "session_id is required"}
@@ -115,7 +115,7 @@ func (c *Client) FetchPushedScreenshot(ctx context.Context, sessionID string) (a
 	return *meta, data, nil
 }
 
-// requestTimeout 与默认工具请求超时保持一致。
+// requestTimeout 与默认工具请求超时保持一致
 func (c *Client) requestTimeout() time.Duration {
 	return time.Duration(c.config.TimeoutSeconds) * time.Second
 }
@@ -132,7 +132,7 @@ func (c *Client) takePushedScreenshotChunks(requestID string) ([]byte, bool) {
 		sequences = append(sequences, sequence)
 	}
 	sort.Slice(sequences, func(i, j int) bool { return sequences[i] < sequences[j] })
-	// 平台分块从 1 开始连续；缺块或乱序直接判为不可用，不能把截断的图像交给模型。
+	// 平台分块从 1 开始连续；缺块或乱序直接判为不可用，不能把截断的图像交给模型
 	for index, sequence := range sequences {
 		if sequence != uint64(index+1) {
 			return nil, false

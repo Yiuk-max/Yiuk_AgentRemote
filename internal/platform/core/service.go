@@ -1,8 +1,8 @@
-// Package core 是平台的全部业务：认证、设备、会话、命令、文件传输与过期清理。
+// Package core 是平台的全部业务：认证、设备、会话、命令、文件传输与过期清理
 //
 // 它刻意不持有任何 socket 和连接表：所有出站帧都交给 Link，
-// 连接的身份由接入层（gateway）在每次处理时带进来。
-// 状态仍然是纯内存的，重启即丢弃。
+// 连接的身份由接入层（gateway）在每次处理时带进来
+// 状态仍然是纯内存的，重启即丢弃
 //
 // 文件分工：
 //
@@ -37,7 +37,7 @@ import (
 
 const operatorRecoveryGrace = 2 * time.Minute
 
-// Service 管理设备、会话、命令与文件传输的业务状态。
+// Service 管理设备、会话、命令与文件传输的业务状态
 type Service struct {
 	config config.Config
 	logger *slog.Logger
@@ -52,7 +52,7 @@ type Service struct {
 	screenshots *screenshotpush.Manager // 设备主动推流的最新截图（仅内存）
 	auth        *auth.Authenticator
 	// registrations 对设备注册做按 IP 限流。注册发生在认证之后，
-	// auth 的限流覆盖不到；而“密码不匹配就新建条目”使得刷设备槽的成本很低。
+	// auth 的限流覆盖不到；而“密码不匹配就新建条目”使得刷设备槽的成本很低
 	registrations *baseauth.Limiter
 	audit         *audit.Logger // 用于记录事件和警告的审计日志记录器
 
@@ -65,7 +65,7 @@ type Service struct {
 	link Link // 出站帧的唯一出口，由接入层提供
 }
 
-// New 创建业务层。link 不能为空：core 自己不写 socket。
+// New 创建业务层。link 不能为空：core 自己不写 socket
 //
 //	配置信息           日志              网关路由
 func New(serverConfig config.Config, logger *slog.Logger, link Link) *Service {
@@ -98,7 +98,7 @@ func New(serverConfig config.Config, logger *slog.Logger, link Link) *Service {
 	}
 }
 
-// Run 每秒钟收敛一次过期资源，直到上下文取消。
+// Run 每秒钟收敛一次过期资源，直到上下文取消
 func (s *Service) Run(ctx context.Context) error {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -112,10 +112,10 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 }
 
-// Handle 处理接入层送来的一帧，返回 nil 表示连接可以继续使用。
+// Handle 处理接入层送来的一帧，返回 nil 表示连接可以继续使用
 //
 // 直接响应与异步通知都通过 Link 投递，返回值只表达“这条连接该不该关”：
-// 返回 *FatalError 时接入层先写出 Frame（如果有），再关闭连接。
+// 返回 *FatalError 时接入层先写出 Frame（如果有），再关闭连接
 func (s *Service) Handle(caller *Caller, frame []byte) error {
 	if caller == nil {
 		return &FatalError{Err: errors.New("caller is required")}
@@ -131,7 +131,7 @@ func (s *Service) Handle(caller *Caller, frame []byte) error {
 			errorMessage := protocol.ErrorMessage(protocolErr.code, protocolErr.message)
 			errorMessage.CorrelationID = message.CorrelationID
 			if protocolErr.fatal {
-				// 致命错误的响应不经过发送队列：先写出去，再关连接。
+				// 致命错误的响应不经过发送队列：先写出去，再关连接
 				return &FatalError{Frame: s.encode(errorMessage), Err: protocolErr}
 			}
 			s.send(caller.ConnectionID, errorMessage)
@@ -145,7 +145,7 @@ func (s *Service) Handle(caller *Caller, frame []byte) error {
 	return nil
 }
 
-// Detach 在某条连接断开后收敛它名下的设备与操作者会话。
+// Detach 在某条连接断开后收敛它名下的设备与操作者会话
 func (s *Service) Detach(caller *Caller) {
 	if caller == nil {
 		return
@@ -153,7 +153,7 @@ func (s *Service) Detach(caller *Caller) {
 	if s.screenshots != nil {
 		s.screenshots.ForgetConnection(caller.ConnectionID)
 		// 操作者断线时立即清空其名下会话的截图缓存；可恢复会话仍然存活，
-		// 设备在重连前若继续推送只会重新填充最新一帧，不保留旧帧。
+		// 设备在重连前若继续推送只会重新填充最新一帧，不保留旧帧
 		if caller.Role == RoleOperator {
 			for _, record := range s.sessions.List() {
 				if record.OperatorConnectionID == caller.ConnectionID {
@@ -163,18 +163,18 @@ func (s *Service) Detach(caller *Caller) {
 		}
 	}
 	if caller.Role == RoleAnonymous {
-		// 认证前就断开的连接，通常是 TLS 握手或端口配错，不是密码问题。
+		// 认证前就断开的连接，通常是 TLS 握手或端口配错，不是密码问题
 		s.audit.Warn("connection_closed_unauthenticated", "remote", caller.RemoteAddr)
 		return
 	}
 	if caller.Role == RoleDevice {
 		s.interruptDeviceSessionsOnDisconnect(caller)
 	}
-	// 注册成设备的连接也可能同时当过操作者，两种角色的会话都要清理。
+	// 注册成设备的连接也可能同时当过操作者，两种角色的会话都要清理
 	s.interruptOperatorSessionsOnDisconnect(caller)
 }
 
-// interruptDeviceSessionsOnDisconnect 将设备标记为离线，中断其会话并上报未知结果。
+// interruptDeviceSessionsOnDisconnect 将设备标记为离线，中断其会话并上报未知结果
 func (s *Service) interruptDeviceSessionsOnDisconnect(caller *Caller) {
 	if caller.DeviceID == "" {
 		return
@@ -187,7 +187,7 @@ func (s *Service) interruptDeviceSessionsOnDisconnect(caller *Caller) {
 	s.terminateInterruptedSessions(s.sessions.InterruptByDevice(caller.DeviceID, "device_disconnected"))
 }
 
-// interruptOperatorSessionsOnDisconnect 中断该操作者的会话，取消任务并通知设备停止执行。
+// interruptOperatorSessionsOnDisconnect 中断该操作者的会话，取消任务并通知设备停止执行
 func (s *Service) interruptOperatorSessionsOnDisconnect(caller *Caller) {
 	interruptedSessions := s.sessions.DetachOperator(caller.ConnectionID)
 	s.finishDisconnectedOperatorSessions(interruptedSessions)
@@ -221,7 +221,7 @@ func (s *Service) finishDisconnectedOperatorSessions(interruptedSessions []*sess
 }
 
 // terminateInterruptedSessions 收敛设备断线/密码轮换造成的会话中断：
-// 任务与传输一律按 result_unknown 结束（设备侧可能已生效），并通知操作者。
+// 任务与传输一律按 result_unknown 结束（设备侧可能已生效），并通知操作者
 func (s *Service) terminateInterruptedSessions(interruptedSessions []*session.Session) {
 	for _, sessionRecord := range interruptedSessions {
 		s.devices.RemoveSession(sessionRecord.DeviceID, sessionRecord.ID)
@@ -243,7 +243,7 @@ func (s *Service) terminateInterruptedSessions(interruptedSessions []*session.Se
 func newID() string {
 	var randomBytes [16]byte
 	if _, err := rand.Read(randomBytes[:]); err != nil {
-		// crypto/rand failure is unrecoverable for identity generation.
+		// crypto/rand failure is unrecoverable for identity generation
 		panic("platform: crypto/rand unavailable: " + err.Error())
 	}
 	return hex.EncodeToString(randomBytes[:])

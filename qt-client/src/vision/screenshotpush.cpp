@@ -19,7 +19,7 @@ PushScheduler::PushScheduler(const Options &options) : options_(options) {
 
 bool PushScheduler::due(qint64 nowMs) const {
     // 需求窗口只负责让 notifyCaptured 保持 T_min，不能绕过最小间隔；
-    // 否则 50ms 定时器会在窗口内把抓屏频率推到 20 fps。
+    // 否则 50ms 定时器会在窗口内把抓屏频率推到 20 fps
     return immediate_ || nowMs >= nextDueMs_;
 }
 
@@ -35,9 +35,9 @@ void PushScheduler::notifyCaptured(qint64 nowMs, bool changed) {
             backoffMs_ = options_.minIntervalMs;
             qualityStep_ = 0;
         }
-        // 拥塞窗口内即使画面持续变化，也保持降级后的间隔与质量，避免反复触顶。
+        // 拥塞窗口内即使画面持续变化，也保持降级后的间隔与质量，避免反复触顶
     } else if (congested) {
-        // 拥塞期间保持当前（已加大的）间隔，不因需求窗口回到 T_min。
+        // 拥塞期间保持当前（已加大的）间隔，不因需求窗口回到 T_min
         backoffMs_ = qBound(options_.minIntervalMs, backoffMs_, options_.maxIntervalMs);
     } else if (demandActive(nowMs)) {
         backoffMs_ = options_.minIntervalMs;
@@ -89,7 +89,7 @@ void PushFrameGeometryTable::remember(const QString &sessionId, const PushFrameG
     if (sessionId.isEmpty() || frame.frameId.isEmpty()) return;
     QMutexLocker locker(&mutex_);
     QVector<PushFrameGeometry> &history = bySession_[sessionId];
-    // 重复登记同一个 id 时替换旧记录，避免同一帧占两个槽。
+    // 重复登记同一个 id 时替换旧记录，避免同一帧占两个槽
     for (int i = 0; i < history.size(); ++i) {
         if (history[i].frameId == frame.frameId) {
             history[i] = frame;

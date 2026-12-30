@@ -10,11 +10,11 @@ import (
 	"strings"
 )
 
-// list_windows / window_at：设备端窗口枚举与坐标查窗口。
+// list_windows / window_at：设备端窗口枚举与坐标查窗口
 //
 // 两者都只走原生通道（window.list / window.at）：窗口枚举是设备本地能力，
-// 物理屏幕坐标、进程名、前台/最小化状态只能从设备端拿，脚本做不到。
-// 设备不支持时返回 UNSUPPORTED_CLIENT，不回退假装"没有窗口"。
+// 物理屏幕坐标、进程名、前台/最小化状态只能从设备端拿，脚本做不到
+// 设备不支持时返回 UNSUPPORTED_CLIENT，不回退假装"没有窗口"
 
 const (
 	nativeListWindowsOperation   = "window.list"
@@ -25,12 +25,12 @@ const (
 	nativeWindowManageOperation  = "window.manage"
 	nativeWindowStepsOperation   = "window.steps"
 	nativeActOnElementOperation  = "window.act"
-	// 窗口枚举是本地快照，不碰输入，给一个宽松但仍受平台 25 秒上限约束的超时。
-	// 元素树快照与单元素动作同属设备本地只读/轻量事务，沿用同一超时预算。
+	// 窗口枚举是本地快照，不碰输入，给一个宽松但仍受平台 25 秒上限约束的超时
+	// 元素树快照与单元素动作同属设备本地只读/轻量事务，沿用同一超时预算
 	nativeWindowTimeoutSeconds = 15
 )
 
-// windowEntry 是 list_windows 的每个元素，也是 window_at 返回的窗口描述。
+// windowEntry 是 list_windows 的每个元素，也是 window_at 返回的窗口描述
 type windowEntry struct {
 	Handle             string `json:"handle"`
 	Title              string `json:"title"`
@@ -173,7 +173,7 @@ func (c *Core) windowAt(ctx context.Context, raw json.RawMessage) (any, error) {
 	return response, nil
 }
 
-// 控件编号只对这次快照有效。窗口操作不回退脚本、桌面坐标或自动重试。
+// 控件编号只对这次快照有效。窗口操作不回退脚本、桌面坐标或自动重试
 var snapshotIDPattern = regexp.MustCompile("^[0-9a-f]{32}$")
 
 func (c *Core) inspectWindow(ctx context.Context, raw json.RawMessage) (any, []Image, error) {
@@ -219,7 +219,7 @@ func (c *Core) actOnElement(ctx context.Context, raw json.RawMessage) (any, erro
 	return c.windowControls(ctx, raw, nativeActOnElementOperation)
 }
 
-// MCP 和设备的入参契约除 session_id 外相同；schema 已检查条件必填和字段范围。
+// MCP 和设备的入参契约除 session_id 外相同；schema 已检查条件必填和字段范围
 func (c *Core) windowControls(ctx context.Context, raw json.RawMessage, operation string) (map[string]any, error) {
 	var args map[string]any
 	if err := decodeArguments(raw, &args); err != nil {
@@ -284,7 +284,7 @@ func (c *Core) windowControls(ctx context.Context, raw json.RawMessage, operatio
 	return data, nil
 }
 
-// 校验回包归属。仍保留 diff 等扩展字段，不把其它窗口或快照的结果当作本次成功。
+// 校验回包归属。仍保留 diff 等扩展字段，不把其它窗口或快照的结果当作本次成功
 func validControlResult(operation string, args, data map[string]any) bool {
 	if operation == nativeWindowCaptureOperation {
 		path, _ := data["path"].(string)

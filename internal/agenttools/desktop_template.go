@@ -7,15 +7,15 @@ import (
 	"strings"
 )
 
-// save_template：把最近一帧截图里的一块像素存成模板，之后用 template_id 复用。
+// save_template：把最近一帧截图里的一块像素存成模板，之后用 template_id 复用
 //
 // 关键约束（P5 冻结）：只能从**最近一张截图保留的像素**裁剪。像素已被回收时明确
 // STALE_SCREENSHOT，绝不为了这次调用重新抓屏——那会让模板与坐标基准错位，
-// 也会让"我看到的是旧画面"这种判断变成谎言。
+// 也会让"我看到的是旧画面"这种判断变成谎言
 
 const (
 	nativeSaveTemplateOperation = "vision.save_template"
-	// 裁剪 + PNG 编码 + 原子写盘都在设备本地，秒级足够。
+	// 裁剪 + PNG 编码 + 原子写盘都在设备本地，秒级足够
 	nativeSaveTemplateTimeoutSeconds = 15
 )
 
@@ -44,7 +44,7 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 	if screenshotID := strings.TrimSpace(input.ScreenshotID); screenshotID != "" {
 		arguments["screenshot_id"] = screenshotID
 	}
-	// auto_tighten 默认 false；为 true 时客户端把裁剪区收缩到非背景包围盒。
+	// auto_tighten 默认 false；为 true 时客户端把裁剪区收缩到非背景包围盒
 	if input.AutoTighten {
 		arguments["auto_tighten"] = true
 	}
@@ -77,7 +77,7 @@ func (c *Core) saveTemplate(ctx context.Context, raw json.RawMessage) (any, erro
 			Message: "device returned a malformed save_template result",
 			Hint:    "客户端与 MCP 的版本可能不匹配；升级到同一发布批次后重试"}
 	}
-	// template_id 是 find / click_target 的引用键：格式不对就不能往外交。
+	// template_id 是 find / click_target 的引用键：格式不对就不能往外交
 	if !validScreenshotID(result.TemplateID) {
 		return nil, &Error{Code: "NATIVE_RESULT_INVALID",
 			Message: "device returned an invalid template id"}

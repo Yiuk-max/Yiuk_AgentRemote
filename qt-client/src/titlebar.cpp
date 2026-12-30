@@ -88,7 +88,7 @@ QPushButton *TitleBar::windowButton(Glyph glyph, const QString &kind, const QStr
     // 标题栏按钮不会获取键盘焦点，因此对话框仍会聚焦到首个实际输入项，而不是关闭图标
     button->setFocusPolicy(Qt::NoFocus);
     // Window buttons must never become a dialog's implicit default action:
-    // pressing Enter in a dialog should never close it behind the user's back.
+    // pressing Enter in a dialog should never close it behind the user's back
     button->setAutoDefault(false);
     button->setDefault(false);
     // 30x30 苹果圆角正方形（圆角约 27%），QSS 显式锁定宽高避免 min-width: 0 导致被布局压成竖胶囊

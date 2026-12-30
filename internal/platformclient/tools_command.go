@@ -9,7 +9,7 @@ import (
 	"agentremote/internal/platform/protocol"
 )
 
-// handleExecuteCommand 解析工具参数并提交已授权会话中的 PowerShell 命令。
+// handleExecuteCommand 解析工具参数并提交已授权会话中的 PowerShell 命令
 func (c *Client) handleExecuteCommand(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var input struct {
 		SessionID        string `json:"session_id"`
@@ -27,7 +27,7 @@ func (c *Client) handleExecuteCommand(ctx context.Context, arguments json.RawMes
 	return map[string]any{"session_id": input.SessionID, "request_id": requestID, "status": status}, nil
 }
 
-// submitCommand 分配请求标识并提交命令，等待平台确认接收后返回，不等待执行结束。
+// submitCommand 分配请求标识并提交命令，等待平台确认接收后返回，不等待执行结束
 func (c *Client) submitCommand(ctx context.Context, sessionID, command, workingDirectory string, timeoutSeconds int) (string, string, error) {
 	requestID := randomID()
 	response, err := c.sendRequest(ctx, protocol.Message{
@@ -42,7 +42,7 @@ func (c *Client) submitCommand(ctx context.Context, sessionID, command, workingD
 	return requestID, response.Status, nil
 }
 
-// handleGetCommandResult 解析工具分页参数，并查询指定命令的输出与状态。
+// handleGetCommandResult 解析工具分页参数，并查询指定命令的输出与状态
 func (c *Client) handleGetCommandResult(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var input struct {
 		SessionID string `json:"session_id"`
@@ -55,7 +55,7 @@ func (c *Client) handleGetCommandResult(ctx context.Context, arguments json.RawM
 	return c.fetchCommandResult(ctx, input.SessionID, input.RequestID, input.Cursor)
 }
 
-// fetchCommandResult 优先返回终态缓存，否则向平台请求最新结果。
+// fetchCommandResult 优先返回终态缓存，否则向平台请求最新结果
 func (c *Client) fetchCommandResult(ctx context.Context, sessionID, requestID string, cursor int) (map[string]any, error) {
 	if result, ok := c.cachedFinalCommandResult(sessionID, requestID, cursor); ok {
 		return result, nil
@@ -71,7 +71,7 @@ func (c *Client) fetchCommandResult(ctx context.Context, sessionID, requestID st
 	return commandToolResult(response), nil
 }
 
-// handleRunCommand 执行一次性工具流程：请求会话、提交命令、等待结果，并按参数关闭会话。
+// handleRunCommand 执行一次性工具流程：请求会话、提交命令、等待结果，并按参数关闭会话
 func (c *Client) handleRunCommand(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var input struct {
 		DeviceID               string `json:"device_id"`
@@ -90,7 +90,7 @@ func (c *Client) handleRunCommand(ctx context.Context, arguments json.RawMessage
 	if input.Purpose == "" {
 		input.Purpose = "run a remote command"
 	}
-	// 没有临时密码时走审批；resolveDevice 同时把 device_name 归一成 device_id。
+	// 没有临时密码时走审批；resolveDevice 同时把 device_name 归一成 device_id
 	device, err := c.resolveDevice(ctx, input.DeviceID, input.DeviceName)
 	if err != nil {
 		return nil, err
@@ -145,7 +145,7 @@ func (c *Client) handleRunCommand(ctx context.Context, arguments json.RawMessage
 }
 
 // waitForCommandResult 定期查询命令结果，直到任务结束或达到等待时限；
-// 终态若存在分页游标则继续拉取剩余分块（薄弱点 #3）。
+// 终态若存在分页游标则继续拉取剩余分块（薄弱点 #3）
 func (c *Client) waitForCommandResult(ctx context.Context, sessionID, requestID string, timeout time.Duration) (map[string]any, error) {
 	deadline := time.Now().Add(timeout)
 	cursor := 0
@@ -175,7 +175,7 @@ func (c *Client) waitForCommandResult(ctx context.Context, sessionID, requestID 
 				return aggregateCommandOutput(result), nil
 			}
 			if terminal {
-				// 终态且本页拉到了新分块：立刻继续拉下一页，避免多余等待。
+				// 终态且本页拉到了新分块：立刻继续拉下一页，避免多余等待
 				continue
 			}
 			if time.Now().After(deadline) {
@@ -200,7 +200,7 @@ func (c *Client) waitForCommandResult(ctx context.Context, sessionID, requestID 
 	}
 }
 
-// handleCancelCommand 解析工具参数并请求平台取消指定会话中的命令。
+// handleCancelCommand 解析工具参数并请求平台取消指定会话中的命令
 func (c *Client) handleCancelCommand(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var input struct {
 		SessionID string `json:"session_id"`

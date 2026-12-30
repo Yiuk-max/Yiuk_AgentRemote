@@ -1,8 +1,8 @@
-// Command mcp-surface 校验一个已构建的 MCP 可执行文件暴露的工具面是否与代码一致。
+// Command mcp-surface 校验一个已构建的 MCP 可执行文件暴露的工具面是否与代码一致
 //
 // 存在的理由：2026-11-30 真机测试时，本机装的 yiuk-mcp.exe 是旧构建，
 // 缺 save_template / click_target / template_id / pick / source / wait_until_found，
-// 于是整条视觉链路被误判成"设备不支持"。代码对、装的是旧二进制，单测发现不了。
+// 于是整条视觉链路被误判成"设备不支持"。代码对、装的是旧二进制，单测发现不了
 //
 // 用法：
 //
@@ -10,7 +10,7 @@
 //	go run ./cmd/mcp-surface -exe C:/path/yiuk-mcp.exe
 //	go run ./cmd/mcp-surface -json                    # 机器可读输出
 //
-// 退出码：0 = 工具面与契约一致；1 = 不一致（缺工具/缺字段）；2 = 无法启动或通信失败。
+// 退出码：0 = 工具面与契约一致；1 = 不一致（缺工具/缺字段）；2 = 无法启动或通信失败
 package main
 
 import (
@@ -32,7 +32,7 @@ import (
 
 const (
 	defaultExe = "bin/yiuk-mcp.exe"
-	// 启动 + 握手 + 列表，给足 30 秒；超过就当二进制作废。
+	// 启动 + 握手 + 列表，给足 30 秒；超过就当二进制作废
 	handshakeTimeout = 30 * time.Second
 	protocolVersion  = "2025-06-18"
 )
@@ -119,7 +119,7 @@ func printReport(exe string, report mcpadapter.SurfaceReport) {
 	fmt.Println("surface MISMATCH: 该二进制与 internal/mcpadapter/surface.go 不一致，请重新构建/安装")
 }
 
-// inspect 启动二进制、握手、拉工具列表，并抽成 name → properties 键。
+// inspect 启动二进制、握手、拉工具列表，并抽成 name → properties 键
 func inspect(exe string) (map[string][]string, error) {
 	resolved, err := resolveExe(exe)
 	if err != nil {
@@ -209,7 +209,7 @@ func send(stdin io.Writer, request rpcRequest) error {
 	return err
 }
 
-// readResponse 读到指定 id 的响应为止（服务端可能先发日志或通知帧）。
+// readResponse 读到指定 id 的响应为止（服务端可能先发日志或通知帧）
 func readResponse(reader *bufio.Reader, id int) (json.RawMessage, error) {
 	deadline := time.Now().Add(handshakeTimeout)
 	for time.Now().Before(deadline) {

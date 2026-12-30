@@ -151,7 +151,7 @@ func TestMoveMouseRequiresScreenshot(t *testing.T) {
 	}
 }
 
-// backendFuncStub 只用于满足非空后端检查，不应被调用。
+// backendFuncStub 只用于满足非空后端检查，不应被调用
 type backendFuncStub struct{}
 
 func (backendFuncStub) Invoke(context.Context, Request) (any, error) {

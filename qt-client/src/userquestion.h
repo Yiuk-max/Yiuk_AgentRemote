@@ -10,13 +10,13 @@ class QWidget;
 class QLabel;
 class YiukDialog;
 
-// One ephemeral question window used by platform sessions.
-// Never writes question/answer text to disk or activity logs.
+// One ephemeral question window used by platform sessions
+// Never writes question/answer text to disk or activity logs
 class UserQuestion final : public QObject {
     Q_OBJECT
 public:
     explicit UserQuestion(QWidget *owner);
-    // Returns an empty string on success, otherwise a stable error code.
+    // Returns an empty string on success, otherwise a stable error code
     QString ask(const QJsonObject &request);
     QJsonObject result(const QString &sessionId, const QString &requestId);
     void cancelSession(const QString &sessionId, const QString &status);

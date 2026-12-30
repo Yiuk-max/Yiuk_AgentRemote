@@ -32,7 +32,7 @@ QString windowClassName(HWND hwnd) {
     return QString::fromWCharArray(buffer, length);
 }
 
-// 优先 DWMWA_EXTENDED_FRAME_BOUNDS（真实可见边框），回退 GetWindowRect。
+// 优先 DWMWA_EXTENDED_FRAME_BOUNDS（真实可见边框），回退 GetWindowRect
 QRect windowRect(HWND hwnd) {
     RECT rect{0, 0, 0, 0};
     if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect)))) {
@@ -44,7 +44,7 @@ QRect windowRect(HWND hwnd) {
     return QRect();
 }
 
-// 进程名：QueryFullProcessImageNameW 取 basename；打不开进程给空串而不是失败。
+// 进程名：QueryFullProcessImageNameW 取 basename；打不开进程给空串而不是失败
 QString processNameFor(quint32 pid) {
     if (pid == 0) return QString();
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);

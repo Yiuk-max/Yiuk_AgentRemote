@@ -183,7 +183,7 @@ void ClientWatchdog::launchAndExit(const QString &reason, bool autoRestart, bool
     }
     spawnReplacementProcess(executablePath_, QCoreApplication::applicationPid(), autoRestart);
     // 已有卡死工作线程或主线程假死时，正常析构可能会在 QThreadPool::waitForDone 里继续阻塞；
-    // 释放单实例锁并拉起新进程后直接结束当前进程，新进程通过 --wait-pid 接管。
+    // 释放单实例锁并拉起新进程后直接结束当前进程，新进程通过 --wait-pid 接管
     hardExitProcess();
 }
 
@@ -203,7 +203,7 @@ void ClientWatchdog::monitorLoop() {
         const QString stateFile = QDir(dataRoot_).filePath(QStringLiteral("watchdog-state.json"));
         if (!consumeRestartQuota(stateFile, now)) {
             appendLogToRoot(dataRoot_, QStringLiteral("auto_restart_rate_limited"), reason);
-            // 触发限流后拉高基线，避免每 2 秒刷一次日志。
+            // 触发限流后拉高基线，避免每 2 秒刷一次日志
             lastHeartbeatMs_.store(now);
             continue;
         }

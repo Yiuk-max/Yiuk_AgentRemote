@@ -9,8 +9,8 @@ import (
 	"agentremote/internal/platform/protocol"
 )
 
-// waitSessionExpired 轮询会话状态，直到 janitor 把会话终态化为 expired。
-// 直接用固定等待也行，但轮询能尽早返回，也避免 CI 抖动导致的偶发超时。
+// waitSessionExpired 轮询会话状态，直到 janitor 把会话终态化为 expired
+// 直接用固定等待也行，但轮询能尽早返回，也避免 CI 抖动导致的偶发超时
 func waitSessionExpired(t *testing.T, operator *testClient, sessionID string) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
@@ -27,16 +27,16 @@ func waitSessionExpired(t *testing.T, operator *testClient, sessionID string) {
 	t.Fatal("session did not expire before deadline")
 }
 
-// 重连后旧会话 → SESSION_ORPHANED，以及真正的跨操作者（持有者仍在线）→ PERMISSION_DENIED。
+// 重连后旧会话 → SESSION_ORPHANED，以及真正的跨操作者（持有者仍在线）→ PERMISSION_DENIED
 // 孤儿状态用 ForgetConnection 复现「socket 已断开、Detach 还没收敛会话」的窗口：
-// 会话仍是 approved/active，但持有它的连接已不在网关连接表里。
+// 会话仍是 approved/active，但持有它的连接已不在网关连接表里
 func TestOrphanedSessionReconnectAndCrossOperator(t *testing.T) {
 	address, gw := startServer(t, nil)
 	device := dialClient(t, address)
 	device.auth(testOperatorPassword)
 	device.register("device-orphan", testDevicePassword)
 
-	// 记下操作者连接进入之前的连接集合，用来在之后反推出操作者的连接 ID。
+	// 记下操作者连接进入之前的连接集合，用来在之后反推出操作者的连接 ID
 	before := map[string]bool{}
 	for _, id := range gw.ConnectionIDs() {
 		before[id] = true
@@ -65,7 +65,7 @@ func TestOrphanedSessionReconnectAndCrossOperator(t *testing.T) {
 		t.Fatal("operator connection not found in the gateway table")
 	}
 
-	// 分支 1：持有者仍在线 → 真正的跨操作者访问，保持 PERMISSION_DENIED。
+	// 分支 1：持有者仍在线 → 真正的跨操作者访问，保持 PERMISSION_DENIED
 	operator2 := dialClient(t, address)
 	operator2.auth(testOperatorPassword)
 	operator2.send(protocol.Message{Type: protocol.TypeExecuteCommand, SessionID: sessionID, RequestID: "steal", Command: "whoami"})
@@ -73,7 +73,7 @@ func TestOrphanedSessionReconnectAndCrossOperator(t *testing.T) {
 		t.Fatalf("cross-operator code = %s, want PERMISSION_DENIED", errMsg.Code)
 	}
 
-	// 分支 2：旧连接离开连接表但会话仍是 approved/active → SESSION_ORPHANED。
+	// 分支 2：旧连接离开连接表但会话仍是 approved/active → SESSION_ORPHANED
 	gw.ForgetConnection(ownerConn)
 	operator2.send(protocol.Message{Type: protocol.TypeExecuteCommand, SessionID: sessionID, RequestID: "orphan", Command: "whoami"})
 	orphan := operator2.recv(protocol.TypeError)
@@ -85,7 +85,7 @@ func TestOrphanedSessionReconnectAndCrossOperator(t *testing.T) {
 
 // 同一所有者使用过期会话时，在 janitor 清理前后都稳定得到 SESSION_EXPIRED；
 // execute_command / execute_native / upload / download 四类操作都被拒绝，
-// 设备侧没有任何业务转发。
+// 设备侧没有任何业务转发
 func TestExpiredSessionRejectsOperationsWithoutForwarding(t *testing.T) {
 	address, _ := startServer(t, func(cfg *config.Config) {
 		cfg.SessionTimeoutSec = 10
@@ -108,7 +108,7 @@ func TestExpiredSessionRejectsOperationsWithoutForwarding(t *testing.T) {
 	sessionID := created.SessionID
 	device.recv(protocol.TypeSessionStatus)
 
-	// janitor 终态化后，设备会先收到 close_session，再收到 status 通知。
+	// janitor 终态化后，设备会先收到 close_session，再收到 status 通知
 	waitSessionExpired(t, operator, sessionID)
 	device.recv(protocol.TypeCloseSession)
 	device.recv(protocol.TypeSessionStatus)

@@ -1,5 +1,5 @@
-// Package audit provides redaction helpers and a minimal audit logger.
-// Passwords, command bodies and full output must never be passed to it.
+// Package audit provides redaction helpers and a minimal audit logger
+// Passwords, command bodies and full output must never be passed to it
 package audit
 
 import (
@@ -7,7 +7,7 @@ import (
 )
 
 // RedactID returns a short, stable identifier prefix suitable for logs. It
-// keeps logs correlatable without echoing full opaque identifiers.
+// keeps logs correlatable without echoing full opaque identifiers
 func RedactID(id string) string {
 	if id == "" {
 		return ""
@@ -19,12 +19,12 @@ func RedactID(id string) string {
 }
 
 // Logger wraps slog with audit helpers. It intentionally exposes only Event,
-// so callers cannot accidentally log arbitrary message bodies through it.
+// so callers cannot accidentally log arbitrary message bodies through it
 type Logger struct {
 	log *slog.Logger
 }
 
-// New returns an audit logger.
+// New returns an audit logger
 func New(log *slog.Logger) *Logger {
 	if log == nil {
 		log = slog.Default()
@@ -33,7 +33,7 @@ func New(log *slog.Logger) *Logger {
 }
 
 // Event records an audit event. Attributes must not contain secrets, command
-// text or unbounded output. Use RedactID for identifiers.
+// text or unbounded output. Use RedactID for identifiers
 func (l *Logger) Event(event string, attrs ...any) {
 	if l == nil || l.log == nil {
 		return
@@ -44,7 +44,7 @@ func (l *Logger) Event(event string, attrs ...any) {
 	l.log.Info("audit", args...)
 }
 
-// Warn records a failed or suspicious audit event.
+// Warn records a failed or suspicious audit event
 func (l *Logger) Warn(event string, attrs ...any) {
 	if l == nil || l.log == nil {
 		return

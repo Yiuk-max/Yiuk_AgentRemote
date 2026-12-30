@@ -46,7 +46,7 @@ func newCredentialClient(t *testing.T, address, storePath string) *platformclien
 }
 
 // 第一次不带密码 → 审批；批准返回的临时密码自动落盘；模拟 MCP 重启后
-// 不带密码申请会话应自动带上已保存密码，直接 approved。
+// 不带密码申请会话应自动带上已保存密码，直接 approved
 func TestCredentialStoreAutoAttachesAndPersistsApprovedPassword(t *testing.T) {
 	address := startPlatform(t)
 	device := dialFakeDevice(t, address)
@@ -79,7 +79,7 @@ func TestCredentialStoreAutoAttachesAndPersistsApprovedPassword(t *testing.T) {
 		t.Fatalf("approved temporary password was not saved: %#v", saved)
 	}
 
-	// 新客户端实例模拟 MCP 进程重启，仍然不传 temporary_password。
+	// 新客户端实例模拟 MCP 进程重启，仍然不传 temporary_password
 	restarted := newCredentialClient(t, address, storePath)
 	second := invoke(t, restarted, agenttools.RequestConnection, map[string]any{
 		"device_id": "device-cred", "purpose": "reconnect after restart",
@@ -90,7 +90,7 @@ func TestCredentialStoreAutoAttachesAndPersistsApprovedPassword(t *testing.T) {
 }
 
 // 本地保存的密码已被设备轮换（服务端返回 BAD_TEMPORARY_PASSWORD）时，
-// 应清掉旧缓存并自动回退为无密码审批申请，批准后保存新密码。
+// 应清掉旧缓存并自动回退为无密码审批申请，批准后保存新密码
 func TestCredentialStoreStalePasswordFallsBackToApproval(t *testing.T) {
 	address := startPlatform(t)
 	device := dialFakeDevice(t, address)
@@ -105,7 +105,7 @@ func TestCredentialStoreStalePasswordFallsBackToApproval(t *testing.T) {
 
 	backend := newCredentialClient(t, address, storePath)
 
-	// 调用方不传密码；MCP 自动带上已过期的缓存密码，被拒后回退到审批。
+	// 调用方不传密码；MCP 自动带上已过期的缓存密码，被拒后回退到审批
 	first := invoke(t, backend, agenttools.RequestConnection, map[string]any{
 		"device_id": "device-stale", "purpose": "connection with stale saved password",
 	}).(map[string]any)

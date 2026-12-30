@@ -11,7 +11,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// 本文件：路由表的行为测试——登记、查询、过期，以及“旧连接清理不能删掉新路由”。
+// 本文件：路由表的行为测试——登记、查询、过期，以及“旧连接清理不能删掉新路由”
 
 func newRegistry(t *testing.T, ttl time.Duration) (*registry.Registry, *miniredis.Miniredis) {
 	t.Helper()
@@ -36,7 +36,7 @@ func TestGatewayRegistration(t *testing.T) {
 		t.Fatalf("gateway route = %+v", route)
 	}
 
-	// 网关重启后同名键指向新的启动标识；旧实例的信息必须被顶掉。
+	// 网关重启后同名键指向新的启动标识；旧实例的信息必须被顶掉
 	if err := routes.RegisterGateway(ctx, "gw-1", "boot-b", "10.0.0.2:25671"); err != nil {
 		t.Fatalf("re-register gateway: %v", err)
 	}
@@ -48,7 +48,7 @@ func TestGatewayRegistration(t *testing.T) {
 		t.Fatalf("gateway route after restart = %+v", route)
 	}
 
-	// 没有续期时，存活键会在 TTL 后消失：core 据此判定网关已死。
+	// 没有续期时，存活键会在 TTL 后消失：core 据此判定网关已死
 	server.FastForward(31 * time.Second)
 	if _, err := routes.ResolveGateway(ctx, "gw-1"); !errors.Is(err, registry.ErrNotFound) {
 		t.Fatalf("expired gateway route error = %v, want ErrNotFound", err)
@@ -59,11 +59,11 @@ func TestConnRouteLastWriterWins(t *testing.T) {
 	routes, _ := newRegistry(t, 30*time.Second)
 	ctx := context.Background()
 
-	// 同一台网关重启前后用了同一个 gateway_id，但启动标识不同。
+	// 同一台网关重启前后用了同一个 gateway_id，但启动标识不同
 	if err := routes.PutConn(ctx, "conn-1", "gw-1", "boot-b"); err != nil {
 		t.Fatalf("put conn: %v", err)
 	}
-	// 迟到的旧实例清理不能删掉新路由。
+	// 迟到的旧实例清理不能删掉新路由
 	if err := routes.DropConn(ctx, "conn-1", "gw-1", "boot-a"); err != nil {
 		t.Fatalf("drop stale conn: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestConnRouteLastWriterWins(t *testing.T) {
 		t.Fatalf("connection route = %+v", route)
 	}
 
-	// 本人清理必须生效。
+	// 本人清理必须生效
 	if err := routes.DropConn(ctx, "conn-1", "gw-1", "boot-b"); err != nil {
 		t.Fatalf("drop own conn: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestDeviceRoute(t *testing.T) {
 		t.Fatalf("device route = %+v", route)
 	}
 
-	// 设备换连接：新值的清理键值对不上时不能删。
+	// 设备换连接：新值的清理键值对不上时不能删
 	if err := routes.PutDevice(ctx, "123456789", "conn-2", "gw-1", "boot-a"); err != nil {
 		t.Fatalf("put device on new connection: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestRenewDevices(t *testing.T) {
 	if err := routes.PutDevice(ctx, "123456789", "conn-1", "gw-1", "boot-a"); err != nil {
 		t.Fatalf("put device: %v", err)
 	}
-	// 设备路由必须和连接路由一起续期：只续连接的话设备键会先过期。
+	// 设备路由必须和连接路由一起续期：只续连接的话设备键会先过期
 	server.FastForward(25 * time.Second)
 	if err := routes.RenewConns(ctx, "gw-1", "boot-a", []string{"conn-1"}); err != nil {
 		t.Fatalf("renew conns: %v", err)
@@ -141,7 +141,7 @@ func TestRenewDevices(t *testing.T) {
 	if route.ConnectionID != "conn-1" || route.GatewayID != "gw-1" || route.InstanceID != "boot-a" {
 		t.Fatalf("renewed device route = %+v", route)
 	}
-	// 停止续期后，设备路由应当在 TTL 后自然过期。
+	// 停止续期后，设备路由应当在 TTL 后自然过期
 	server.FastForward(31 * time.Second)
 	if _, err := routes.ResolveDevice(ctx, "123456789"); !errors.Is(err, registry.ErrNotFound) {
 		t.Fatalf("device route error after TTL = %v, want ErrNotFound", err)
@@ -155,7 +155,7 @@ func TestRenewConns(t *testing.T) {
 	if err := routes.PutConn(ctx, "conn-1", "gw-1", "boot-a"); err != nil {
 		t.Fatalf("put conn: %v", err)
 	}
-	// 续期会把 TTL 重置，所以推进 25 秒后再续期，键还能活过原来的过期点。
+	// 续期会把 TTL 重置，所以推进 25 秒后再续期，键还能活过原来的过期点
 	server.FastForward(25 * time.Second)
 	if err := routes.RenewConns(ctx, "gw-1", "boot-a", []string{"conn-1"}); err != nil {
 		t.Fatalf("renew conns: %v", err)

@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// screenMark describes one drawn UIA Set-of-Marks label returned by screenshot(marks=true).
-// Center uses the screenshot pixel coordinates of the same screenshot_id.
+// screenMark describes one drawn UIA Set-of-Marks label returned by screenshot(marks=true)
+// Center uses the screenshot pixel coordinates of the same screenshot_id
 type screenMark struct {
 	Mark         int      `json:"mark"`
 	Element      string   `json:"element"`
@@ -59,7 +59,7 @@ func formatCompactMarks(marks []screenMark) string {
 }
 
 // formatCompactSnapshot renders an inspect_window or browser_snapshot response into a
-// token-efficient line-per-element view for LLMs (especially text-only reasoning models).
+// token-efficient line-per-element view for LLMs (especially text-only reasoning models)
 func formatCompactSnapshot(data map[string]any) string {
 	if data == nil {
 		return ""
@@ -156,7 +156,7 @@ func formatCompactSnapshot(data map[string]any) string {
 }
 
 // formatCompactDiff renders a compact diff summary for an observation that carries
-// a since-diff, falling back to formatCompactSnapshot when no diff is present.
+// a since-diff, falling back to formatCompactSnapshot when no diff is present
 func formatCompactDiff(obs map[string]any) string {
 	if obs == nil {
 		return ""
@@ -220,8 +220,8 @@ func formatCompactDiff(obs map[string]any) string {
 }
 
 // CompactResponseText formats a tool response concisely for LLM context windows
-// when a compact textual view is available (avoiding duplicating huge raw element trees).
-// Falls back to standard JSON marshaling for ordinary responses.
+// when a compact textual view is available (avoiding duplicating huge raw element trees)
+// Falls back to standard JSON marshaling for ordinary responses
 func CompactResponseText(resp Response) (string, bool) {
 	if !resp.OK {
 		return "", false
@@ -240,7 +240,7 @@ func CompactResponseText(resp Response) (string, bool) {
 	if compact == "" {
 		return "", false
 	}
-	// Build a small metadata envelope without repeating heavy element/tree arrays.
+	// Build a small metadata envelope without repeating heavy element/tree arrays
 	meta := map[string]any{}
 	for _, key := range []string{
 		"session_id", "screenshot_id", "snapshot_id", "target_id",

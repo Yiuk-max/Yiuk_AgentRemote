@@ -84,21 +84,21 @@ func TestScreenshotMarksAndClickByMark(t *testing.T) {
 		t.Fatalf("unexpected marks_compact: %q", marksCompact)
 	}
 
-	// Mixing mark and coordinates must fail cleanly.
+	// Mixing mark and coordinates must fail cleanly
 	mixResp := core.Call(context.Background(), Click,
 		json.RawMessage(`{"session_id":"s1","screenshot_id":"0123456789ab","mark":1,"x":10,"y":20}`))
 	if mixResp.OK || mixResp.Code != "INVALID_ARGUMENT" {
 		t.Fatalf("expected INVALID_ARGUMENT for mixing mark and x/y, got %#v", mixResp)
 	}
 
-	// Unknown mark must fail explicitly.
+	// Unknown mark must fail explicitly
 	missingResp := core.Call(context.Background(), Click,
 		json.RawMessage(`{"session_id":"s1","screenshot_id":"0123456789ab","mark":99}`))
 	if missingResp.OK || missingResp.Code != "MARK_NOT_FOUND" {
 		t.Fatalf("expected MARK_NOT_FOUND, got %#v", missingResp)
 	}
 
-	// Valid mark clicks exact center.
+	// Valid mark clicks exact center
 	clickResp := core.Call(context.Background(), Click,
 		json.RawMessage(`{"session_id":"s1","screenshot_id":"0123456789ab","mark":2}`))
 	if !clickResp.OK {

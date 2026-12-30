@@ -13,10 +13,10 @@ import (
 	"agentremote/internal/platformclient"
 )
 
-// 原生操作通道的客户端侧验收：能力校验、信封解码、错误语义与超时。
-// 设备仍是测试里的假设备：它按协议回 execute_native 的 stdout/result。
+// 原生操作通道的客户端侧验收：能力校验、信封解码、错误语义与超时
+// 设备仍是测试里的假设备：它按协议回 execute_native 的 stdout/result
 
-// registerWithCapabilities 以指定能力注册假设备（默认 register 不带能力）。
+// registerWithCapabilities 以指定能力注册假设备（默认 register 不带能力）
 func (d *fakeDevice) registerWithCapabilities(id string, capabilities []string) {
 	d.t.Helper()
 	d.send(protocol.Message{Type: protocol.TypeAuthenticateOperator, IdentityType: "player", OperatorPassword: playerPassword})
@@ -31,7 +31,7 @@ func (d *fakeDevice) registerWithCapabilities(id string, capabilities []string) 
 	}
 }
 
-// newNativeSession 打开一个带临时密码的直连会话，并让假设备消费掉状态通知。
+// newNativeSession 打开一个带临时密码的直连会话，并让假设备消费掉状态通知
 func newNativeSession(t *testing.T, backend *platformclient.Client, device *fakeDevice) string {
 	t.Helper()
 	session := invoke(t, backend, agenttools.RequestConnection, map[string]any{
@@ -63,7 +63,7 @@ func TestInvokeNativeDecodesEnvelope(t *testing.T) {
 	device := dialFakeDevice(t, address)
 	device.registerWithCapabilities("device-1", []string{"vision.find", "input.drag"})
 	backend := newNativeBackend(t, address)
-	// 先拉一次设备列表，把能力放进客户端缓存；真实使用中 list_devices / get_device_status 也会做这件事。
+	// 先拉一次设备列表，把能力放进客户端缓存；真实使用中 list_devices / get_device_status 也会做这件事
 	invoke(t, backend, agenttools.ListDevices, map[string]any{})
 	sessionID := newNativeSession(t, backend, device)
 
@@ -142,7 +142,7 @@ func TestInvokeNativePropagatesBusinessError(t *testing.T) {
 
 	go func() {
 		forwarded := device.recv(protocol.TypeExecuteNative)
-		// 业务失败仍然是"执行成功"的任务，错误码在信封里。
+		// 业务失败仍然是"执行成功"的任务，错误码在信封里
 		device.send(protocol.Message{
 			Type: protocol.TypeCommandOutput, SessionID: sessionID, RequestID: forwarded.RequestID,
 			Stream: "stdout",
@@ -171,7 +171,7 @@ func TestInvokeNativeCarriesFailureFindings(t *testing.T) {
 	sessionID := newNativeSession(t, backend, device)
 
 	// click_target 判歧义时不会点击，但信封里必须带着候选与得分：
-	// Agent 靠它决定换成 pick=best 还是缩小 region，而不是盲猜。
+	// Agent 靠它决定换成 pick=best 还是缩小 region，而不是盲猜
 	go func() {
 		forwarded := device.recv(protocol.TypeExecuteNative)
 		device.send(protocol.Message{
@@ -221,9 +221,9 @@ func TestInvokeNativeReportsUnknownResultOnDeviceDisconnect(t *testing.T) {
 	}
 }
 
-// 并发验证：两个原生请求同时在飞，设备故意反序回复。
+// 并发验证：两个原生请求同时在飞，设备故意反序回复
 // 旧实现用 requestMu 把整趟往返串起来，第二个请求根本发不出去（这里会超时）；
-// 现在按 correlation_id 分发，各自的响应只落到各自的等待者。
+// 现在按 correlation_id 分发，各自的响应只落到各自的等待者
 func TestInvokeNativeConcurrentRequestsRouteByCorrelation(t *testing.T) {
 	address := startPlatform(t)
 	device := dialFakeDevice(t, address)
@@ -242,7 +242,7 @@ func TestInvokeNativeConcurrentRequestsRouteByCorrelation(t *testing.T) {
 			message := device.recv(protocol.TypeExecuteNative)
 			frames <- forwarded{operation: message.Operation, requestID: message.RequestID}
 		}
-		// 收集完两帧再反序回复：如果两个请求被串行化，第二帧永远不会到，这里会阻塞。
+		// 收集完两帧再反序回复：如果两个请求被串行化，第二帧永远不会到，这里会阻塞
 		first := <-frames
 		second := <-frames
 		send := func(frame forwarded, payload string) {
@@ -278,7 +278,7 @@ func TestInvokeNativeConcurrentRequestsRouteByCorrelation(t *testing.T) {
 			t.Fatalf("request %d failed: %v", i, errs[i])
 		}
 	}
-	// 两个响应分别属于不同的请求；只要没有串行化，二者都必须拿到自己的信封。
+	// 两个响应分别属于不同的请求；只要没有串行化，二者都必须拿到自己的信封
 	if !strings.Contains(results[0], `"who"`) || !strings.Contains(results[1], `"who"`) {
 		t.Fatalf("unexpected results: %v", results)
 	}
@@ -287,7 +287,7 @@ func TestInvokeNativeConcurrentRequestsRouteByCorrelation(t *testing.T) {
 	}
 }
 
-// asToolError 断言错误是结构化工具错误并返回它。
+// asToolError 断言错误是结构化工具错误并返回它
 func asToolError(t *testing.T, err error) *agenttools.Error {
 	t.Helper()
 	if err == nil {

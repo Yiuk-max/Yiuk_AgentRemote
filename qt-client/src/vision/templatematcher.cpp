@@ -80,7 +80,7 @@ bool matchTemplateImage(const QImage &haystack, const QImage &needle, const Temp
                           const_cast<uchar *>(alpha.constBits()), alpha.bytesPerLine());
     }
 
-    // 现场统计：纯色区域与"最高分"都要能说清楚，hint 才不会一律建议降阈值。
+    // 现场统计：纯色区域与"最高分"都要能说清楚，hint 才不会一律建议降阈值
     if (stats) {
         cv::Scalar mean;
         cv::Scalar stddev;
@@ -99,7 +99,7 @@ bool matchTemplateImage(const QImage &haystack, const QImage &needle, const Temp
         double minimum = 0;
         double maximum = 0;
         cv::minMaxLoc(result, &minimum, &maximum);
-        // TM_CCOEFF_NORMED 的取值是 [-1, 1]；对外的"最高得分"只报非负部分。
+        // TM_CCOEFF_NORMED 的取值是 [-1, 1]；对外的"最高得分"只报非负部分
         stats->bestScore = maximum > 0 ? maximum : 0.0;
     }
 

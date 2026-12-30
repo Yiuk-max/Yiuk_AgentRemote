@@ -1,5 +1,5 @@
 // Command smoke drives one full remote-assist flow against a live platform
-// server over TLS, acting as both the device and the operator.
+// server over TLS, acting as both the device and the operator
 //
 // Usage:
 //
@@ -60,7 +60,7 @@ func main() {
 
 	// Use a random device id so repeated smoke runs do not collide with a
 	// device that a previous run already registered (re-registration requires
-	// the current temporary password).
+	// the current temporary password)
 	deviceID := "9" + randomHex(4)
 	devicePassword := randomHex(20) // 40 chars, >= 32 required
 	operatorID := "200000002"
@@ -104,7 +104,7 @@ func main() {
 	step("session created", "session", short(sessionID), "status", created.Status)
 
 	// 5. 设备批准；批准时带上自己的当前临时密码，平台核对后转给操作者，
-	// 让它在密码有效期内重连不必再打扰所有者。
+	// 让它在密码有效期内重连不必再打扰所有者
 	request := device.recv(protocol.TypeSessionRequest)
 	device.send(protocol.Message{
 		Type: protocol.TypeApproveSession, SessionID: request.SessionID, TemporaryPassword: devicePassword,
@@ -118,7 +118,7 @@ func main() {
 	device.recv(protocol.TypeSessionStatus)
 	step("session approved", "session", short(sessionID), "password_returned", true)
 
-	// 5b. 带密码申请：临时密码本身就是授权凭证，直接批准，不惊动所有者。
+	// 5b. 带密码申请：临时密码本身就是授权凭证，直接批准，不惊动所有者
 	operator.send(protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: deviceID, Purpose: "direct smoke",
 		TemporaryPassword: devicePassword,
@@ -256,9 +256,9 @@ func (c *client) recv(types ...string) protocol.Message {
 	}
 }
 
-// recvError reads the next error frame and returns its code.
-// recvWhere 读消息直到拿到满足条件的那个类型。
-// 批准会连续发多条同类型通知，只有其中一条带密码，用它挑出来。
+// recvError reads the next error frame and returns its code
+// recvWhere 读消息直到拿到满足条件的那个类型
+// 批准会连续发多条同类型通知，只有其中一条带密码，用它挑出来
 func (c *client) recvWhere(want string, ok func(protocol.Message) bool) protocol.Message {
 	for {
 		message := c.recv(want)

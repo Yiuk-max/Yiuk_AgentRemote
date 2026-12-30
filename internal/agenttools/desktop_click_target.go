@@ -8,31 +8,31 @@ import (
 	"strings"
 )
 
-// click_target：「找到就点」的一笔事务（P4）。
+// click_target：「找到就点」的一笔事务（P4）
 //
 // 与 find_on_screen + click 的组合相比，差别不是"少调一次工具"，而是：
 // 定位用的那一帧就是点击的坐标基准，且**全程持有设备门**——中间不会插进别的
-// 会话抓屏或抢鼠标。因此不存在"找到的是旧画面"这种错点。
+// 会话抓屏或抢鼠标。因此不存在"找到的是旧画面"这种错点
 //
 // 安全口径（规格 §6.3）：
 //   - 默认 pick=unique：候选之间存在不同位置的近似并列结果时返回 AMBIGUOUS_TARGET，
 //     **一个 down 事件都不发**；
 //   - 没有命中返回 NOT_FOUND（带最高得分与阈值），同样不点；
-//   - 两类错误都把候选现场放在错误 data 里，让 Agent 自己换参数，而不是"差不多就点"。
+//   - 两类错误都把候选现场放在错误 data 里，让 Agent 自己换参数，而不是"差不多就点"
 
 const (
 	nativeClickTargetOperation = "vision.click_target"
 	// 抓屏 + UIA 300ms / OpenCV 匹配 + 点击 + settle 全在一笔事务里，
-	// 但平台单次原生操作硬上限是 25 秒。
+	// 但平台单次原生操作硬上限是 25 秒
 	nativeClickTargetTimeoutSeconds = 25
 	// 等目标出现时客户端每 500ms 一轮、轮间放设备门；预算比原生任务上限少 5 秒，
-	// 给"找到后再点一下 + 采样"留出余量，不然得等到的瞬间先被平台超时杀掉。
+	// 给"找到后再点一下 + 采样"留出余量，不然得等到的瞬间先被平台超时杀掉
 	maxClickTargetWaitSeconds = 20
 )
 
 // clickTargetWaitTimeoutSeconds 把等待预算换成原生任务超时：
 // 等待本身在客户端的一笔事务里完成（定位到就点，中间不放门），
-// 所以这里只需要把平台的 25 秒上限切好。
+// 所以这里只需要把平台的 25 秒上限切好
 func clickTargetWaitTimeoutSeconds(timeoutSeconds int) int {
 	if timeoutSeconds <= 0 {
 		return nativeClickTargetTimeoutSeconds
@@ -53,7 +53,7 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		DetectChange *bool  `json:"detect_change"`
 		SettleMS     *int   `json:"settle_ms"`
 		// 前台断言（todo 38）：不传 = 不校验。校验点在客户端的"已定位、尚未发 down"，
-		// 因此不匹配时同样一个 down 事件都不发。
+		// 因此不匹配时同样一个 down 事件都不发
 		ExpectWindowTitle      string `json:"expect_window_title"`
 		ExpectForegroundChange bool   `json:"expect_foreground_change"`
 	}
@@ -74,14 +74,14 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		arguments["double"] = true
 	}
 	// detect_change / settle_ms 用指针区分"没给"与"给了 false/0"：
-	// 客户端默认 detect_change=true、settle_ms=250，但显式 0 不能被当成未传。
+	// 客户端默认 detect_change=true、settle_ms=250，但显式 0 不能被当成未传
 	if input.DetectChange != nil {
 		arguments["detect_change"] = *input.DetectChange
 	}
 	if input.SettleMS != nil {
 		arguments["settle_ms"] = *input.SettleMS
 	}
-	// 等目标出现：默认不等（click_target 的默认行为是"现在就叫点"）。
+	// 等目标出现：默认不等（click_target 的默认行为是"现在就叫点"）
 	if input.WaitUntilFound {
 		seconds := input.TimeoutSeconds
 		if seconds == 0 {
@@ -96,7 +96,7 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		arguments["timeout_seconds"] = seconds
 		input.TimeoutSeconds = seconds
 	}
-	// expect_* 只在显式要求时下发。
+	// expect_* 只在显式要求时下发
 	input.ExpectWindowTitle = strings.TrimSpace(input.ExpectWindowTitle)
 	expectTitle := input.ExpectWindowTitle
 	if expectTitle != "" {
@@ -138,18 +138,18 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		WaitedMS       int     `json:"waited_ms"`
 		ElapsedMS      int     `json:"elapsed_ms"`
 		Source         string  `json:"source"`
-		// 与 find_on_screen 对齐：请求的 source 也要原样回传，否则"参数没生效"没法自查。
+		// 与 find_on_screen 对齐：请求的 source 也要原样回传，否则"参数没生效"没法自查
 		RequestedSource string `json:"requested_source"`
-		// 未命中时的现场：区域里真实存在的可访问名 / 同一帧 OCR 读到的文字。
+		// 未命中时的现场：区域里真实存在的可访问名 / 同一帧 OCR 读到的文字
 		NearbyNames []string `json:"nearby_names"`
 		NearbyText  []string `json:"nearby_text"`
 		OcrLanguage string   `json:"ocr_language"`
 		OcrNote     string   `json:"ocr_note"`
-		// 前台断言的回执：校验点在客户端的"已定位、尚未发 down"。
+		// 前台断言的回执：校验点在客户端的"已定位、尚未发 down"
 		ForegroundVerified *bool  `json:"foreground_verified"`
 		ForegroundAfter    string `json:"foreground_after"`
 		ForegroundChanged  *bool  `json:"foreground_changed"`
-		// UIA InvokePattern 路径：action=invoke 时不移动鼠标。
+		// UIA InvokePattern 路径：action=invoke 时不移动鼠标
 		Action  string `json:"action"`
 		Invoked *bool  `json:"invoked"`
 	}
@@ -171,7 +171,7 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 	matches := locateMatchesJSON(result.Matches)
 
 	// 坐标用设备回显的截图坐标（x/y）与物理坐标（screen_x/y）成对返回：
-	// 前者用于继续跟 screenshot_id 配合，后者用于核对真实落点。
+	// 前者用于继续跟 screenshot_id 配合，后者用于核对真实落点
 	data := map[string]any{
 		"session_id":       input.SessionID,
 		"screenshot_id":    result.ScreenshotID,
@@ -190,7 +190,7 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 		"ocr_language":     result.OcrLanguage,
 		"ocr_note":         result.OcrNote,
 		"elapsed_ms":       result.ElapsedMS,
-		// 等待语义的现场：默认不等时 attempts=1，timed_out 恒 false（超时是失败）。
+		// 等待语义的现场：默认不等时 attempts=1，timed_out 恒 false（超时是失败）
 		"attempts":         result.Attempts,
 		"waited_ms":        result.WaitedMS,
 		"timed_out":        false,
@@ -209,14 +209,14 @@ func (c *Core) clickTarget(ctx context.Context, raw json.RawMessage) (any, error
 	if result.Invoked != nil {
 		data["invoked"] = *result.Invoked
 	}
-	// nearby_* 只在客户端给出未命中现场时出现。
+	// nearby_* 只在客户端给出未命中现场时出现
 	if len(result.NearbyNames) > 0 {
 		data["nearby_names"] = result.NearbyNames
 	}
 	if len(result.NearbyText) > 0 {
 		data["nearby_text"] = result.NearbyText
 	}
-	// 变化检测的判据与 click / 脚本路径完全一致，避免"设备说变了、MCP 说没变"。
+	// 变化检测的判据与 click / 脚本路径完全一致，避免"设备说变了、MCP 说没变"
 	if result.DetectChange {
 		data["changed"] = result.ChangedRatio >= changedPixelRatioThreshold || result.DiffRatio >= changedMeanThreshold
 		data["diff_ratio"] = result.DiffRatio
@@ -236,5 +236,5 @@ func pickedJSON(index int, match locateMatch) map[string]any {
 	return entry
 }
 
-// roundScore 保留两位小数：给 Agent 看的是决策依据，不需要完整双精度尾巴。
+// roundScore 保留两位小数：给 Agent 看的是决策依据，不需要完整双精度尾巴
 func roundScore(score float64) float64 { return math.Round(score*100) / 100 }

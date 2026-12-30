@@ -1,4 +1,4 @@
-# AgentRemote platform: core (business) + gateway (WSS ingress), one image.
+# AgentRemote platform: core (business) + gateway (WSS ingress), one image
 #
 # Build:  docker build -t yiuk-platform:local .
 # Run:    two containers from this image (see docs/development.md §6.3)
@@ -8,7 +8,7 @@
 #   yiuk-platform-core     只有业务，不开对外端口
 #
 # The entrypoint renders platform.yaml from YIUK_* environment variables when no
-# config file is mounted. See docs/development.md §6.3 for the full variable list.
+# config file is mounted. See docs/development.md §6.3 for the full variable list
 
 ARG GO_VERSION=1.27.3
 

@@ -110,7 +110,7 @@ func TestChunkValidationAndChecksumFailure(t *testing.T) {
 	if _, _, err := m.Fetch("s1"); !errors.Is(err, ErrNoFrame) {
 		t.Fatalf("failed frame must not be committed: %v", err)
 	}
-	// 失败后可以重新 Begin 同一序号。
+	// 失败后可以重新 Begin 同一序号
 	good := frameMeta("cccccccccccc", 1, data)
 	pushFrame(t, m, "dev", "s1", good, data, 64)
 	if snap := m.Snapshot("s1"); snap.Status != "available" {
@@ -153,7 +153,7 @@ func TestRateLimitAndChunkLimit(t *testing.T) {
 	if err := m.Begin("dev", "s1", meta3); err != nil {
 		t.Fatalf("after refill should accept: %v", err)
 	}
-	// 分块过大被拒绝。
+	// 分块过大被拒绝
 	if err := m.Chunk("dev", "s1", meta3.FrameID, 0, make([]byte, 3<<10), false); !errors.Is(err, ErrChunkTooLarge) {
 		t.Fatalf("want chunk too large, got %v", err)
 	}

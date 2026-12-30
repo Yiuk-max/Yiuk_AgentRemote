@@ -1,7 +1,7 @@
 package agenttools
 
-// 本文件：所有内嵌 PowerShell 原文（仅 wait_for / list_dir / stat_path 使用）。
-// 脚本必须保持纯 ASCII：Windows PowerShell 5.1 读到无 BOM 的非 ASCII 脚本会按 ANSI 解码。
+// 本文件：所有内嵌 PowerShell 原文（仅 wait_for / list_dir / stat_path 使用）
+// 脚本必须保持纯 ASCII：Windows PowerShell 5.1 读到无 BOM 的非 ASCII 脚本会按 ANSI 解码
 
 const desktopPrelude = `$ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
@@ -19,7 +19,7 @@ public static class YiukDesktop {
 '@
 `
 
-// 条件在 Go 侧校验，值以 base64 传入，避免引号和通配符影响 PowerShell 解析。
+// 条件在 Go 侧校验，值以 base64 传入，避免引号和通配符影响 PowerShell 解析
 const waitForScript = `# Yiuk: wait_for
 ` + desktopPrelude + `$condition = '{{CONDITION}}'
 $value = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{{VALUE_BASE64}}'))

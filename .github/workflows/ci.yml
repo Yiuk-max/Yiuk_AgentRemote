@@ -1,6 +1,6 @@
 name: CI
 
-# CI 只负责 Go 检查和 Linux 产物；Qt 构建、完整测试及 Windows 打包在本地完成。
+# CI 只负责 Go 检查和 Linux 产物；Qt 构建、完整测试及 Windows 打包在本地完成
 on:
   push:
     branches: [main]
@@ -47,7 +47,7 @@ jobs:
           fi
           echo "所有 Go 文件都通过 gofmt"
 
-  # 在 runner 上生成可部署二进制，避免在低内存服务器上编译。
+  # 在 runner 上生成可部署二进制，避免在低内存服务器上编译
   build-artifacts:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest

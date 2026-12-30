@@ -20,7 +20,7 @@ import (
 	"google.golang.org/grpc"
 )
 
-// 本文件：按拆分后的真实形态跑（core 与 gateway 各是一个 gRPC 端点，中间只传原始帧）。
+// 本文件：按拆分后的真实形态跑（core 与 gateway 各是一个 gRPC 端点，中间只传原始帧）
 // 它固定三件在纯进程内测试里看不到的事：
 //   - Alive：core 需要问 gateway 才知道某条连接还在不在
 //   - Deliver：core 的异步/回调帧通过 gateway 才能写到 socket
@@ -33,7 +33,7 @@ const (
 	readTimeout          = 5 * time.Second
 )
 
-// testClient 是一个最小的协议客户端，够用来驱动一次完整协助流程。
+// testClient 是一个最小的协议客户端，够用来驱动一次完整协助流程
 type testClient struct {
 	t    *testing.T
 	conn *websocket.Conn
@@ -52,7 +52,7 @@ func (c *testClient) send(message protocol.Message) {
 	}
 }
 
-// expect 读消息直到遇到指定类型，返回它；读不到就失败。
+// expect 读消息直到遇到指定类型，返回它；读不到就失败
 func (c *testClient) expect(messageType string) protocol.Message {
 	c.t.Helper()
 	deadline := time.Now().Add(readTimeout)
@@ -77,7 +77,7 @@ func (c *testClient) expect(messageType string) protocol.Message {
 	}
 }
 
-// TestTwoProcessFlow 覆盖 core 与 gateway 分处两个 gRPC 端点时的完整流程。
+// TestTwoProcessFlow 覆盖 core 与 gateway 分处两个 gRPC 端点时的完整流程
 func TestTwoProcessFlow(t *testing.T) {
 	cfg := config.Default()
 	cfg.Listen = "127.0.0.1:0"
@@ -173,7 +173,7 @@ func TestTwoProcessFlow(t *testing.T) {
 		t.Fatalf("device_id = %q, want %q", registered.DeviceID, testDeviceID)
 	}
 
-	// 直接模式申请会话：core 在这里必须问 gateway “设备连接还活着吗”（Alive）。
+	// 直接模式申请会话：core 在这里必须问 gateway “设备连接还活着吗”（Alive）
 	operator.send(protocol.Message{
 		Type:              protocol.TypeRequestSession,
 		DeviceID:          testDeviceID,
@@ -186,7 +186,7 @@ func TestTwoProcessFlow(t *testing.T) {
 	}
 	sessionID := created.SessionID
 
-	// 设备也应该收到会话建立的通知（core 通过 Deliver 推到设备连接）。
+	// 设备也应该收到会话建立的通知（core 通过 Deliver 推到设备连接）
 	device.expect(protocol.TypeSessionStatus)
 
 	// 命令去程：operator → core → gateway → device
@@ -210,7 +210,7 @@ func TestTwoProcessFlow(t *testing.T) {
 		t.Fatalf("command status = %q, want %q", result.Status, protocol.TaskSucceeded)
 	}
 
-	// Questions use exactly the same opaque gateway/core route, no new RPC.
+	// Questions use exactly the same opaque gateway/core route, no new RPC
 	operator.send(protocol.Message{Type: protocol.TypeAskUser, SessionID: sessionID,
 		RequestID: "edge-question", Question: "选择？", Options: []string{"A", "B"}})
 	operator.expect(protocol.TypeUserQuestionAccepted)
@@ -226,14 +226,14 @@ func TestTwoProcessFlow(t *testing.T) {
 		t.Fatal(reply)
 	}
 
-	// 设备掉线：gateway 关连接后必须调 Detach，core 中断会话并通知操作者。
+	// 设备掉线：gateway 关连接后必须调 Detach，core 中断会话并通知操作者
 	_ = device.conn.Close()
 	interrupted := operator.expect(protocol.TypeSessionStatus)
 	if interrupted.Status != protocol.StatusInterrupted {
 		t.Fatalf("session status after device disconnect = %q, want %q", interrupted.Status, protocol.StatusInterrupted)
 	}
 
-	// 设备已经不在连接表里：core 再申请会话必须靠 Alive 得到“不在”。
+	// 设备已经不在连接表里：core 再申请会话必须靠 Alive 得到“不在”
 	operator.send(protocol.Message{
 		Type:              protocol.TypeRequestSession,
 		DeviceID:          testDeviceID,

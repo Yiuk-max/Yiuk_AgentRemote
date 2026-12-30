@@ -62,8 +62,8 @@ const QHash<int, QString> &controlTypeTable() {
     return table;
 }
 
-// 口语查询的角色后缀表。长后缀优先（"单选按钮" 必须在 "按钮" 前匹配）。
-// 中英文共用同一套 UIA 控件类型；Windows 的开关/Toggle 控件类别仍是 Button。
+// 口语查询的角色后缀表。长后缀优先（"单选按钮" 必须在 "按钮" 前匹配）
+// 中英文共用同一套 UIA 控件类型；Windows 的开关/Toggle 控件类别仍是 Button
 struct RoleSuffix {
     QString suffix;
     int controlTypeId = 0;
@@ -157,7 +157,7 @@ bool supportsInvoke(IUIAutomationElement *element) {
     return true;
 }
 
-// 拿到可用的 InvokePattern；没有就返回 nullptr（调用方负责 Release）。
+// 拿到可用的 InvokePattern；没有就返回 nullptr（调用方负责 Release）
 IUIAutomationInvokePattern *invokePattern(IUIAutomationElement *element) {
     if (element == nullptr) return nullptr;
     IUnknown *raw = nullptr;
@@ -177,7 +177,7 @@ QString normalizeText(const QString &value) {
     out.reserve(value.size());
     for (const QChar ch : value) {
         const ushort code = ch.unicode();
-        // 全角 ASCII（！..～）与全角空格 -> 半角；CJK 字符本身不动。
+        // 全角 ASCII（！..～）与全角空格 -> 半角；CJK 字符本身不动
         if (code >= 0xFF01 && code <= 0xFF5E) {
             out += QChar(static_cast<ushort>(code - 0xFEE0));
             continue;
@@ -210,7 +210,7 @@ ParsedTextQuery parseTextQuery(const QString &text, const QString &explicitContr
     const bool hasExplicit = !explicitControlType.trimmed().isEmpty() && parsed.controlTypeId != 0;
 
     const QString lower = trimmed.toLower();
-    // 整句就是角色名（「按钮」「单选按钮」「button」）时不剥离：那多半是控件本身的可见文字。
+    // 整句就是角色名（「按钮」「单选按钮」「button」）时不剥离：那多半是控件本身的可见文字
     for (const RoleSuffix &entry : roleSuffixes()) {
         if (lower == entry.suffix) return parsed;
     }
@@ -219,7 +219,7 @@ ParsedTextQuery parseTextQuery(const QString &text, const QString &explicitContr
         const bool ascii = suffix.at(0).unicode() < 128;
         int cut = -1;
         if (ascii) {
-            // 英文后缀必须是一个独立词（前面有空白），避免把 "buttonize" 当按钮。
+            // 英文后缀必须是一个独立词（前面有空白），避免把 "buttonize" 当按钮
             if (lower.size() > suffix.size() && lower.endsWith(suffix)) {
                 const int before = lower.size() - suffix.size() - 1;
                 if (before >= 0 && lower.at(before).isSpace()) cut = before;
@@ -228,7 +228,7 @@ ParsedTextQuery parseTextQuery(const QString &text, const QString &explicitContr
             if (lower.size() > suffix.size() && lower.endsWith(suffix)) cut = lower.size() - suffix.size();
         }
         if (cut < 0) continue;
-        // 显式类型与后缀不一致时不剥离，避免把「编辑按钮」当 Edit 搜。
+        // 显式类型与后缀不一致时不剥离，避免把「编辑按钮」当 Edit 搜
         if (hasExplicit && parsed.controlTypeId != entry.controlTypeId) continue;
         QString candidate = trimmed.left(cut).trimmed();
         static const QString article = QStringLiteral("the ");
@@ -260,14 +260,14 @@ double textElementMatchScore(const ParsedTextQuery &query, const TextElementInfo
 }
 
 // 在前台窗口的控制视图里遍历"可见、有名字或 AutomationId、落在 region 内"的元素，
-// 把每个元素交给 accept。返回 false 表示丢掉这个元素（继续遍历）。
+// 把每个元素交给 accept。返回 false 表示丢掉这个元素（继续遍历）
 //
 // 返回 false 表示遍历本身失败（COM/UIA 不可用、没有前台窗口、FindAll 失败），code/message 已写好；
-// 节点/时间预算用尽时正常返回，并把 truncated 置真。
+// 节点/时间预算用尽时正常返回，并把 truncated 置真
 //
 // 读的字段来自 Claude/Opensky 的 Windows UIA 清单：Name、ControlType、AutomationId、
 // BoundingRectangle（物理屏幕坐标）、IsEnabled、IsOffscreen（+ IsPassword 直接跳过，
-// 避免把密码框内容当可访问名回给操作者）。
+// 避免把密码框内容当可访问名回给操作者）
 namespace {
 
 using ControlVisitor = std::function<bool(IUIAutomationElement *element, const TextElementInfo &info)>;
@@ -296,7 +296,7 @@ bool forSelectedControls(const QRect &region, int maxNodes, int timeBudgetMs, co
         return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"),
                         QStringLiteral("无法读取前台窗口 %1 的控件树").arg(foregroundTitle()));
 
-    // 控制视图：比原始树小得多（P0 实测 Edge 746 节点），仍足够覆盖常见控件。
+    // 控制视图：比原始树小得多（P0 实测 Edge 746 节点），仍足够覆盖常见控件
     ComPtr<IUIAutomationCondition> condition;
     if (FAILED(automation->get_ControlViewCondition(condition.out())) || !condition)
         return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("无法获取 UIA 控制视图条件"));
@@ -382,7 +382,7 @@ QStringList nearbyAccessibleNames(const QRect &region, int maxNames) {
     int elapsedMs = 0;
     QString code;
     QString message;
-    // 预算比正常查找大一点（遍历要看完才有"附近"的概念），但仍然有界。
+    // 预算比正常查找大一点（遍历要看完才有"附近"的概念），但仍然有界
     const bool walked = forSelectedControls(
         region, 1500, 250,
         [&](IUIAutomationElement *, const TextElementInfo &info) {
@@ -396,7 +396,7 @@ QStringList nearbyAccessibleNames(const QRect &region, int maxNames) {
         &visited, &truncated, &elapsedMs, &code, &message);
     if (!walked || entries.isEmpty()) return names;
 
-    // 有 region 就按到 region 中心的距离排；没有就用遍历顺序（阅读顺序≈树顺序）。
+    // 有 region 就按到 region 中心的距离排；没有就用遍历顺序（阅读顺序≈树顺序）
     if (!region.isNull()) {
         const QPoint center = region.center();
         std::stable_sort(entries.begin(), entries.end(), [&center](const Entry &a, const Entry &b) {
@@ -458,7 +458,7 @@ bool findText(const TextQuery &query, TextSearchOutcome *outcome, QString *code,
         &visited, &truncated, &elapsedMs, code, message);
     if (!walked) return false;
 
-    // 阅读顺序：先上后下、再左到右；截断前必须先把歧义判完。
+    // 阅读顺序：先上后下、再左到右；截断前必须先把歧义判完
     std::stable_sort(hits.begin(), hits.end(), [](const TextMatch &a, const TextMatch &b) {
         if (a.rect.top() != b.rect.top()) return a.rect.top() < b.rect.top();
         return a.rect.left() < b.rect.left();

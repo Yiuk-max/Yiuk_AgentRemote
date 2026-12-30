@@ -22,7 +22,7 @@ namespace {
 using namespace uia;
 
 constexpr int maxNodes = 5000;
-constexpr int maxRowBytes = 21 * 1024; // Leave room for diff, metadata and the native envelope.
+constexpr int maxRowBytes = 21 * 1024; // Leave room for diff, metadata and the native envelope
 const QRegularExpression snapshotPattern(QStringLiteral("\\A[0-9a-f]{32}\\z"));
 
 bool cancelledNow(const std::atomic_bool *flag) { return flag && flag->load(); }
@@ -34,7 +34,7 @@ bool validKeys(const QJsonObject &args, const QStringList &allowed) {
 }
 
 // A visible top-level HWND must still belong to the same process instance. No activation,
-// restoration, foreground substitution, or access from a locked/non-input desktop.
+// restoration, foreground substitution, or access from a locked/non-input desktop
 quint64 windowOwner(HWND window, DWORD pid, bool allowMinimized = false) {
     DWORD owner = 0;
     if (!IsWindowVisible(window) || (!allowMinimized && IsIconic(window)) || GetAncestor(window, GA_ROOT) != window ||
@@ -79,7 +79,7 @@ struct Controls {
     int length = 0;
 
     // One cross-process cache request, not a dozen synchronous RPCs per control. Do not
-    // request Value.Value or TextPattern contents, even for non-password controls.
+    // request Value.Value or TextPattern contents, even for non-password controls
     bool load(HWND window, DWORD connectionTimeoutMs = 1500, DWORD transactionTimeoutMs = 2500) {
         if (!windowResponds(window, 400)) return false;
         ComPtr<IUIAutomationElement> root;
@@ -133,7 +133,7 @@ QJsonObject describe(IUIAutomationElement *item, bool *partial = nullptr, double
     item->get_CachedName(&name);
     item->get_CachedAutomationId(&aid);
     const QString label = takeBstr(name), automationId = takeBstr(aid);
-    // Reject oversized identity fields instead of truncating to potentially ambiguous prefixes.
+    // Reject oversized identity fields instead of truncating to potentially ambiguous prefixes
     if (label.size() > 512 || automationId.size() > 256) {
         if (partial) *partial = true;
         return {};
@@ -335,7 +335,7 @@ void WindowControls::buildHierarchy(Snapshot *snapshot, const QByteArray &rootId
 
 QJsonObject WindowControls::Snapshot::diff(const Snapshot &previous) const {
     QJsonArray added, changed, removed;
-    // Numbering is local to each snapshot; identity comparison uses UIA runtime IDs.
+    // Numbering is local to each snapshot; identity comparison uses UIA runtime IDs
     for (int i = 0; i < ids.size(); ++i) {
         const int old = previous.ids.indexOf(ids.at(i));
         if (old < 0) added.append(ref(i));
@@ -575,7 +575,7 @@ bool WindowControls::executePlan(const QString &session, const QJsonObject &args
     }
     if (snapshot.id != id || snapshot.expiry.hasExpired()) return stale(code, message);
     // Validate the entire plan before the first action. Numeric #N resolve against the original
-    // snapshot; optional steps skip ONLY on NOT_FOUND/STALE_ELEMENT, never on ambiguity/permission.
+    // snapshot; optional steps skip ONLY on NOT_FOUND/STALE_ELEMENT, never on ambiguity/permission
     QSet<int> used;
     const auto matchesSelector = [&](const QJsonObject &row, const QJsonObject &sel) {
         const QString sName = normalizeText(sel.value("name").toString());
@@ -718,7 +718,7 @@ bool WindowControls::executePlan(const QString &session, const QJsonObject &args
                 }
             }
             if (matched) return active();
-            // P1.4: 可选白名单弹窗自动关闭（唯一、非敏感、invoke-only，且最多 3 次）。
+            // P1.4: 可选白名单弹窗自动关闭（唯一、非敏感、invoke-only，且最多 3 次）
             if (autoDismiss && dismissBudget > 0 && !IsIconic(window)) {
                 QString label;
                 const int dIdx = findUniqueSafeDismissIndex(liveRows, &label);
@@ -816,7 +816,7 @@ bool WindowControls::executePlan(const QString &session, const QJsonObject &args
     *data = {{"snapshot_id", id}, {"completed", steps.size()}, {"results", results}};
     if (!autoDismissed.isEmpty()) data->insert("auto_dismissed", autoDismissed);
     if (args.value("observe").toBool()) {
-        // A failed post-read must never disguise completed actions as a retryable failure.
+        // A failed post-read must never disguise completed actions as a retryable failure
         QJsonObject query{{"handle", snapshot.handle}, {"pid", qint64(snapshot.pid)},
                           {"limit", snapshot.limit}, {"since", id}};
         if (!snapshot.query.isEmpty()) query.insert("query", snapshot.query);
@@ -972,7 +972,7 @@ bool WindowControls::manage(const QString &session, const QJsonObject &args, con
         !validKeys(args, keys) || (!frame && action != "minimize" && action != "maximize" && action != "restore"))
         return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("窗口操作参数无效"));
     const quint64 owner = windowOwner(window, DWORD(pid), true);
-    // A generic window action must not alter the system desktop or the shell.
+    // A generic window action must not alter the system desktop or the shell
     if (!owner || window == GetDesktopWindow() || window == GetShellWindow() || !IsWindowEnabled(window))
         return failWith(code, message, "WINDOW_UNAVAILABLE", QStringLiteral("窗口不可用或进程归属已改变"));
     QRect requested;
@@ -989,7 +989,7 @@ bool WindowControls::manage(const QString &session, const QJsonObject &args, con
     }
     if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("操作已取消"));
     forgetSession(session);
-    // Queue one bounded operation. Never force foreground or retry an uncertain request.
+    // Queue one bounded operation. Never force foreground or retry an uncertain request
     if (frame) {
         if (!SetWindowPos(window, nullptr, requested.x(), requested.y(), requested.width(), requested.height(),
                           SWP_NOACTIVATE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS | SWP_NOOWNERZORDER))
@@ -1001,8 +1001,8 @@ bool WindowControls::manage(const QString &session, const QJsonObject &args, con
     }
     bool verified = false;
     QRect actual, previous;
-    // Windows may update IsIconic before the animation has restored the real geometry.
-    // Do not report verified until two successive samples agree on a usable frame.
+    // Windows may update IsIconic before the animation has restored the real geometry
+    // Do not report verified until two successive samples agree on a usable frame
     for (int i = 0; i <= 25; ++i) {
         if (windowOwner(window, DWORD(pid), true) != owner)
             return failWith(code, message, "RESULT_UNKNOWN", QStringLiteral("操作后目标窗口已变化"));
@@ -1054,7 +1054,7 @@ bool WindowControls::scroll(const QString &session, const QJsonObject &args, con
     } else if (!ClientToScreen(root, &screen)) return stale(code, message);
     if (screen.x < -32768 || screen.x > 32767 || screen.y < -32768 || screen.y > 32767)
         return failWith(code, message, "INVALID_ARGUMENT", QStringLiteral("坐标超出滚轮消息的范围"));
-    // Descend only through the specified HWND. WindowFromPoint can pick an unrelated overlay.
+    // Descend only through the specified HWND. WindowFromPoint can pick an unrelated overlay
     HWND receiver = root;
     for (int depth = 0; depth < 32; ++depth) {
         POINT local = screen;

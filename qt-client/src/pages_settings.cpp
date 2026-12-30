@@ -92,7 +92,7 @@ QWidget *MainWindow::createSettingsPage() {
     languageChoice->addItem(QStringLiteral("English"), QStringLiteral("en"));
     const int currentLangIndex = languageChoice->findData(yiuk::i18n::currentLanguageCode());
     languageChoice->setCurrentIndex(currentLangIndex < 0 ? 0 : currentLangIndex);
-    // Keep the setting label strictly as "Language" regardless of the active UI language.
+    // Keep the setting label strictly as "Language" regardless of the active UI language
     addFormRow(languageLayout, QStringLiteral("Language"), languageChoice);
     settingsContentLayout->addWidget(languageSection);
     connect(languageChoice, &QComboBox::currentIndexChanged, this, [this, languageChoice](int) {
@@ -241,12 +241,12 @@ QWidget *MainWindow::createSettingsPage() {
     connect(platformConnectButton, &QPushButton::clicked, this, [this] {
         if (!platform) return;
         savePlatformConfig();
-        // 判定与文案同源：连接/连接中 → 断开，否则连接。
+        // 判定与文案同源：连接/连接中 → 断开，否则连接
         const QString state = platform->state();
         const bool connected = platform->isConnected();
         const bool connecting = state == "connecting" || state == "authenticating";
         // state() 与 isConnected() 互相矛盾时，以“能断开就断开，否则连接”为序：
-        // isConnected() 为真一定走断开；否则即便 state() 自称 connected 也走连接。
+        // isConnected() 为真一定走断开；否则即便 state() 自称 connected 也走连接
         const bool contradictory = (connected && state != "connected") || (!connected && state == "connected");
         if (connected || connecting) {
             showStatusMessage(contradictory
@@ -259,7 +259,7 @@ QWidget *MainWindow::createSettingsPage() {
                 : yiuk::i18n::text(QStringLiteral("正在连接平台…"), QStringLiteral("Connecting to platform…")), 3000);
             platform->connectToPlatform();
         }
-        // 无条件刷新：无论走哪个分支都重算一遍界面文案，杜绝“点了没反应”。
+        // 无条件刷新：无论走哪个分支都重算一遍界面文案，杜绝“点了没反应”
         refreshPlatformUi();
     });
     connect(platformModeButton, &QPushButton::clicked, this, [this] {

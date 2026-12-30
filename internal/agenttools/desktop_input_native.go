@@ -6,18 +6,18 @@ import (
 )
 
 // 原生输入操作的名称与超时。与 screen.capture 一样，这些是协议层的内部操作，
-// 不直接暴露给 Agent；工具层（click / move_mouse）负责参数与回退策略。
+// 不直接暴露给 Agent；工具层（click / move_mouse）负责参数与回退策略
 const (
 	nativeClickOperation = "input.click"
 	nativeMoveOperation  = "input.move"
 	nativeKeysOperation  = "input.keys"
 	nativeTypeOperation  = "input.type"
 
-	// 一次点击包含"移动 → 按下 → 抬起 → settle"，给足余量但不超过平台 25 秒硬限制。
+	// 一次点击包含"移动 → 按下 → 抬起 → settle"，给足余量但不超过平台 25 秒硬限制
 	nativeInputTimeoutSeconds = 20
 )
 
-// nativeInputResult 是 input.click / input.move 返回的业务数据。
+// nativeInputResult 是 input.click / input.move 返回的业务数据
 type nativeInputResult struct {
 	X            int     `json:"x"`
 	Y            int     `json:"y"`
@@ -30,15 +30,15 @@ type nativeInputResult struct {
 	Foreground   string  `json:"foreground_title"`
 	DiffRatio    float64 `json:"diff_ratio"`
 	ChangedRatio float64 `json:"changed_ratio"`
-	// 前台断言的回执（todo 27/38）：客户端在 SendInput 之前校验并回报。
-	// 用指针区分"没校验"与"校验结果为 false"。
+	// 前台断言的回执（todo 27/38）：客户端在 SendInput 之前校验并回报
+	// 用指针区分"没校验"与"校验结果为 false"
 	ForegroundVerified *bool  `json:"foreground_verified"`
 	ForegroundAfter    string `json:"foreground_after"`
 	ForegroundChanged  *bool  `json:"foreground_changed"`
 }
 
-// nativeClickResult 把原生点击的业务信封转换成与脚本路径一致的响应字段。
-// 坐标用 Go 侧校验过的值（screenX/screenY），不信任设备回显。
+// nativeClickResult 把原生点击的业务信封转换成与脚本路径一致的响应字段
+// 坐标用 Go 侧校验过的值（screenX/screenY），不信任设备回显
 func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX, screenY int,
 	geometry screenGeometry, raw json.RawMessage) (any, error) {
 	var clicked nativeInputResult
@@ -61,7 +61,7 @@ func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX,
 		result["clicked_mark"] = input.Mark
 	}
 	if input.DetectChange {
-		// 判据与脚本路径、客户端采样保持一致：强变化像素占比，或整体平均差。
+		// 判据与脚本路径、客户端采样保持一致：强变化像素占比，或整体平均差
 		result["changed"] = clicked.ChangedRatio >= changedPixelRatioThreshold || clicked.DiffRatio >= changedMeanThreshold
 		result["diff_ratio"] = clicked.DiffRatio
 		result["changed_ratio"] = clicked.ChangedRatio
@@ -75,15 +75,15 @@ func (c *Core) nativeClickResult(input clickInput, screenshotID string, screenX,
 	return result, nil
 }
 
-// nativeKeysResult 是 input.keys 返回的业务数据。
+// nativeKeysResult 是 input.keys 返回的业务数据
 type nativeKeysResult struct {
 	Foreground string `json:"foreground_title"`
-	// 前台断言的回执（todo 27/38）：客户端在 SendInput 之前校验并回报。
-	// 用指针区分"没校验"与"校验结果为 false"。
+	// 前台断言的回执（todo 27/38）：客户端在 SendInput 之前校验并回报
+	// 用指针区分"没校验"与"校验结果为 false"
 	ForegroundVerified *bool `json:"foreground_verified"`
 }
 
-// nativeTypeResult 是 input.type 返回的业务数据。
+// nativeTypeResult 是 input.type 返回的业务数据
 type nativeTypeResult struct {
 	Foreground         string `json:"foreground_title"`
 	ForegroundVerified *bool  `json:"foreground_verified"`
@@ -99,7 +99,7 @@ type nativeTypeResult struct {
 	ValueReadback      string `json:"value_readback"`
 }
 
-// nativePressKeysResult 把原生按键业务信封转换成与脚本路径一致的响应字段。
+// nativePressKeysResult 把原生按键业务信封转换成与脚本路径一致的响应字段
 func (c *Core) nativePressKeysResult(input pressKeysInput, expectTitle string, raw json.RawMessage) (any, error) {
 	var pressed nativeKeysResult
 	if err := json.Unmarshal(raw, &pressed); err != nil {
@@ -120,7 +120,7 @@ func (c *Core) nativePressKeysResult(input pressKeysInput, expectTitle string, r
 	return result, nil
 }
 
-// nativeTypeTextResult 同理：字符数按 UTF-8 rune 计算，与脚本路径的契约一致。
+// nativeTypeTextResult 同理：字符数按 UTF-8 rune 计算，与脚本路径的契约一致
 func (c *Core) nativeTypeTextResult(input typeTextInput, expectTitle string, raw json.RawMessage) (any, error) {
 	var typed nativeTypeResult
 	if err := json.Unmarshal(raw, &typed); err != nil {
@@ -175,7 +175,7 @@ func (c *Core) nativeTypeTextResult(input typeTextInput, expectTitle string, raw
 	return result, nil
 }
 
-// nativeMoveResult 同理：移动没有变化检测，只回报坐标、时长与前台窗口。
+// nativeMoveResult 同理：移动没有变化检测，只回报坐标、时长与前台窗口
 func (c *Core) nativeMoveResult(input moveMouseInput, screenshotID string, screenX, screenY int,
 	geometry screenGeometry, raw json.RawMessage) (any, error) {
 	var moved nativeInputResult

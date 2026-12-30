@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(YiukDeviceAssist VERSION 1.13.1 LANGUAGES CXX)
+project(YiukDeviceAssist VERSION 1.13.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,7 +10,7 @@ set(CMAKE_AUTORCC ON)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Network WebSockets)
 
 # 视觉/抓屏公共库。设备端、互操作程序与测试程序共用同一份实现，
-# 避免 screenshot_id、坐标基准与临时截图生命周期出现两套互相矛盾的逻辑。
+# 避免 screenshot_id、坐标基准与临时截图生命周期出现两套互相矛盾的逻辑
 add_library(yiuk-vision STATIC
     src/vision/screengrab.cpp
     src/vision/screengrab.h
@@ -34,6 +34,7 @@ add_library(yiuk-vision STATIC
     src/vision/apppaths.cpp
     src/vision/apppaths.h
     src/vision/visionservice.cpp
+    src/vision/visionservice_storage.cpp
     src/vision/visionservice.h
     src/vision/screenshotpush.cpp
     src/vision/screenshotpush.h
@@ -46,35 +47,37 @@ add_library(yiuk-vision STATIC
     src/vision/roicache.h
 )
 target_include_directories(yiuk-vision PUBLIC src)
-# 点击（含变化检测）需要输入内核：vision 依赖 input，反向不依赖。
+# 点击（含变化检测）需要输入内核：vision 依赖 input，反向不依赖
 target_link_libraries(yiuk-vision PUBLIC Qt6::Gui yiuk-input)
 if(WIN32)
     # 抓屏走 GDI，文本定位走 UIA（COM），OCR 走 WinRT（windowsapp / combase）：
-    # MinGW 下这些系统库必须显式链接，否则 WindowsCreateString / RoInitialize 会未定义。
+    # MinGW 下这些系统库必须显式链接，否则 WindowsCreateString / RoInitialize 会未定义
     target_link_libraries(yiuk-vision PUBLIC gdi32 user32 ole32 oleaut32 uuid windowsapp psapi)
-    # NOMINMAX 防止 windows.h 的 min/max 宏破坏 std::max；UIA 需要 _WIN32_WINNT >= Win7。
+    # NOMINMAX 防止 windows.h 的 min/max 宏破坏 std::max；UIA 需要 _WIN32_WINNT >= Win7
     target_compile_definitions(yiuk-vision PRIVATE
         UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 endif()
 set_target_properties(yiuk-vision PROPERTIES FOLDER "libs")
 
 # 浏览器 CDP 客户端：只在设备端本地运行，使用受控的 Chrome/Edge
-# 远程调试端口；不把 Node 或第三方驱动塞进默认发布包。
+# 远程调试端口；不把 Node 或第三方驱动塞进默认发布包
 add_library(yiuk-browser STATIC
     src/browser/browserclient.cpp
     src/browser/browserclient.h
+    src/browser/cdpclient.cpp
+    src/browser/cdpclient.h
 )
 target_include_directories(yiuk-browser PUBLIC src)
 target_link_libraries(yiuk-browser PUBLIC Qt6::Core Qt6::Network Qt6::WebSockets yiuk-vision)
 set_target_properties(yiuk-browser PROPERTIES FOLDER "libs")
 
-# OpenCV：P0 已经在 spike/vision 里用同一套 MinGW 静态构建（core + imgproc）。
+# OpenCV：P0 已经在 spike/vision 里用同一套 MinGW 静态构建（core + imgproc）
 # 找不到就关闭图像模板匹配（编译期 YIUK_HAS_OPENCV 区分，运行时返回 UNSUPPORTED_OPERATION），
-# 不让"没有 OpenCV"变成构建失败。
+# 不让"没有 OpenCV"变成构建失败
 # Windows.Media.Ocr 的 ABI 手写接口在 -O2/-O3 下会被 MinGW 反优化成 __cxa_pure_virtual
-# （运行时 0xC0000005），见 docs/README.md 与 spike/vision/src/probe_winrt_ocr.cpp。
+# （运行时 0xC0000005），见 docs/README.md 与 spike/vision/src/probe_winrt_ocr.cpp
 set_source_files_properties(src/vision/ocrlocator.cpp PROPERTIES COMPILE_OPTIONS "-fno-devirtualize")
-# 同上：textlocator / windowcontrols / inputcontroller 也直接调 UIA COM 接口，同样禁用虚调用反优化。
+# 同上：textlocator / windowcontrols / inputcontroller 也直接调 UIA COM 接口，同样禁用虚调用反优化
 set_source_files_properties(src/vision/textlocator.cpp src/vision/windowcontrols.cpp src/input/inputcontroller.cpp PROPERTIES COMPILE_OPTIONS "-fno-devirtualize")
 
 option(YIUK_REQUIRE_OPENCV "Fail configuration if image template matching is unavailable" OFF)
@@ -96,7 +99,7 @@ endif()
 
 # 原生鼠标输入：SendInput 绝对坐标、确定性 ease-in-out 轨迹、按键安全释放、
 # 点击前后的局部变化采样。与 vision 分开成两个库：视觉可以单独测试，
-# 输入可以单独测试，谁都不需要拉起整个客户端。
+# 输入可以单独测试，谁都不需要拉起整个客户端
 add_library(yiuk-input STATIC
     src/input/inputcontroller.cpp
     src/input/inputcontroller.h
@@ -104,7 +107,7 @@ add_library(yiuk-input STATIC
 target_include_directories(yiuk-input PUBLIC src)
 target_link_libraries(yiuk-input PUBLIC Qt6::Core Qt6::Gui)
 if(WIN32)
-    # sampleRegion 用 DwmFlush 等合成，避免点击后采样到上一帧。
+    # sampleRegion 用 DwmFlush 等合成，避免点击后采样到上一帧
     target_link_libraries(yiuk-input PUBLIC user32 dwmapi)
 endif()
 set_target_properties(yiuk-input PROPERTIES FOLDER "libs")
@@ -134,6 +137,8 @@ qt_add_executable(yiuk-device-assist WIN32
     src/pages_settings.cpp
     src/platformlink.cpp
     src/platformevents.cpp
+    src/platformevents_transfer.cpp
+    src/platformevents_native.cpp
     src/platformevents_vision.cpp
     src/screenshotpush.cpp
     src/sessionflow.cpp
@@ -158,10 +163,10 @@ qt_add_executable(yiuk-device-assist WIN32
 if(WIN32)
     enable_language(RC)
     # One generated resource carries the icon plus the file version, so
-    # Explorer/setup.exe and the window title can never disagree on the version.
+    # Explorer/setup.exe and the window title can never disagree on the version
     string(REPLACE "." "," YIUK_RC_FILEVERSION "${PROJECT_VERSION},0")
     # The generated resource carries icons + version info; regenerate it when
-    # the artwork changes (windres emits no depfile for ICON statements).
+    # the artwork changes (windres emits no depfile for ICON statements)
     function(yiuk_add_version_resource target internal filename description)
         set(YIUK_RC_INTERNAL "${internal}")
         set(YIUK_RC_FILENAME "${filename}")
@@ -239,8 +244,8 @@ if(YIUK_GO_EXECUTABLE)
         "${CMAKE_CURRENT_BINARY_DIR}/configs/platform.local.yaml" COPYONLY)
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/resources/AGENT_GUIDE.md"
         "${CMAKE_CURRENT_BINARY_DIR}/AGENT_GUIDE.md" COPYONLY)
-    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/resources/AGENTS.md"
-        "${CMAKE_CURRENT_BINARY_DIR}/AGENTS.md" COPYONLY)
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/resources/AGENT.md"
+        "${CMAKE_CURRENT_BINARY_DIR}/AGENT.md" COPYONLY)
 else()
     message(WARNING "Go was not found; yiuk-mcp.exe and local backend binaries will not be bundled")
 endif()
@@ -250,7 +255,7 @@ endif()
 option(YIUK_BUILD_TESTS "Build the Qt platform interop harness" OFF)
 if(YIUK_BUILD_TESTS)
     # Reuse the shipped UI sources so integration tests exercise real styling,
-    # authorization and session cleanup, not a parallel mock dialog.
+    # authorization and session cleanup, not a parallel mock dialog
     get_target_property(YIUK_UI_SOURCES yiuk-device-assist SOURCES)
     list(REMOVE_ITEM YIUK_UI_SOURCES src/main.cpp "${yiuk-device-assist_RC_FILE}")
     qt_add_executable(yiuk-question-interop tests/userquestion_interop.cpp ${YIUK_UI_SOURCES})
@@ -270,21 +275,21 @@ if(YIUK_BUILD_TESTS)
     target_include_directories(yiuk-nativeops-test PRIVATE src)
     target_link_libraries(yiuk-nativeops-test PRIVATE Qt6::Core yiuk-vision)
 
-    # 视觉模块的行为测试：快照、会话节流、缩放与图片落盘（不需要平台，不需要 GUI 交互）。
+    # 视觉模块的行为测试：快照、会话节流、缩放与图片落盘（不需要平台，不需要 GUI 交互）
     qt_add_executable(yiuk-vision-test tests/vision_test.cpp)
     set_target_properties(yiuk-vision-test PROPERTIES WIN32_EXECUTABLE FALSE)
     target_link_libraries(yiuk-vision-test PRIVATE yiuk-vision)
 
-    # 截图推流纯逻辑测试：调度器、几何表、缩略图差分（不需要平台/真机桌面）。
+    # 截图推流纯逻辑测试：调度器、几何表、缩略图差分（不需要平台/真机桌面）
     qt_add_executable(yiuk-screenshotpush-test tests/screenshotpush_test.cpp)
     set_target_properties(yiuk-screenshotpush-test PROPERTIES WIN32_EXECUTABLE FALSE)
     target_link_libraries(yiuk-screenshotpush-test PRIVATE yiuk-vision)
 
-    # UIA fixture: no synthetic keyboard or mouse input, requires an unlocked Windows desktop.
+    # UIA fixture: no synthetic keyboard or mouse input, requires an unlocked Windows desktop
     add_executable(yiuk-windowcontrols-test tests/windowcontrols_test.cpp)
     target_link_libraries(yiuk-windowcontrols-test PRIVATE yiuk-vision)
 
-    # 真机验收目标窗口：左半区等点击、右半区等悬停；由互操作程序真实投递输入。
+    # 真机验收目标窗口：左半区等点击、右半区等悬停；由互操作程序真实投递输入
     add_executable(yiuk-input-fixture tests/input_fixture.cpp)
     set_target_properties(yiuk-input-fixture PROPERTIES WIN32_EXECUTABLE FALSE)
     if(WIN32)
@@ -299,8 +304,8 @@ if(YIUK_BUILD_TESTS)
     set_target_properties(yiuk-framework-test PROPERTIES WIN32_EXECUTABLE FALSE)
     target_link_libraries(yiuk-framework-test PRIVATE yiuk-vision)
 
-    # CTest：把不依赖"看着桌面"的测试接进来（CI 上 ctest 要能跑）。
-    # click-target 会真的动鼠标：拿不到前台窗口时它返回 2，CTest 按 SKIP 计（红色只在真失败时）。
+    # CTest：把不依赖"看着桌面"的测试接进来（CI 上 ctest 要能跑）
+    # click-target 会真的动鼠标：拿不到前台窗口时它返回 2，CTest 按 SKIP 计（红色只在真失败时）
     enable_testing()
     foreach(YIUK_CTEST_TARGET yiuk-vision-test yiuk-screenshotpush-test yiuk-input-test yiuk-nativeops-test yiuk-browser-test yiuk-framework-test yiuk-platform-link-test)
         add_test(NAME ${YIUK_CTEST_TARGET} COMMAND ${YIUK_CTEST_TARGET})
@@ -310,15 +315,15 @@ if(YIUK_BUILD_TESTS)
     add_test(NAME yiuk-click-target-test COMMAND yiuk-click-target-test)
     set_tests_properties(yiuk-click-target-test PROPERTIES SKIP_RETURN_CODE 2)
 
-    # click_target 真机验收：真窗口 + 真 UIA + 真 SendInput，判据是窗口收到的点击事件。
-    # 会真的动鼠标，所以只在 YIUK_BUILD_TESTS 里构建、且由人手动跑。
+    # click_target 真机验收：真窗口 + 真 UIA + 真 SendInput，判据是窗口收到的点击事件
+    # 会真的动鼠标，所以只在 YIUK_BUILD_TESTS 里构建、且由人手动跑
     qt_add_executable(yiuk-click-target-test tests/click_target_test.cpp)
     set_target_properties(yiuk-click-target-test PROPERTIES WIN32_EXECUTABLE FALSE)
     target_include_directories(yiuk-click-target-test PRIVATE src)
     target_link_libraries(yiuk-click-target-test PRIVATE Qt6::Widgets yiuk-vision)
 
-    # 原生输入的行为测试：轨迹端点/单调性/可复现性、灰度变化判据、点击区域采样。
-    # 不注入键鼠：只验证纯逻辑与"采样能拿到数据"，真实点击由真机验收。
+    # 原生输入的行为测试：轨迹端点/单调性/可复现性、灰度变化判据、点击区域采样
+    # 不注入键鼠：只验证纯逻辑与"采样能拿到数据"，真实点击由真机验收
     qt_add_executable(yiuk-input-test tests/input_test.cpp)
     set_target_properties(yiuk-input-test PROPERTIES WIN32_EXECUTABLE FALSE)
     target_link_libraries(yiuk-input-test PRIVATE yiuk-input)
@@ -340,8 +345,8 @@ if(YIUK_BUILD_TESTS)
         target_link_libraries(yiuk-platform-interop PRIVATE crypt32)
     endif()
 
-    # 平台链路存活 / 重连状态机的离线测试：进程内 QTcpServer 假平台 + 手写 WebSocket 握手与帧。
-    # 覆盖 "平台静默要能发现极线"、"建连失败要持续重试"、"断开必须可观测且不再自动重连"。
+    # 平台链路存活 / 重连状态机的离线测试：进程内 QTcpServer 假平台 + 手写 WebSocket 握手与帧
+    # 覆盖 "平台静默要能发现极线"、"建连失败要持续重试"、"断开必须可观测且不再自动重连"
     qt_add_executable(yiuk-platform-link-test
         tests/platform_link_test.cpp
         src/platformclient.cpp

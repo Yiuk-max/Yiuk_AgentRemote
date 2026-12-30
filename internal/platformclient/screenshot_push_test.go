@@ -33,7 +33,7 @@ func TestPlatformClientReadsPushedScreenshotWithoutDownload(t *testing.T) {
 	device.send(protocol.Message{Type: protocol.TypeScreenFrameChunk, SessionID: sessionID, FrameID: frameID,
 		Sequence: 1, Data: base64.StdEncoding.EncodeToString(data[mid:]), EOF: true})
 
-	// 等平台处理完三帧：查询可能第一次还没到，轮询到 available。
+	// 等平台处理完三帧：查询可能第一次还没到，轮询到 available
 	ctx := context.Background()
 	var snapshot agenttools.PushedScreenshotSnapshot
 	for i := 0; i < 20; i++ {

@@ -12,13 +12,13 @@
 #include <QTimer>
 
 // 一次待执行的原生操作。定义在文件作用域（不是匿名命名空间），
-// 这样 worker 与调度器看到的是同一个类型。
+// 这样 worker 与调度器看到的是同一个类型
 struct PendingOperation {
     NativeOperationDispatcher::Handler handler;
     QJsonObject arguments;
     QString sessionId;
     QString requestId;
-    // 与调度器 Job 共享：处理器可以周期性检查它来决定是否提前退出。
+    // 与调度器 Job 共享：处理器可以周期性检查它来决定是否提前退出
     std::shared_ptr<std::atomic_bool> cancelled;
     std::shared_ptr<std::atomic_bool> started;
     std::shared_ptr<std::atomic_bool> exited;
@@ -27,7 +27,7 @@ struct PendingOperation {
 namespace {
 
 // 前台切换是异步的：点完立刻取标题，常常还能看到旧窗口。给 400ms 反应时间，
-// 一变就立刻返回（正常情况只多花一个 50ms 采样），没变才算“没变”。
+// 一变就立刻返回（正常情况只多花一个 50ms 采样），没变才算“没变”
 QString foregroundAfterClick(const QString &before, const std::atomic_bool *cancelled) {
     QElapsedTimer timer;
     timer.start();
@@ -46,13 +46,13 @@ QString foregroundAfterClick(const QString &before, const std::atomic_bool *canc
 //     所以 tripped（不匹配）意味着一个鼠标/键盘事件都没发出；
 //   * 成功时给 data 补 foreground_verified=true，以及（要了 expect_foreground_change 时）
 //     foreground_after / foreground_changed —— 调用方不可能把"没校验"当成"校验通过"；
-//   * 处理器根本没走到投递点（例如没定位到目标）时明确给 verified=false，不冒充校验过。
+//   * 处理器根本没走到投递点（例如没定位到目标）时明确给 verified=false，不冒充校验过
 QJsonObject withForegroundExpectation(const QJsonObject &envelope,
                                       const yiuk::input::ForegroundExpectation &expectation,
                                       const std::atomic_bool *cancelled) {
     if (!expectation.active()) return envelope;
     if (expectation.tripped()) {
-        // 保留处理器已经算出来的现场（例如 click_target 的候选列表），只补/改前台字段。
+        // 保留处理器已经算出来的现场（例如 click_target 的候选列表），只补/改前台字段
         QJsonObject data = envelope.value(QStringLiteral("data")).toObject();
         data.insert(QStringLiteral("foreground_title"), expectation.actualTitle());
         data.insert(QStringLiteral("expect_window_title"), expectation.expectedTitle());
@@ -77,7 +77,7 @@ QJsonObject withForegroundExpectation(const QJsonObject &envelope,
     return NativeOperationDispatcher::envelopeOk(data);
 }
 
-// OperationTask 把一次操作搬到线程池；结果用 QueuedConnection 送回调度器所在线程（主线程）。
+// OperationTask 把一次操作搬到线程池；结果用 QueuedConnection 送回调度器所在线程（主线程）
 class OperationTask final : public QRunnable {
 public:
     OperationTask(NativeOperationDispatcher *dispatcher, std::shared_ptr<PendingOperation> pending)
@@ -103,7 +103,7 @@ public:
         } exitGuard{dispatcher_, pending_};
 
         // 排队期间已被取消或超时的任务不再执行，避免迟到的点击/按键误伤当前窗口；
-        // 同时立刻回报 CANCELLED，避免调度器白白等待 2s 的 cancel 宽限期。
+        // 同时立刻回报 CANCELLED，避免调度器白白等待 2s 的 cancel 宽限期
         if (pending_->cancelled && pending_->cancelled->load()) {
             if (dispatcher_) {
                 const QJsonObject cancelledEnvelope = NativeOperationDispatcher::envelopeError(
@@ -121,7 +121,7 @@ public:
         if (pending_->started) pending_->started->store(true);
         QJsonObject envelope;
         // expect_window_title / expect_foreground_change 只对带这些参数的请求生效：
-        // 其它操作连前台标题都不取。登记在当前线程上，由最底层的投递点校验。
+        // 其它操作连前台标题都不取。登记在当前线程上，由最底层的投递点校验
         const yiuk::input::ForegroundExpectation expectation(
             pending_->arguments.value(QStringLiteral("expect_window_title")).toString(),
             pending_->arguments.value(QStringLiteral("expect_foreground_change")).toBool(false));
@@ -135,7 +135,7 @@ public:
                                                                QStringLiteral("原生操作抛出未知异常"));
         }
         envelope = withForegroundExpectation(envelope, expectation, pending_->cancelled.get());
-        // 超时/取消可能已经先结算过：finishFromWorker 会发现 job 不在表里而丢弃这次结果。
+        // 超时/取消可能已经先结算过：finishFromWorker 会发现 job 不在表里而丢弃这次结果
         if (dispatcher_) {
             QMetaObject::invokeMethod(
                 dispatcher_.data(),
@@ -155,10 +155,10 @@ private:
 }  // namespace
 
 NativeOperationDispatcher::NativeOperationDispatcher(QObject *parent) : QObject(parent) {
-    // 只读/观察类原生操作并发执行（基础 4 线程，超出自动排队；若个别线程卡死可临时扩容）。
+    // 只读/观察类原生操作并发执行（基础 4 线程，超出自动排队；若个别线程卡死可临时扩容）
     pool_ = new QThreadPool(this);
     pool_->setMaxThreadCount(kBaseReadThreads);
-    // 键鼠与会改变前台焦点的写操作严格单线程 FIFO 串行，避免互相抢焦点或乱序点击。
+    // 键鼠与会改变前台焦点的写操作严格单线程 FIFO 串行，避免互相抢焦点或乱序点击
     inputPool_ = new QThreadPool(this);
     inputPool_->setMaxThreadCount(1);
     healthTimer_ = new QTimer(this);
@@ -172,7 +172,7 @@ NativeOperationDispatcher::~NativeOperationDispatcher() {
     cancelAll();
     pool_->clear();
     inputPool_->clear();
-    // 已有卡死孤儿线程时只短等，避免退出/自动重启被卡死线程拖住。
+    // 已有卡死孤儿线程时只短等，避免退出/自动重启被卡死线程拖住
     const int waitMs = stuckWorkerCount() > 0 ? 500 : 3000;
     pool_->waitForDone(waitMs);
     inputPool_->waitForDone(waitMs);
@@ -212,7 +212,7 @@ bool NativeOperationDispatcher::start(const QString &sessionId, const QString &r
 
     const auto handler = handlers_.value(operation);
     if (!handler) {
-        // 未知操作也用错误信封回应，而不是静默忽略：让 Agent 看到明确原因。
+        // 未知操作也用错误信封回应，而不是静默忽略：让 Agent 看到明确原因
         QTimer::singleShot(0, this, [this, sessionId, requestId, operation]() {
             emit finished(sessionId, requestId, QStringLiteral("succeeded"),
                           envelopeError(QStringLiteral("UNSUPPORTED_OPERATION"),
@@ -233,7 +233,7 @@ bool NativeOperationDispatcher::start(const QString &sessionId, const QString &r
         timer->setSingleShot(true);
         job->timer = timer;
         connect(timer, &QTimer::timeout, this, [this, job, timeoutSeconds]() {
-            // 超时先于结果：complete() 把 job 从表里摘掉，之后到达的 handler 结果被丢弃。
+            // 超时先于结果：complete() 把 job 从表里摘掉，之后到达的 handler 结果被丢弃
             job->cancelled->store(true);
             complete(job, QStringLiteral("timed_out"),
                      envelopeError(QStringLiteral("NATIVE_TIMEOUT"),
@@ -253,8 +253,8 @@ bool NativeOperationDispatcher::start(const QString &sessionId, const QString &r
 
     emit activity(sessionId, QStringLiteral("开始原生操作 %1").arg(operation));
     // 线程池里只拿 operation 名与参数；取消标记在 Job 上，complete() 结算后 handler
-    // 的返回会被丢弃，因此不需要把 Job 传进 worker（避免生命周期纠缠）。
-    // 只读/观察进并发池，键鼠/焦点写操作进串行池（超出容量自动 FIFO 排队，不拒绝）。
+    // 的返回会被丢弃，因此不需要把 Job 传进 worker（避免生命周期纠缠）
+    // 只读/观察进并发池，键鼠/焦点写操作进串行池（超出容量自动 FIFO 排队，不拒绝）
     QThreadPool *targetPool = job->isInput ? inputPool_ : pool_;
     targetPool->start(new OperationTask(this, pending));
     return true;
@@ -265,7 +265,7 @@ void NativeOperationDispatcher::cancel(const QString &requestId) {
     if (!job) return;
     // 让处理器看到标记，但**先不结算**：拖动的按键、抓屏的 GDI 句柄都还没收尾，
     // 这时候报“已取消”等于在说一句自己都不确定的话。处理器返回后再按它的结果收敛，
-    // 最多等 kCancelGraceMs。
+    // 最多等 kCancelGraceMs
     job->cancelled->store(true);
     if (job->cancelRequested) return;
     job->cancelRequested = true;
@@ -374,20 +374,20 @@ void NativeOperationDispatcher::finishFromWorker(const QString &sessionId, const
     const auto job = jobs_.value(requestId);
     if (!job || job->sessionId != sessionId) return;  // 已被超时/取消结算
     if (job->cancelRequested && !envelope.value(QStringLiteral("ok")).toBool()) {
-        // 处理器是在看到取消标记后停下的：清理已经做完了，现在才可以说 cancelled。
+        // 处理器是在看到取消标记后停下的：清理已经做完了，现在才可以说 cancelled
         complete(job, QStringLiteral("cancelled"), envelope);
         return;
     }
-    // 取消来得太晚，处理器已经把活干完了：照实报 succeeded，不伪报取消。
+    // 取消来得太晚，处理器已经把活干完了：照实报 succeeded，不伪报取消
     complete(job, QStringLiteral("succeeded"), envelope);
 }
 
 void NativeOperationDispatcher::complete(const JobPtr &job, const QString &status, const QJsonObject &envelope) {
     if (!job) return;
-    // 同一个 request 只结算一次：先到者赢。
+    // 同一个 request 只结算一次：先到者赢
     if (jobs_.value(job->requestId) != job) return;
     jobs_.remove(job->requestId);
-    // 只在最近一段时间内挡重复请求；表满就整体清空，避免长期运行无限增长。
+    // 只在最近一段时间内挡重复请求；表满就整体清空，避免长期运行无限增长
     if (knownRequests_.size() > 512) knownRequests_.clear();
     knownRequests_.insert(job->requestId);
     if (job->timer) {
@@ -422,7 +422,7 @@ void NativeOperationDispatcher::complete(const JobPtr &job, const QString &statu
     }
 
     QJsonObject payload = envelope;
-    // 信封超限就换成错误：宁可让 Agent 看到明确失败，也不要发一个必然被截断的帧。
+    // 信封超限就换成错误：宁可让 Agent 看到明确失败，也不要发一个必然被截断的帧
     const int size = QJsonDocument(payload).toJson(QJsonDocument::Compact).size();
     if (size > kMaxEnvelopeBytes) {
         payload = envelopeError(QStringLiteral("NATIVE_RESULT_TOO_LARGE"),

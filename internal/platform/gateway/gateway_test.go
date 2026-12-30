@@ -47,7 +47,7 @@ func startServer(t *testing.T, mutate func(*config.Config)) (string, *gateway.Se
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ln := transport.ServeWebSocketListener(rawListener, cfg.MaxFrameBytes)
-	// 单进程装配：网关持有连接表，业务层通过 Link 回调网关投递。
+	// 单进程装配：网关持有连接表，业务层通过 Link 回调网关投递
 	gw := gateway.NewWithListener(cfg, logger, ln, nil)
 	coreSvc := core.New(cfg, logger, gw)
 	gw.Bind(coreSvc)
@@ -202,7 +202,7 @@ func TestApprovalSessionCommandFlow(t *testing.T) {
 		t.Fatalf("unexpected approval request: %#v", request)
 	}
 
-	// A pending session must not execute commands.
+	// A pending session must not execute commands
 	operator.send(protocol.Message{
 		Type: protocol.TypeExecuteCommand, SessionID: sessionID, RequestID: "req-before-approval", Command: "whoami",
 	})
@@ -256,7 +256,7 @@ func TestApprovalSessionCommandFlow(t *testing.T) {
 	}
 
 	operator.send(protocol.Message{Type: protocol.TypeCloseSession, SessionID: sessionID})
-	// 命令执行会续期会话并推送一次 session_status，先跳过这些续期通知再断言关闭。
+	// 命令执行会续期会话并推送一次 session_status，先跳过这些续期通知再断言关闭
 	closed := operator.recvWhere(protocol.TypeSessionStatus, func(m protocol.Message) bool {
 		return m.Status == protocol.StatusClosed
 	})
@@ -338,7 +338,7 @@ func TestExpiredDevicePasswordCanRecoverWithSameDeviceID(t *testing.T) {
 	}
 }
 
-// 设备码是公开标识：密码不匹配时服务端重新分配设备码，并在响应里回传新值。
+// 设备码是公开标识：密码不匹配时服务端重新分配设备码，并在响应里回传新值
 func TestConflictingDeviceIDGetsAssignedNewCode(t *testing.T) {
 	address, _ := startServer(t, nil)
 
@@ -368,7 +368,7 @@ func TestConflictingDeviceIDGetsAssignedNewCode(t *testing.T) {
 }
 
 // 注册发生在认证之后，auth 的限流帮不上忙；验证按 IP 的注册限流生效，
-// 并且超出后返回可重试的 RATE_LIMITED（非致命错误，连接不断）。
+// 并且超出后返回可重试的 RATE_LIMITED（非致命错误，连接不断）
 func TestRegistrationRateLimitedPerIP(t *testing.T) {
 	address, _ := startServer(t, func(cfg *config.Config) {
 		cfg.RegisterRatePerMin = 2
@@ -381,7 +381,7 @@ func TestRegistrationRateLimitedPerIP(t *testing.T) {
 		if registered.DeviceID != "device-1" {
 			t.Fatalf("attempt %d device id = %q, want device-1", attempt, registered.DeviceID)
 		}
-		// 断开以释放在线占用，让下一次注册走正常路径。
+		// 断开以释放在线占用，让下一次注册走正常路径
 		_ = client.conn.Close()
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -456,7 +456,7 @@ func TestTemporaryPasswordRotationRevokesSessions(t *testing.T) {
 		t.Fatalf("after rotation code = %s, want INVALID_SESSION_STATE", errMsg.Code)
 	}
 
-	// The old password no longer works; the new one does.
+	// The old password no longer works; the new one does
 	operator2 := dialClient(t, address)
 	operator2.auth(testOperatorPassword)
 	operator2.send(protocol.Message{
@@ -604,8 +604,8 @@ func TestOutputTruncation(t *testing.T) {
 	}
 }
 
-// 设备批准时交出的临时密码要自动转给操作者，供其在密码有效期内断线后直接重连。
-// 只转给操作者本人；会话进入终态后不再携带。
+// 设备批准时交出的临时密码要自动转给操作者，供其在密码有效期内断线后直接重连
+// 只转给操作者本人；会话进入终态后不再携带
 func TestApprovalSharesTemporaryPassword(t *testing.T) {
 	address, _ := startServer(t, nil)
 	device := dialClient(t, address)
@@ -626,7 +626,7 @@ func TestApprovalSharesTemporaryPassword(t *testing.T) {
 		return created.SessionID
 	}
 
-	// 交上来的密码不是设备当前密码：仍然批准，但不转交。
+	// 交上来的密码不是设备当前密码：仍然批准，但不转交
 	wrongPasswordSession := requestSession("wrong password")
 	device.send(protocol.Message{
 		Type: protocol.TypeApproveSession, SessionID: wrongPasswordSession,
@@ -639,7 +639,7 @@ func TestApprovalSharesTemporaryPassword(t *testing.T) {
 		t.Fatalf("operator must not receive an unverified password, got %q", approved.TemporaryPassword)
 	}
 
-	// 交上来的是当前密码：批准后自动转给操作者。
+	// 交上来的是当前密码：批准后自动转给操作者
 	sharedSession := requestSession("share the password")
 	device.send(protocol.Message{
 		Type: protocol.TypeApproveSession, SessionID: sharedSession,
@@ -652,7 +652,7 @@ func TestApprovalSharesTemporaryPassword(t *testing.T) {
 		t.Fatalf("pushed password = %q, want the device password", pushed.TemporaryPassword)
 	}
 
-	// 轮询会话状态也能拿到同一个密码。
+	// 轮询会话状态也能拿到同一个密码
 	operator.send(protocol.Message{Type: protocol.TypeSessionStatus, SessionID: sharedSession})
 	polled := operator.recvWhere(protocol.TypeSessionStatus, func(m protocol.Message) bool {
 		return m.TemporaryPassword != ""
@@ -661,7 +661,7 @@ func TestApprovalSharesTemporaryPassword(t *testing.T) {
 		t.Fatalf("polled password = %q, want the device password", polled.TemporaryPassword)
 	}
 
-	// 会话关闭后不再携带凭据。
+	// 会话关闭后不再携带凭据
 	operator.send(protocol.Message{Type: protocol.TypeCloseSession, SessionID: sharedSession})
 	closed := operator.recvWhere(protocol.TypeSessionStatus, func(m protocol.Message) bool {
 		return m.Status == protocol.StatusClosed

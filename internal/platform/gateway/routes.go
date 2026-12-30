@@ -5,17 +5,17 @@ import (
 	"time"
 )
 
-// 本文件：路由登记。告诉别人“这条连接挂在本节点上”。
+// 本文件：路由登记。告诉别人“这条连接挂在本节点上”
 //
-// 只解决寻址，不涉及授权：core 拿到路由后仍然自己判断会话是否有效。
+// 只解决寻址，不涉及授权：core 拿到路由后仍然自己判断会话是否有效
 // 所有写入都是尽力而为——Redis 出错只记日志，不阻断连接建立与关闭，
-// 因为连接本身还能用（core 查不到路由时会退回配置里的网关地址）。
+// 因为连接本身还能用（core 查不到路由时会退回配置里的网关地址）
 
-// routeWriteTimeout 是单次路由写入的上限。路由是旁路信息，不能拖慢收发。
+// routeWriteTimeout 是单次路由写入的上限。路由是旁路信息，不能拖慢收发
 const routeWriteTimeout = 2 * time.Second
 
-// RouteStore 是"谁在哪"的登记处，由 registry.Registry 实现。
-// 传 nil 表示不登记（进程内测试、单节点调试）。
+// RouteStore 是"谁在哪"的登记处，由 registry.Registry 实现
+// 传 nil 表示不登记（进程内测试、单节点调试）
 type RouteStore interface {
 	RegisterGateway(ctx context.Context, gatewayID, instanceID, pushAddr string) error
 	PutConn(ctx context.Context, connectionID, gatewayID, instanceID string) error
@@ -23,11 +23,11 @@ type RouteStore interface {
 	PutDevice(ctx context.Context, deviceID, connectionID, gatewayID, instanceID string) error
 	DropDevice(ctx context.Context, deviceID, connectionID, gatewayID, instanceID string) error
 	RenewConns(ctx context.Context, gatewayID, instanceID string, connectionIDs []string) error
-	// RenewDevices 续期设备路由；connectionByDevice 是「设备 ID → 连接 ID」。
+	// RenewDevices 续期设备路由；connectionByDevice 是「设备 ID → 连接 ID」
 	RenewDevices(ctx context.Context, gatewayID, instanceID string, connectionByDevice map[string]string) error
 }
 
-// publishGateway 登记本网关的 push 地址与本次启动标识，供 core 寻址。
+// publishGateway 登记本网关的 push 地址与本次启动标识，供 core 寻址
 func (s *Server) publishGateway(ctx context.Context) {
 	if s.routes == nil {
 		return
@@ -39,7 +39,7 @@ func (s *Server) publishGateway(ctx context.Context) {
 	}
 }
 
-// publishConnection 登记一条新连接。
+// publishConnection 登记一条新连接
 func (s *Server) publishConnection(ctx context.Context, connectionID string) {
 	if s.routes == nil {
 		return
@@ -51,8 +51,8 @@ func (s *Server) publishConnection(ctx context.Context, connectionID string) {
 	}
 }
 
-// forgetConnection 清理一条连接的全部路由。
-// 连接断开和进程退出都会走到这里；本节点已经不在时这些键会自己超时。
+// forgetConnection 清理一条连接的全部路由
+// 连接断开和进程退出都会走到这里；本节点已经不在时这些键会自己超时
 func (s *Server) forgetConnection(ctx context.Context, clientConn *clientConnection) {
 	if s.routes == nil {
 		return
@@ -69,9 +69,9 @@ func (s *Server) forgetConnection(ctx context.Context, clientConn *clientConnect
 	}
 }
 
-// syncDeviceRoute 在业务层确认设备身份后登记设备路由。
+// syncDeviceRoute 在业务层确认设备身份后登记设备路由
 // 它对比上一次登记的值，只在设备 ID 变化时写一次；
-// 设备换连接、或同一连接重新注册成别的设备都能覆盖到。
+// 设备换连接、或同一连接重新注册成别的设备都能覆盖到
 func (s *Server) syncDeviceRoute(ctx context.Context, clientConn *clientConnection) {
 	if s.routes == nil {
 		return
@@ -99,8 +99,8 @@ func (s *Server) syncDeviceRoute(ctx context.Context, clientConn *clientConnecti
 	}
 }
 
-// runRouteKeepalive 续期本网关的存活键和名下连接路由，直到上下文取消。
-// 周期取 TTL 的 1/3：两次失败也不会让键提前过期。
+// runRouteKeepalive 续期本网关的存活键和名下连接路由，直到上下文取消
+// 周期取 TTL 的 1/3：两次失败也不会让键提前过期
 func (s *Server) runRouteKeepalive(ctx context.Context) {
 	if s.routes == nil {
 		return
@@ -133,8 +133,8 @@ func (s *Server) runRouteKeepalive(ctx context.Context) {
 	}
 }
 
-// routeSnapshot 返回本节点当前持有的连接 ID，以及「设备 ID → 连接 ID」。
-// 设备路由和连接路由一起续期，否则 route:device 会在 TTL 到期后自己消失。
+// routeSnapshot 返回本节点当前持有的连接 ID，以及「设备 ID → 连接 ID」
+// 设备路由和连接路由一起续期，否则 route:device 会在 TTL 到期后自己消失
 func (s *Server) routeSnapshot() ([]string, map[string]string) {
 	s.connectionsMu.Lock()
 	defer s.connectionsMu.Unlock()

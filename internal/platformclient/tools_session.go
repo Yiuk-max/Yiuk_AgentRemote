@@ -10,19 +10,19 @@ import (
 	"agentremote/internal/platform/protocol"
 )
 
-// sessionRequestOptions 聚合请求远程会话所需的参数，供独立请求和一次性命令流程共用。
-// 不再携带 permissions：会话批准后即拥有全部三项能力。
+// sessionRequestOptions 聚合请求远程会话所需的参数，供独立请求和一次性命令流程共用
+// 不再携带 permissions：会话批准后即拥有全部三项能力
 type sessionRequestOptions struct {
 	DeviceID          string
 	Purpose           string
 	TemporaryPassword string
 	WaitForApproval   time.Duration
-	// PasswordFromStore 表示 TemporaryPassword 是自动从本地缓存填入的。
-	// 这类密码被服务端拒绝（设备已轮换密码）时，清除缓存并改走无密码审批流程。
+	// PasswordFromStore 表示 TemporaryPassword 是自动从本地缓存填入的
+	// 这类密码被服务端拒绝（设备已轮换密码）时，清除缓存并改走无密码审批流程
 	PasswordFromStore bool
 }
 
-// handleRequestConnection 解析工具参数，并按指定等待时长请求远程会话。
+// handleRequestConnection 解析工具参数，并按指定等待时长请求远程会话
 func (c *Client) handleRequestConnection(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var input struct {
 		DeviceID               string `json:"device_id"`
@@ -46,11 +46,11 @@ func (c *Client) handleRequestConnection(ctx context.Context, arguments json.Raw
 	})
 }
 
-// requestSession 向平台请求创建会话，并在需要时等待设备所有者审批。
+// requestSession 向平台请求创建会话，并在需要时等待设备所有者审批
 // 建连时若调用方没显式提供临时密码，会自动带上本地为该设备保存的上次密码；
-// 服务端返回的新临时密码会写回本地，供下一次建连使用。
+// 服务端返回的新临时密码会写回本地，供下一次建连使用
 func (c *Client) requestSession(ctx context.Context, input sessionRequestOptions) (map[string]any, error) {
-	// 自动补全上次保存的临时密码：匹配则直接批准，不匹配会在下面回退到审批流程。
+	// 自动补全上次保存的临时密码：匹配则直接批准，不匹配会在下面回退到审批流程
 	if input.TemporaryPassword == "" {
 		if saved := c.storedTemporaryPassword(input.DeviceID); saved != "" {
 			input.TemporaryPassword = saved
@@ -60,7 +60,7 @@ func (c *Client) requestSession(ctx context.Context, input sessionRequestOptions
 
 	response, err := c.sendSessionRequest(ctx, input)
 	if err != nil && input.PasswordFromStore && isStaleTemporaryPasswordError(err) {
-		// 设备端已轮换密码：旧缓存作废，清掉后按无密码申请，交由设备所有者批准。
+		// 设备端已轮换密码：旧缓存作废，清掉后按无密码申请，交由设备所有者批准
 		c.forgetTemporaryPassword(input.DeviceID)
 		input.TemporaryPassword = ""
 		input.PasswordFromStore = false
@@ -71,7 +71,7 @@ func (c *Client) requestSession(ctx context.Context, input sessionRequestOptions
 	}
 	result := sessionToolResult(response)
 
-	// 显式/自动提供的密码被接受后也保存下来，确保缓存始终是最新的可用密码。
+	// 显式/自动提供的密码被接受后也保存下来，确保缓存始终是最新的可用密码
 	if input.TemporaryPassword != "" {
 		c.storeTemporaryPassword(input.DeviceID, input.TemporaryPassword)
 	}
@@ -80,7 +80,7 @@ func (c *Client) requestSession(ctx context.Context, input sessionRequestOptions
 	sessionID := sessionIDFromResult(result)
 	status, _ := result["status"].(string)
 	if status == protocol.StatusPendingApproval || status == protocol.StatusRequested {
-		// 默认立即返回；不要在 request_connection 里等审批（宿主超时会先到）。
+		// 默认立即返回；不要在 request_connection 里等审批（宿主超时会先到）
 		result["next"] = "get_session_status"
 	}
 	if (status == protocol.StatusPendingApproval || status == protocol.StatusRequested) && input.WaitForApproval > 0 {
@@ -90,14 +90,14 @@ func (c *Client) requestSession(ctx context.Context, input sessionRequestOptions
 			for key, value := range latest {
 				result[key] = value
 			}
-			// 审批通过后服务端会交回所有者当前临时密码，及时落盘。
+			// 审批通过后服务端会交回所有者当前临时密码，及时落盘
 			c.rememberTemporaryPasswordFromResult(result)
 		}
 	}
 	return result, nil
 }
 
-// sendSessionRequest 发送一次 request_session 请求并等待平台创建会话的直接响应。
+// sendSessionRequest 发送一次 request_session 请求并等待平台创建会话的直接响应
 func (c *Client) sendSessionRequest(ctx context.Context, input sessionRequestOptions) (protocol.Message, error) {
 	return c.sendRequest(ctx, protocol.Message{
 		Type: protocol.TypeRequestSession, DeviceID: input.DeviceID, Purpose: input.Purpose,
@@ -107,8 +107,8 @@ func (c *Client) sendSessionRequest(ctx context.Context, input sessionRequestOpt
 	})
 }
 
-// waitForSessionDecision 等审批落定；返回 true 表示等待超时或取消。
-// 查询失败按“仍在等待”处理，避免一次网络抖动就把审批判成超时。
+// waitForSessionDecision 等审批落定；返回 true 表示等待超时或取消
+// 查询失败按“仍在等待”处理，避免一次网络抖动就把审批判成超时
 func (c *Client) waitForSessionDecision(ctx context.Context, sessionID string, timeout time.Duration) bool {
 	_, settled, _ := pollUntil(ctx, 1500*time.Millisecond, timeout,
 		func() (map[string]any, error) {
@@ -125,8 +125,8 @@ func (c *Client) waitForSessionDecision(ctx context.Context, sessionID string, t
 	return !settled
 }
 
-// handleGetSessionStatus 解析工具参数并查询远程会话状态。
-// wait_seconds > 0 时在 MCP 内轮询，避免 agent 自己空转调用。
+// handleGetSessionStatus 解析工具参数并查询远程会话状态
+// wait_seconds > 0 时在 MCP 内轮询，避免 agent 自己空转调用
 func (c *Client) handleGetSessionStatus(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var input struct {
 		SessionID   string `json:"session_id"`
@@ -185,8 +185,8 @@ func (c *Client) handleCloseMySessions(ctx context.Context, arguments json.RawMe
 	return map[string]any{"sessions": response.Sessions, "closed_count": len(response.Sessions)}, nil
 }
 
-// pollUntil 按固定间隔拉取状态，直到 done 命中、等待超时或调用被取消。
-// 超时/取消不是错误：返回最后一次结果，由调用方决定怎么标注。
+// pollUntil 按固定间隔拉取状态，直到 done 命中、等待超时或调用被取消
+// 超时/取消不是错误：返回最后一次结果，由调用方决定怎么标注
 func pollUntil(ctx context.Context, interval, wait time.Duration, fetch func() (map[string]any, error), done func(map[string]any) bool) (map[string]any, bool, error) {
 	deadline := time.Now().Add(wait)
 	for {
@@ -218,7 +218,7 @@ func isPendingApproval(status string) bool {
 	return status == protocol.StatusPendingApproval || status == protocol.StatusRequested
 }
 
-// fetchSessionStatusWaiting 轮询到会话离开审批态、调用被取消或等待超时。
+// fetchSessionStatusWaiting 轮询到会话离开审批态、调用被取消或等待超时
 func (c *Client) fetchSessionStatusWaiting(ctx context.Context, sessionID string, wait time.Duration) (map[string]any, error) {
 	result, settled, err := pollUntil(ctx, 1500*time.Millisecond, wait,
 		func() (map[string]any, error) { return c.fetchSessionStatus(ctx, sessionID) },
@@ -233,7 +233,7 @@ func (c *Client) fetchSessionStatusWaiting(ctx context.Context, sessionID string
 	return result, nil
 }
 
-// fetchSessionStatus 查询指定会话，并转换为工具结果结构。
+// fetchSessionStatus 查询指定会话，并转换为工具结果结构
 func (c *Client) fetchSessionStatus(ctx context.Context, sessionID string) (map[string]any, error) {
 	response, err := c.sendRequest(ctx, protocol.Message{Type: protocol.TypeSessionStatus, SessionID: sessionID}, func(message protocol.Message) bool {
 		return message.Type == protocol.TypeSessionStatus
@@ -242,12 +242,12 @@ func (c *Client) fetchSessionStatus(ctx context.Context, sessionID string) (map[
 		return nil, err
 	}
 	result := sessionToolResult(response)
-	// 审批通过后轮询状态会拿到服务端交回的新临时密码，落盘供下次自动复用。
+	// 审批通过后轮询状态会拿到服务端交回的新临时密码，落盘供下次自动复用
 	c.rememberTemporaryPasswordFromResult(result)
 	return result, nil
 }
 
-// handleCloseSession 解析工具参数并请求关闭会话。
+// handleCloseSession 解析工具参数并请求关闭会话
 func (c *Client) handleCloseSession(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var input struct {
 		SessionID string `json:"session_id"`
@@ -258,7 +258,7 @@ func (c *Client) handleCloseSession(ctx context.Context, arguments json.RawMessa
 	return c.requestSessionClose(ctx, input.SessionID)
 }
 
-// requestSessionClose 请求平台关闭会话；对已不存在的会话按幂等成功处理。
+// requestSessionClose 请求平台关闭会话；对已不存在的会话按幂等成功处理
 func (c *Client) requestSessionClose(ctx context.Context, sessionID string) (map[string]any, error) {
 	response, err := c.sendRequest(ctx, protocol.Message{Type: protocol.TypeCloseSession, SessionID: sessionID}, func(message protocol.Message) bool {
 		return message.Type == protocol.TypeSessionStatus && isTerminalSessionStatus(message.Status)

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// save_template：从最近一帧裁模板，返回 template_id 供 find/click_target 复用。
+// save_template：从最近一帧裁模板，返回 template_id 供 find/click_target 复用
 func TestSaveTemplateForwardsRegionAndReturnsID(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	var forwarded map[string]any
@@ -48,7 +48,7 @@ func TestSaveTemplateForwardsRegionAndReturnsID(t *testing.T) {
 		t.Fatalf("result should tell the agent how to use the template: %#v", data)
 	}
 
-	// 没有 screenshot_id 时不要凭空塞一个空字段：客户端会按"最近一张"处理。
+	// 没有 screenshot_id 时不要凭空塞一个空字段：客户端会按"最近一张"处理
 	forwarded = nil
 	if response := core.Call(context.Background(), SaveTemplate,
 		json.RawMessage(`{"session_id":"s1","region":[0,0,10,10]}`)); !response.OK {
@@ -62,7 +62,7 @@ func TestSaveTemplateForwardsRegionAndReturnsID(t *testing.T) {
 func TestSaveTemplateValidatesArgumentsAndResult(t *testing.T) {
 	core := NewCore(nativeBackendWithImage(t))
 
-	// schema：region 必须是 4 个非负整数。
+	// schema：region 必须是 4 个非负整数
 	for _, bad := range []string{
 		`{"session_id":"s1","region":[0,0,10]}`,
 		`{"session_id":"s1","region":[-1,0,10,10]}`,
@@ -72,14 +72,14 @@ func TestSaveTemplateValidatesArgumentsAndResult(t *testing.T) {
 			t.Fatalf("%s must be rejected: %#v", bad, response)
 		}
 	}
-	// 空面积：schema 表达不了，handler 挡。
+	// 空面积：schema 表达不了，handler 挡
 	empty := core.Call(context.Background(), SaveTemplate, json.RawMessage(
 		`{"session_id":"s1","region":[10,10,10,40]}`))
 	if empty.OK || empty.Code != "INVALID_ARGUMENT" {
 		t.Fatalf("a degenerate region must be rejected: %#v", empty)
 	}
 
-	// 设备返回的 template_id 格式不对时不能往外交（它会被 find 引用）。
+	// 设备返回的 template_id 格式不对时不能往外交（它会被 find 引用）
 	backend := nativeBackendWithImage(t)
 	backend.nativeImpl = func(_ string, _ string, _ json.RawMessage) (json.RawMessage, error) {
 		return json.RawMessage(`{"template_id":"../../etc","width":1,"height":1,"size_bytes":1}`), nil
@@ -119,7 +119,7 @@ func TestSaveTemplateForwardsAutoTightenAndReturnsTightened(t *testing.T) {
 		t.Fatalf("original_region must be [l,t,r,b]: %#v", data["original_region"])
 	}
 
-	// 默认 false：不要凭空塞 auto_tighten 参数。
+	// 默认 false：不要凭空塞 auto_tighten 参数
 	forwarded = nil
 	if response := core.Call(context.Background(), SaveTemplate,
 		json.RawMessage(`{"session_id":"s1","region":[0,0,10,10]}`)); !response.OK {
@@ -130,7 +130,7 @@ func TestSaveTemplateForwardsAutoTightenAndReturnsTightened(t *testing.T) {
 	}
 }
 
-// find / click_target 的第四种来源：template_id，且与其它来源互斥。
+// find / click_target 的第四种来源：template_id，且与其它来源互斥
 func TestLocateToolsForwardTemplateID(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	var findArgs, clickArgs map[string]any
@@ -163,7 +163,7 @@ func TestLocateToolsForwardTemplateID(t *testing.T) {
 		t.Fatalf("template_id was not forwarded to click_target: %#v", clickArgs)
 	}
 
-	// 两个来源同时给：明确拒绝，不猜。
+	// 两个来源同时给：明确拒绝，不猜
 	for _, tool := range []string{FindOnScreen, ClickTarget} {
 		response := core.Call(context.Background(), tool, json.RawMessage(
 			`{"session_id":"s1","text":"收藏","template_id":"aabbccddeeff"}`))

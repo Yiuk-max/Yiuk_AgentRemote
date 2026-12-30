@@ -15,11 +15,11 @@
 namespace yiuk::vision {
 
 // UIA references are not screenshot coordinates. Never retain an apartment-bound COM pointer
-// between worker calls. Only the latest inspection in a session can authorize an element action.
+// between worker calls. Only the latest inspection in a session can authorize an element action
 class WindowControls {
 public:
     // The caller serializes inspect/act with VisionService::DeviceLock. Session teardown may
-    // run concurrently on the GUI thread, so never hold mutex_ during a provider call.
+    // run concurrently on the GUI thread, so never hold mutex_ during a provider call
     bool inspect(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
                  QJsonObject *data, QString *code, QString *message);
     bool capture(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
@@ -54,7 +54,7 @@ private:
         bool includeOffscreen = false;
         QSet<QString> consumedRefs;
         QDeadlineTimer expiry;
-        // Runtime ids are internal only. Rows contain bounded, displayable metadata, never values.
+        // Runtime ids are internal only. Rows contain bounded, displayable metadata, never values
         QVector<QByteArray> ids;
         QVector<QByteArray> parentIds;
         QVector<QJsonObject> rows;

@@ -19,7 +19,7 @@ constexpr int kSampleHeight = 108;
 constexpr int kStepMs = 12;  // 8–16ms 之间，兼顾平滑与系统消息队列
 constexpr uchar kStrongPixelDelta = 24;
 
-// SendInput 的绝对坐标是 0..65535 的虚拟桌面归一化值。
+// SendInput 的绝对坐标是 0..65535 的虚拟桌面归一化值
 int normalizeAxis(int value, int origin, int size) {
     if (size <= 1) return 0;
     const double ratio = (value - origin) * 65535.0 / (size - 1);
@@ -50,7 +50,7 @@ bool fail(QString *error, const QString &message) {
     return false;
 }
 
-// 可取消的睡眠：长等待不能吞掉取消。
+// 可取消的睡眠：长等待不能吞掉取消
 bool sleepCancellable(int ms, const std::atomic_bool *cancelled) {
     int remaining = ms;
     while (remaining > 0) {
@@ -115,7 +115,7 @@ bool sendUnicodeChar(ushort code) {
     return SendInput(2, inputs, sizeof(INPUT)) == 2;
 }
 
-// 读剪贴板 CF_UNICODETEXT；剪贴板为空或不是文本时返回 false（不写 out）。
+// 读剪贴板 CF_UNICODETEXT；剪贴板为空或不是文本时返回 false（不写 out）
 bool readClipboardText(QString *out) {
     if (!OpenClipboard(nullptr)) return false;
     bool ok = false;
@@ -224,7 +224,7 @@ QString foregroundTitle() {
 }
 
 bool matchesForegroundTitle(const QString &actual, const QString &expected) {
-    // 空期望 = 不校验；调用方传了期望就只接受"包含"（大小写不敏感）。
+    // 空期望 = 不校验；调用方传了期望就只接受"包含"（大小写不敏感）
     if (expected.isEmpty()) return true;
     return actual.contains(expected, Qt::CaseInsensitive);
 }
@@ -232,7 +232,7 @@ bool matchesForegroundTitle(const QString &actual, const QString &expected) {
 namespace {
 
 // 当前线程登记的前台断言。原生操作在 worker 线程上是串行的，用栈是为了
-// 万一将来出现嵌套（例如拖拽里再点一下）也不会互相覆盖。
+// 万一将来出现嵌套（例如拖拽里再点一下）也不会互相覆盖
 struct ExpectationState {
     QString expectedTitle;
     bool expectChange = false;
@@ -314,14 +314,14 @@ ButtonGuard::~ButtonGuard() { release(); }
 void ButtonGuard::release() {
     if (!held_) return;
     held_ = false;
-    // 无论因为异常、取消还是超时离开作用域，都不能把鼠标键留在按下状态。
+    // 无论因为异常、取消还是超时离开作用域，都不能把鼠标键留在按下状态
     sendMouse(buttonFlags(button_).up, 0, 0);
 }
 
 bool click(int screenX, int screenY, const QString &button, int count, const std::atomic_bool *cancelled,
            QString *error) {
     const int presses = qMax(1, count);
-    // 前台断言必须在移动鼠标之前：不匹配时连指针都不动（todo 27/38）。
+    // 前台断言必须在移动鼠标之前：不匹配时连指针都不动（todo 27/38）
     if (!foregroundAllowsInput(error)) return false;
     if (!moveTo(screenX, screenY)) {
         return fail(error, QStringLiteral("无法移动鼠标：桌面可能已锁定或处于安全桌面"));
@@ -356,21 +356,21 @@ QVector<QPoint> buildPath(int fromX, int fromY, int toX, int toY, int durationMs
     points.reserve(steps + 1);
     for (int i = 1; i <= steps; ++i) {
         const double t = static_cast<double>(i) / steps;
-        // ease-in-out（cubic）：起步与收尾都慢，中间快；确定性，无随机。
+        // ease-in-out（cubic）：起步与收尾都慢，中间快；确定性，无随机
         const double eased = t < 0.5 ? 4 * t * t * t : 1 - std::pow(-2 * t + 2, 3) / 2;
         const int x = fromX + static_cast<int>(std::lround((toX - fromX) * eased));
         const int y = fromY + static_cast<int>(std::lround((toY - fromY) * eased));
         const QPoint point(x, y);
         if (points.last() != point) points.append(point);
     }
-    // 终点必须精确，不能因为取整停在离目标 1px 的地方。
+    // 终点必须精确，不能因为取整停在离目标 1px 的地方
     if (points.last() != QPoint(toX, toY)) points.append(QPoint(toX, toY));
     return points;
 }
 
 bool drag(int fromX, int fromY, int toX, int toY, int durationMs, int holdMs, const std::atomic_bool *cancelled,
           QString *error) {
-    // 拖动同样只向当前前台窗口投递；断言失败时连按下都不发。
+    // 拖动同样只向当前前台窗口投递；断言失败时连按下都不发
     if (!foregroundAllowsInput(error)) return false;
     if (!moveTo(fromX, fromY)) {
         return fail(error, QStringLiteral("无法移动鼠标到拖动起点：桌面可能已锁定或处于安全桌面"));
@@ -427,7 +427,7 @@ bool keys(const QVector<int> &vks, int repeat, int intervalMs, const std::atomic
     if (vks.isEmpty()) {
         return fail(error, QStringLiteral("keys 不能为空"));
     }
-    // 前台断言必须在任何按键之前：不匹配时一个事件都不发。
+    // 前台断言必须在任何按键之前：不匹配时一个事件都不发
     if (!foregroundAllowsInput(error)) return false;
 
     const int times = qMax(1, repeat);
@@ -448,7 +448,7 @@ bool keys(const QVector<int> &vks, int repeat, int intervalMs, const std::atomic
             pressed.append(code);
         }
         if (failed) {
-            // 无论失败还是取消，都不能把已经按下的键留在按下状态。
+            // 无论失败还是取消，都不能把已经按下的键留在按下状态
             for (int i = pressed.size() - 1; i >= 0; --i) sendKey(pressed.at(i), KEYEVENTF_KEYUP);
             return fail(error, isCancelled(cancelled)
                                    ? QStringLiteral("操作已被取消")
@@ -472,7 +472,7 @@ bool typeText(const QString &text, const QString &method, bool pressEnter, const
 bool typeText(const QString &text, const QString &method, bool pressEnter, const QString &expectedFocusName,
               const QString &expectedAutomationId, const std::atomic_bool *cancelled,
               TextInputResult *result, QString *error) {
-    // 前台断言必须在任何 SendInput / 剪贴板动作之前。
+    // 前台断言必须在任何 SendInput / 剪贴板动作之前
     if (!foregroundAllowsInput(error)) return false;
 	TextInputResult localResult;
 	if (!result) result = &localResult;
@@ -554,7 +554,7 @@ bool waitCancellable(int milliseconds, const std::atomic_bool *cancelled) {
 bool sampleRegion(int centerX, int centerY, QVector<uchar> *gray, QString *error) {
     if (gray == nullptr) return false;
     // 等 DWM 把最近的绘制合成到桌面：点击后立刻 BitBlt 可能拿到上一帧，
-    // 那样"该变的地方"会被误判成没变。锁屏/无合成时 DwmFlush 会失败，忽略即可。
+    // 那样"该变的地方"会被误判成没变。锁屏/无合成时 DwmFlush 会失败，忽略即可
     DwmFlush();
     const int left = GetSystemMetrics(SM_XVIRTUALSCREEN);
     const int top = GetSystemMetrics(SM_YVIRTUALSCREEN);

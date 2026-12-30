@@ -19,8 +19,8 @@ import (
 	"agentremote/internal/platform/protocol"
 )
 
-// handleDownloadFile 解析工具参数，从设备下载文件并保存到本地。
-// 平台以事件形式流式返回 base64 分块；收到对应的最终响应后，再将数据原子地写入本地文件。
+// handleDownloadFile 解析工具参数，从设备下载文件并保存到本地
+// 平台以事件形式流式返回 base64 分块；收到对应的最终响应后，再将数据原子地写入本地文件
 func (c *Client) handleDownloadFile(ctx context.Context, arguments json.RawMessage) (any, error) {
 	var input struct {
 		SessionID       string `json:"session_id"`
@@ -90,7 +90,7 @@ func (c *Client) handleDownloadFile(ctx context.Context, arguments json.RawMessa
 	}, nil
 }
 
-// collectedDownload 是一次下载的终态分块与元数据。
+// collectedDownload 是一次下载的终态分块与元数据
 type collectedDownload struct {
 	requestID    string
 	fileName     string
@@ -101,8 +101,8 @@ type collectedDownload struct {
 }
 
 // collectDownload 复用文件下载协议（request -> file_chunk -> file_download_result），
-// 但只把分块留在内存里：调用方要么写文件（download_file），要么直接拿走字节（截屏）。
-// 每次结束都会删除请求缓存，避免大分块在长驻进程里无限累积。
+// 但只把分块留在内存里：调用方要么写文件（download_file），要么直接拿走字节（截屏）
+// 每次结束都会删除请求缓存，避免大分块在长驻进程里无限累积
 func (c *Client) collectDownload(ctx context.Context, sessionID, remotePath string, timeout time.Duration) (collectedDownload, error) {
 	requestID := randomID()
 	defer func() {
@@ -145,7 +145,7 @@ func (c *Client) collectDownload(ctx context.Context, sessionID, remotePath stri
 }
 
 // DownloadBytes 实现 agenttools.BinaryDownloader：截屏字节直接在内存里返回，
-// 不创建本地临时文件、不 fsync、不原子改名，也不把文件写盘的固定开销带进截图时延。
+// 不创建本地临时文件、不 fsync、不原子改名，也不把文件写盘的固定开销带进截图时延
 func (c *Client) DownloadBytes(ctx context.Context, sessionID, remotePath string) ([]byte, error) {
 	result, err := c.collectDownload(ctx, sessionID, remotePath, c.fileTransferTimeout())
 	if err != nil {
@@ -161,7 +161,7 @@ func (c *Client) DownloadBytes(ctx context.Context, sessionID, remotePath string
 	return data, nil
 }
 
-// saveDownloadAtomically 将分块写入同目录临时文件，完成同步后再原子替换为目标文件。
+// saveDownloadAtomically 将分块写入同目录临时文件，完成同步后再原子替换为目标文件
 func saveDownloadAtomically(destination string, chunks [][]byte, checksum io.Writer) error {
 	destinationDirectory := filepath.Dir(destination)
 	if err := os.MkdirAll(destinationDirectory, 0o700); err != nil {
@@ -201,7 +201,7 @@ func saveDownloadAtomically(destination string, chunks [][]byte, checksum io.Wri
 	return nil
 }
 
-// sanitizeRemoteFileName 从远端路径提取适合作为本地文件名的部分，并替换非法字符。
+// sanitizeRemoteFileName 从远端路径提取适合作为本地文件名的部分，并替换非法字符
 func sanitizeRemoteFileName(remotePath string) string {
 	fileName := path.Base(strings.ReplaceAll(remotePath, "\\", "/"))
 	fileName = strings.Map(func(character rune) rune {

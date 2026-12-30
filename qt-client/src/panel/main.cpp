@@ -1,7 +1,7 @@
 // yiuk-activity-panel：极简悬浮 Dock（独立进程）
 //
-// 采用 WS_POPUP + DWM Acrylic 毛玻璃 + DirectComposition / Direct2D / DirectWrite 硬件合成自绘。
-// 父客户端通过 stdin 写入协议行；用户点击终止会话按钮时通过 stdout 回传 STOP。
+// 采用 WS_POPUP + DWM Acrylic 毛玻璃 + DirectComposition / Direct2D / DirectWrite 硬件合成自绘
+// 父客户端通过 stdin 写入协议行；用户点击终止会话按钮时通过 stdout 回传 STOP
 #include <windows.h>
 #include <objbase.h>
 #include <shellapi.h>

@@ -146,7 +146,7 @@ func TestRequestConnectionNeedsNoPermissions(t *testing.T) {
 		t.Fatalf("got %#v, want a request without permissions to be accepted", response)
 	}
 	// 批准即全权，permissions 已从工具契约中移除；旧调用方带上它必须被明确拒绝，
-	// 而不是静默忽略，否则调用方会以为细粒度授权仍然生效。
+	// 而不是静默忽略，否则调用方会以为细粒度授权仍然生效
 	stale := core.Call(context.Background(), RequestConnection, json.RawMessage(
 		`{"device_id":"device-1","purpose":"read logs","permissions":["read_file"]}`))
 	if stale.OK || stale.Code != "INVALID_ARGUMENT" {

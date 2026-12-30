@@ -10,32 +10,32 @@ import (
 	"time"
 )
 
-// nativeScreenshotOperation 是设备端注册的原生抓屏操作名。
-// 与 MCP 侧 23 个工具名无关：它是协议层的内部操作，不直接暴露给 Agent。
+// nativeScreenshotOperation 是设备端注册的原生抓屏操作名
+// 与 MCP 侧 23 个工具名无关：它是协议层的内部操作，不直接暴露给 Agent
 const nativeScreenshotOperation = "screen.capture"
 
 // nativeScreenshotTimeoutSeconds 覆盖一次抓屏（含设备排队与 PNG 编码），
-// 上限受平台侧原生操作 25 秒的硬限制约束。
+// 上限受平台侧原生操作 25 秒的硬限制约束
 const nativeScreenshotTimeoutSeconds = 20
 const modelScreenshotMaxWidth = 1280
 
-// nativeScreenshotReleaseOperation 让设备删除一张已经取走的临时截图。
-// 这是纯清理动作：失败只影响磁盘占用，绝不影响工具结果。
+// nativeScreenshotReleaseOperation 让设备删除一张已经取走的临时截图
+// 这是纯清理动作：失败只影响磁盘占用，绝不影响工具结果
 const nativeScreenshotReleaseOperation = "screen.release"
 
 const nativeReleaseTimeoutSeconds = 5
 
-// BinaryDownloader 是可选的后端能力：把远端文件直接读进内存，不落本地临时文件。
+// BinaryDownloader 是可选的后端能力：把远端文件直接读进内存，不落本地临时文件
 //
 // 截屏是纯二进制、用完即弃的载荷，走文件下载只为复用分块/校验/断线语义；
 // 再写一次本地文件、fsync、原子改名、读回内存纯属固定开销。实现该接口的
-// 后端（当前是平台客户端）可以让 take_screenshot 直接在内存里拿到 PNG 字节。
+// 后端（当前是平台客户端）可以让 take_screenshot 直接在内存里拿到 PNG 字节
 type BinaryDownloader interface {
 	DownloadBytes(ctx context.Context, sessionID, remotePath string) ([]byte, error)
 }
 
-// nativeCapture 是 screen.capture 返回的业务数据。
-// 几何字段最终映射到 screenGeometry，两条路径（原生 / 脚本）共用后续逻辑。
+// nativeCapture 是 screen.capture 返回的业务数据
+// 几何字段最终映射到 screenGeometry，两条路径（原生 / 脚本）共用后续逻辑
 type nativeCapture struct {
 	ScreenshotID string
 	Path         string
@@ -48,7 +48,7 @@ type nativeCapture struct {
 	MarksList    []screenMark
 }
 
-// UnmarshalJSON 把原生抓屏信封映射为统一几何。
+// UnmarshalJSON 把原生抓屏信封映射为统一几何
 func (n *nativeCapture) UnmarshalJSON(data []byte) error {
 	var wire struct {
 		ScreenshotID string       `json:"screenshot_id"`
@@ -103,8 +103,8 @@ func (c *Core) takeScreenshot(ctx context.Context, raw json.RawMessage) (any, []
 		input.Format = "png"
 	}
 
-	// region 是最近一张截图坐标里的裁剪区（右下开区间）；scale 是相对裁剪区物理像素的倍率。
-	// 只在有 region 时生效；没有 region 时保留原有的 max_width 行为，二者互斥。
+	// region 是最近一张截图坐标里的裁剪区（右下开区间）；scale 是相对裁剪区物理像素的倍率
+	// 只在有 region 时生效；没有 region 时保留原有的 max_width 行为，二者互斥
 	hasRegion := len(input.Region) > 0
 	if hasRegion {
 		latest, ok := c.desktop.latest(input.SessionID)
@@ -129,16 +129,16 @@ func (c *Core) takeScreenshot(ctx context.Context, raw json.RawMessage) (any, []
 	return c.finishScreenshot(ctx, input.SessionID, shot.Path, shot.Geometry, shot.ScreenshotID, shot.Format)
 }
 
-// tryNativeScreenshot 尝试原生抓屏。
+// tryNativeScreenshot 尝试原生抓屏
 //
 // 返回 (shot, true, nil) 表示成功；(_, false, nil) 表示后端或设备没有原生通道；
-// 其它情况是真实失败，必须原样上报。
-// region 为空时按 maxWidth 整屏缩放；region 非空时按截图坐标裁剪再按 scale 缩放，两者互斥。
+// 其它情况是真实失败，必须原样上报
+// region 为空时按 maxWidth 整屏缩放；region 非空时按截图坐标裁剪再按 scale 缩放，两者互斥
 func (c *Core) tryNativeScreenshot(ctx context.Context, sessionID string, maxWidth int, format string,
 	region []int, scale float64, modelCapture, marks bool) (nativeCapture, bool, error) {
 	arguments := map[string]any{
 		"format": format,
-		// 图片必须落盘：MCP 侧通过既有的 download_file 通路取文件，原生信封里不带像素。
+		// 图片必须落盘：MCP 侧通过既有的 download_file 通路取文件，原生信封里不带像素
 		"save": true,
 	}
 	if modelCapture {
@@ -169,7 +169,7 @@ func (c *Core) tryNativeScreenshot(ctx context.Context, sessionID string, maxWid
 		return nativeCapture{}, false, &Error{Code: "SCREENSHOT_FAILED", Message: "device returned an unreadable native screenshot result"}
 	}
 	// id 由客户端生成，MCP 侧只做形状校验：绝不静默替换成自己的 id，
-	// 否则后续 click 携带的 screenshot_id 会和设备侧记录分叉。
+	// 否则后续 click 携带的 screenshot_id 会和设备侧记录分叉
 	if !validScreenshotID(shot.ScreenshotID) {
 		return nativeCapture{}, false, &Error{
 			Code:    "SCREENSHOT_FAILED",
@@ -184,8 +184,8 @@ func (c *Core) tryNativeScreenshot(ctx context.Context, sessionID string, maxWid
 	return shot, true, nil
 }
 
-// screenshot 是模型可见的统一截图入口：固定 1280 长边、可选 ROI 和 UIA Set-of-Marks。
-// 旧 take_screenshot 保持原有 max_width / scale 契约；此工具只走原生通道。
+// screenshot 是模型可见的统一截图入口：固定 1280 长边、可选 ROI 和 UIA Set-of-Marks
+// 旧 take_screenshot 保持原有 max_width / scale 契约；此工具只走原生通道
 func (c *Core) screenshot(ctx context.Context, raw json.RawMessage) (any, []Image, error) {
 	var input struct {
 		SessionID string `json:"session_id"`
@@ -204,7 +204,7 @@ func (c *Core) screenshot(ctx context.Context, raw json.RawMessage) (any, []Imag
 		marks = *input.Marks
 	}
 	// marks=false 且未要求 region 时，直接使用平台推送缓存里的最新帧：
-	// 不再让设备抓屏/落盘/分块下载；旧平台/旧设备/暂无帧会回退到下面的原生抓屏。
+	// 不再让设备抓屏/落盘/分块下载；旧平台/旧设备/暂无帧会回退到下面的原生抓屏
 	if !marks && len(input.Region) == 0 {
 		result, images, fallback, err := c.tryPushedScreenshot(ctx, input.SessionID)
 		if err != nil {
@@ -248,7 +248,7 @@ func (c *Core) screenshot(ctx context.Context, raw json.RawMessage) (any, []Imag
 	return result, images, nil
 }
 
-// downloadScreenshot 只取回图像，不改变桌面坐标基准；窗口图和桌面图共用传输路径。
+// downloadScreenshot 只取回图像，不改变桌面坐标基准；窗口图和桌面图共用传输路径
 func (c *Core) downloadScreenshot(ctx context.Context, sessionID, devicePath string) ([]byte, error) {
 	var imageData []byte
 	if downloader, ok := c.backend.(BinaryDownloader); ok {
@@ -284,13 +284,13 @@ func (c *Core) downloadScreenshot(ctx context.Context, sessionID, devicePath str
 	return imageData, nil
 }
 
-// finishScreenshot 下载设备上的临时截图、读入内存、登记坐标基准并返回工具结果。
-// 临时文件由客户端按会话回收（最多保留 5 张，会话结束全删）。
+// finishScreenshot 下载设备上的临时截图、读入内存、登记坐标基准并返回工具结果
+// 临时文件由客户端按会话回收（最多保留 5 张，会话结束全删）
 func (c *Core) finishScreenshot(ctx context.Context, sessionID, devicePath string, geometry screenGeometry,
 	providedID, format string) (any, []Image, error) {
 	if devicePath != "" {
-		// 图片要么已经读进内存、要么下载失败；两种情况设备都不需要再留着这份临时文件。
-		// release 是纯清理：不能让它的一次平台往返阻塞截图结果，后台限流执行。
+		// 图片要么已经读进内存、要么下载失败；两种情况设备都不需要再留着这份临时文件
+		// release 是纯清理：不能让它的一次平台往返阻塞截图结果，后台限流执行
 		defer c.releaseNativeScreenshotAsync(sessionID, devicePath)
 	}
 
@@ -327,20 +327,20 @@ func (c *Core) finishScreenshot(ctx context.Context, sessionID, devicePath strin
 }
 
 // 后台截图清理的并发上限：正常截图不会排队；积压时宁可让设备按会话上限回收，
-// 也不为了一次清理把工具结果拖住。
+// 也不为了一次清理把工具结果拖住
 const maxAsyncScreenshotReleases = 4
 
 var (
 	screenshotReleaseSlots = make(chan struct{}, maxAsyncScreenshotReleases)
-	// screenshotReleaseWait 只给测试用：等后台 release 收敛后再断言副作用。
+	// screenshotReleaseWait 只给测试用：等后台 release 收敛后再断言副作用
 	screenshotReleaseWait sync.WaitGroup
 )
 
-// releaseNativeScreenshotAsync 在后台回收设备上的临时截图。
+// releaseNativeScreenshotAsync 在后台回收设备上的临时截图
 //
 // 截图的像素已经在工具结果里，release 只是磁盘清理；把它从关键路径拿掉，
 // 省掉一次平台往返。队列满时直接放弃：客户端每个会话最多保留 5 张，
-// 会话结束会统一删除，不会无界增长。
+// 会话结束会统一删除，不会无界增长
 func (c *Core) releaseNativeScreenshotAsync(sessionID, path string) {
 	if path == "" || c.backend == nil {
 		return
@@ -358,10 +358,10 @@ func (c *Core) releaseNativeScreenshotAsync(sessionID, path string) {
 	}()
 }
 
-// releaseNativeScreenshot 尽力让设备删除临时截图。
+// releaseNativeScreenshot 尽力让设备删除临时截图
 //
-// 用去掉取消的 context：工具本身被取消时，清理仍然应该发生（但只等几秒）。
-// 清理是 best-effort，失败静默忽略。
+// 用去掉取消的 context：工具本身被取消时，清理仍然应该发生（但只等几秒）
+// 清理是 best-effort，失败静默忽略
 func (c *Core) releaseNativeScreenshot(ctx context.Context, sessionID, path string) {
 	if path == "" {
 		return
@@ -372,10 +372,10 @@ func (c *Core) releaseNativeScreenshot(ctx context.Context, sessionID, path stri
 		map[string]any{"path": path}, nativeReleaseTimeoutSeconds)
 }
 
-// validateCaptureRegion 校验 take_screenshot 的 region/scale 组合（纯函数，便于单测钉住错误分支）。
+// validateCaptureRegion 校验 take_screenshot 的 region/scale 组合（纯函数，便于单测钉住错误分支）
 //
 // latest 是最近一张截图的几何；hasLatest 表示该会话是否已有快照。region 为截图坐标
-// [left,top,right,bottom]（右下开区间）。返回 nil 表示合法，否则是可直接上报的业务错误。
+// [left,top,right,bottom]（右下开区间）。返回 nil 表示合法，否则是可直接上报的业务错误
 func validateCaptureRegion(maxWidth int, region []int, latest screenGeometry, hasLatest bool) error {
 	if len(region) == 0 {
 		return nil
@@ -402,7 +402,7 @@ func validateCaptureRegion(maxWidth int, region []int, latest screenGeometry, ha
 	return nil
 }
 
-// requireFreshScreenshot 校验调用方声明的坐标基准；省略 id 时沿用最新一张。
+// requireFreshScreenshot 校验调用方声明的坐标基准；省略 id 时沿用最新一张
 func (c *Core) requireFreshScreenshot(sessionID, id string) error {
 	if id == "" {
 		return nil

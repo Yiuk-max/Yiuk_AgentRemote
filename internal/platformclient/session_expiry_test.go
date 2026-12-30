@@ -15,7 +15,7 @@ import (
 )
 
 // countingMock 是最小受控协议服务端：认证后对 execute_command 只回执一个固定错误码，
-// 精确计数业务帧，不执行任何命令、不转发到设备、不隐式恢复会话。
+// 精确计数业务帧，不执行任何命令、不转发到设备、不隐式恢复会话
 type countingMock struct {
 	ln    net.Listener
 	ws    *transport.WebSocketListener
@@ -108,7 +108,7 @@ func (m *countingMock) counts() (executeCommands, requestSessions int) {
 }
 
 // 客户端把各错误码正确转成结构化错误并给出对应恢复提示；每次显式调用只发
-// 1 个 execute_command 帧，且绝无隐式 request_session 恢复。
+// 1 个 execute_command 帧，且绝无隐式 request_session 恢复
 func TestExecuteCommandErrorMappingAndNoImplicitRecovery(t *testing.T) {
 	cases := []struct {
 		errCode          string

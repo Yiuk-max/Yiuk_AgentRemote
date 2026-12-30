@@ -23,12 +23,12 @@ QImage renderWindow(quintptr handle, const QRect &frame, int maxWidth) {
     DWORD affinity = 0;
     DWORD_PTR pingResult = 0;
     // PrintWindow 会向目标窗口同步发送 WM_PRINT；先用 SendMessageTimeoutW 探测消息循环，
-    // 防止目标窗口短暂卡顿（尚未触发 IsHungAppWindow 的 5s 阈值）时把客户端线程永久卡死。
+    // 防止目标窗口短暂卡顿（尚未触发 IsHungAppWindow 的 5s 阈值）时把客户端线程永久卡死
     if (maxWidth < 1 || frame.isEmpty() || frame != windowFrame(handle) || IsHungAppWindow(hwnd) ||
         !SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 400, &pingResult) ||
         (GetWindowDisplayAffinity(hwnd, &affinity) && affinity != WDA_NONE)) return {};
     // PrintWindow asks this HWND to paint. Never use a desktop BitBlt fallback: the region
-    // might contain a completely different application if the target is covered.
+    // might contain a completely different application if the target is covered
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = frame.width();
@@ -48,7 +48,7 @@ QImage renderWindow(quintptr handle, const QRect &frame, int maxWidth) {
         if (PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT)) {
             GdiFlush();
             // Some GPU/compositor windows return success but never draw. Don't send an
-            // all-black image with convincing-looking numbered controls overlaid on it.
+            // all-black image with convincing-looking numbered controls overlaid on it
             const auto *pixels = static_cast<const QRgb *>(bits);
             const auto end = pixels + frame.width() * frame.height();
             if (std::any_of(pixels, end, [](QRgb pixel) { return pixel & 0x00ffffff; })) {
@@ -81,7 +81,7 @@ int markWindowControls(QImage &image, const QRect &frame, const QJsonArray &elem
         const auto rect = row.value("rect").toArray(), actions = row.value("actions").toArray();
         if (rect.size() != 4 || actions.isEmpty() || !row.value("enabled").toBool()) continue;
         // Clip in screen space before scaling. Keep the original element number even if
-        // earlier controls are outside the viewport or have no supported action.
+        // earlier controls are outside the viewport or have no supported action
         const int left = qMax(frame.left(), rect[0].toInt()), top = qMax(frame.top(), rect[1].toInt());
         const int right = qMin(frame.right() + 1, rect[2].toInt()), bottom = qMin(frame.bottom() + 1, rect[3].toInt());
         if (left >= right || top >= bottom) continue;

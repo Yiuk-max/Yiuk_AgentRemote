@@ -32,8 +32,8 @@ public:
         // 设置后，客户端只接受该证书，而不依赖公共 CA
         // 这样使用自签名证书时无需关闭对任意证书的验证
         QString pinnedFingerprint;
-        // 客户端自报的原生能力（如 "screen.capture"）与版本号。
-        // 平台据此决定能不能下发 execute_native；旧的 MCP/平台不认识这些字段也不会受影响。
+        // 客户端自报的原生能力（如 "screen.capture"）与版本号
+        // 平台据此决定能不能下发 execute_native；旧的 MCP/平台不认识这些字段也不会受影响
         QStringList capabilities;
         QString clientVersion;
         // 大多数 TUN 适配器只提供 IPv4 路由
@@ -42,7 +42,7 @@ public:
         // 某些 Windows Schannel 版本与特定 Go 服务端配置进行 TLS 1.3 握手时会失败，但 TLS 1.2 可以成功
         // 设置此选项后，连接将固定使用 TLS 1.2
         bool forceTls12 = false;
-        // 链路与重连时间常量：默认值与线上行为一致，测试用毫秒级值覆盖。
+        // 链路与重连时间常量：默认值与线上行为一致，测试用毫秒级值覆盖
         int heartbeatIntervalMs = 15000;
         int linkStaleMs = 45000;
         int connectTimeoutMs = 12000;
@@ -52,11 +52,11 @@ public:
 
     explicit PlatformClient(QObject *parent = nullptr);
 
-    // 平台默认设置：设置页只需填服务器地址，玩家密码内置（用户不再需要填写）。
+    // 平台默认设置：设置页只需填服务器地址，玩家密码内置（用户不再需要填写）
     static QString defaultAddress();
     static QString defaultPlayerPassword();
     // 把用户填的「网站」归一化成 host:port：去掉 ws:// wss:// http:// https:// 与路径，
-    // 没写端口时补默认端口 29564。
+    // 没写端口时补默认端口 29564
     static QString normalizeAddress(const QString &raw);
 
     void setConfig(const Config &config);
@@ -68,15 +68,15 @@ public:
     bool isRegistered() const { return registered_; }
     QString connectionId() const { return connectionId_; }
     QString state() const { return state_; }
-    // 链路是否仍被认为存活：最近 linkStaleMs 内收到过平台帧。
+    // 链路是否仍被认为存活：最近 linkStaleMs 内收到过平台帧
     bool linkAlive() const;
-    // 待写出的字节数：截图推流据此做背压，避免慢网络下无限排队。
+    // 待写出的字节数：截图推流据此做背压，避免慢网络下无限排队
     qint64 pendingWriteBytes() const;
-    // 平台在 authenticated / device_registered 中声明的能力（如 screen.push）。
+    // 平台在 authenticated / device_registered 中声明的能力（如 screen.push）
     bool serverSupports(const QString &capability) const { return serverCapabilities_.contains(capability); }
     QStringList serverCapabilities() const { return serverCapabilities_.values(); }
     int reconnectAttempts() const { return reconnectAttempts_; }
-    // 当前排程的重连延迟（秒）；无排程返回 0。
+    // 当前排程的重连延迟（秒）；无排程返回 0
     int reconnectDelaySeconds() const;
 
     // 设备端操作
@@ -99,7 +99,7 @@ public:
     void requestSessionClose(const QString &sessionId);
     void requestCommandCancel(const QString &sessionId, const QString &requestId);
 
-    // 设备端主动推流截图（分块，不落盘）。
+    // 设备端主动推流截图（分块，不落盘）
     void sendScreenFrameBegin(const QString &sessionId, const QString &frameId, quint64 sequence,
                               const QString &format, int width, int height,
                               int screenLeft, int screenTop, int screenWidth, int screenHeight,
@@ -115,7 +115,7 @@ public:
     void submitCommand(const QString &sessionId, const QString &requestId, const QString &command,
                         const QString &workingDirectory, int timeoutSeconds);
     // 操作端提交原生操作（execute_native）。设备端只会在命令行工具里用到，
-    // MCP 侧走 Go 的 platformclient；这里保留是为了让互操作测试能覆盖整条线。
+    // MCP 侧走 Go 的 platformclient；这里保留是为了让互操作测试能覆盖整条线
     void submitNative(const QString &sessionId, const QString &requestId, const QString &operation,
                       const QJsonObject &arguments, int timeoutSeconds);
 
@@ -132,7 +132,7 @@ signals:
     void userQuestionCanceled(const QJsonObject &request);
     void commandRequested(const QString &sessionId, const QString &requestId, const QString &command,
                           const QString &workingDirectory, int timeoutSeconds);
-    // 原生操作：operation 必须在客户端注册过，arguments 是结构化 JSON。
+    // 原生操作：operation 必须在客户端注册过，arguments 是结构化 JSON
     void nativeRequested(const QString &sessionId, const QString &requestId, const QString &operation,
                          const QJsonObject &arguments, int timeoutSeconds);
     void commandOutputReceived(const QString &sessionId, const QString &requestId, const QString &stream,
@@ -147,21 +147,21 @@ signals:
                                  const QString &data, bool eof);
     void fileUploadCanceled(const QString &sessionId, const QString &requestId);
     void cancelRequested(const QString &sessionId, const QString &requestId);
-    // code/message 来自平台的 close_session 帧（例如 SESSION_EXPIRED）。
-    // 普通关闭时 code 为空，设备端按 closed 处理；过期用 code 区分出来。
+    // code/message 来自平台的 close_session 帧（例如 SESSION_EXPIRED）
+    // 普通关闭时 code 为空，设备端按 closed 处理；过期用 code 区分出来
     void closeRequested(const QString &sessionId, const QString &code, const QString &message);
     void temporaryPasswordUpdated(const QString &password, int version, qint64 expiresAt);
     void credentialsRenewed(const QString &password, int version);
-    // 平台提示需要新画面（Agent 正在等待取图），设备应立即抓取并短暂保持高频率。
+    // 平台提示需要新画面（Agent 正在等待取图），设备应立即抓取并短暂保持高频率
     void screenPushHint(const QString &sessionId, qint64 horizonMs, const QString &reason);
-    // 平台拒绝了某一帧（限流/过大/校验失败），设备据此降速降质量。
+    // 平台拒绝了某一帧（限流/过大/校验失败），设备据此降速降质量
     void screenFrameRejected(const QString &sessionId, const QString &frameId,
                              const QString &code, const QString &message);
     void platformError(const QString &code, const QString &message);
     void connectionError(const QString &message);
-    // 心跳看门狗判定超过 linkStaleMs 无入站帧时发射一次，链路已失效并转入重连。
+    // 心跳看门狗判定超过 linkStaleMs 无入站帧时发射一次，链路已失效并转入重连
     void linkLost(const QString &reason);
-    // 一次失败建连后排程重试：delaySeconds 为退避延迟，attempt 为第几次尝试（从 1 起）。
+    // 一次失败建连后排程重试：delaySeconds 为退避延迟，attempt 为第几次尝试（从 1 起）
     void reconnectScheduled(int delaySeconds, int attempt);
     // 服务器证书无法验证时发出
     // 用户必须明确确认信任该指纹后，客户端才会连接
@@ -189,7 +189,7 @@ private:
     void touchLinkAlive();
     void retryWithoutProxy();
     void beginWebSocketHandshake();
-    // 仅发送平台认证请求；设备注册和远程会话申请由后续消息驱动。
+    // 仅发送平台认证请求；设备注册和远程会话申请由后续消息驱动
     void sendPlatformAuthentication();
     void sendWebSocketControlFrame(quint8 opcode, const QByteArray &payload);
     void rejectCertificate(const QString &fingerprint, const QString &subject, const QString &details, bool changed);
@@ -207,7 +207,7 @@ private:
     bool websocketHandshakeComplete_ = false;
     QString connectionId_;
     QString state_ = QStringLiteral("disconnected");
-    // 主动断开、证书拒绝或不可重试的认证错误会禁止自动重连。
+    // 主动断开、证书拒绝或不可重试的认证错误会禁止自动重连
     bool reconnectSuppressed_ = false;
     bool authenticated_ = false;
     bool registered_ = false;

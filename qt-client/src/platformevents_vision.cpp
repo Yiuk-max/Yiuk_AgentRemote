@@ -38,8 +38,8 @@ bool browserSnapshotForText(yiuk::browser::BrowserClient *browser, const QString
     return found;
 }
 
-// template_id 在解析阶段只带 id；这里用 VisionService 把像素读出来。
-// 格式校验、路径穿越、缺失与损坏的判定都在 VisionService::loadTemplate 里（唯一入口）。
+// template_id 在解析阶段只带 id；这里用 VisionService 把像素读出来
+// 格式校验、路径穿越、缺失与损坏的判定都在 VisionService::loadTemplate 里（唯一入口）
 bool resolveTemplate(yiuk::vision::VisionService *vision, yiuk::vision::LocateRequest *request, QString *code,
                      QString *message) {
     if (request->locate.templateId.isEmpty()) return true;
@@ -51,10 +51,10 @@ bool resolveTemplate(yiuk::vision::VisionService *vision, yiuk::vision::LocateRe
 }
 }  // namespace
 
-// 原生操作 vision.find：UIA 文本定位 / OpenCV 图像模板匹配（P3）。
+// 原生操作 vision.find：UIA 文本定位 / OpenCV 图像模板匹配（P3）
 //
 // 参数解析全在 yiuk::vision::buildLocateRequest（与互操作程序共用一份），
-// "确保坐标基准 -> 查找 -> 换算成截图坐标" 在 VisionService 里。
+// "确保坐标基准 -> 查找 -> 换算成截图坐标" 在 VisionService 里
 QJsonObject MainWindow::runVisionFind(const QString &sessionId, const QJsonObject &arguments,
                                       const std::atomic_bool *cancelled) {
     QJsonObject routedArguments = arguments;
@@ -99,7 +99,7 @@ QJsonObject MainWindow::runVisionFind(const QString &sessionId, const QJsonObjec
                                  ? QStringLiteral("减小模板尺寸，或把搜索范围限制在 region 内")
                                  : yiuk::vision::failureHint(code, data);
         // 失败现场必须跟着错误一起回：以前这里漏了 data，
-        // 于是 find_on_screen 的 NOT_FOUND 到了 MCP 侧就只剩 code，matches/nearby_* 全丢。
+        // 于是 find_on_screen 的 NOT_FOUND 到了 MCP 侧就只剩 code，matches/nearby_* 全丢
         return NativeOperationDispatcher::envelopeError(code, message, hint, data);
     }
     if (data.value(QStringLiteral("matches")).toArray().isEmpty())
@@ -128,10 +128,10 @@ QJsonObject MainWindow::runVisionFindImage(const QString &sessionId, const QJson
     return NativeOperationDispatcher::envelopeOk(data);
 }
 
-// 原生操作 vision.click_target：客户端内 find -> pick -> click 一笔事务（P4）。
+// 原生操作 vision.click_target：客户端内 find -> pick -> click 一笔事务（P4）
 //
 // 与"find 完再 click"相比，关键差别是每轮都持设备门：定位用的那一帧就是点击的
-// 坐标基准，中间不会插进别的会话抓屏或抢鼠标。找不到 / 歧义 / 取消时一个 down 都不发。
+// 坐标基准，中间不会插进别的会话抓屏或抢鼠标。找不到 / 歧义 / 取消时一个 down 都不发
 QJsonObject MainWindow::runVisionClickTarget(const QString &sessionId, const QJsonObject &arguments,
                                             const std::atomic_bool *cancelled) {
     const bool textTarget = !arguments.value(QStringLiteral("text")).toString().trimmed().isEmpty();
@@ -158,16 +158,16 @@ QJsonObject MainWindow::runVisionClickTarget(const QString &sessionId, const QJs
 
     QJsonObject data;
     if (!vision->clickTarget(sessionId, options, cancelled, &data, &code, &message)) {
-        // data 里带着现场（候选、得分、阈值）：失败也是信息，不是"什么都没发生"。
+        // data 里带着现场（候选、得分、阈值）：失败也是信息，不是"什么都没发生"
         return NativeOperationDispatcher::envelopeError(code, message, yiuk::vision::failureHint(code, data), data);
     }
     return NativeOperationDispatcher::envelopeOk(data);
 }
 
-// 原生操作 vision.save_template：从**最近一张快照保留的像素**裁剪模板并存盘。
+// 原生操作 vision.save_template：从**最近一张快照保留的像素**裁剪模板并存盘
 //
 // 与 find 的图像分支共享同一份 template_id 语义：这里的产物直接可以被
-// find_on_screen / click_target 的 template_id 引用，省掉每次上传图片。
+// find_on_screen / click_target 的 template_id 引用，省掉每次上传图片
 QJsonObject MainWindow::runVisionSaveTemplate(const QString &sessionId, const QJsonObject &arguments,
                                               const std::atomic_bool *) {
     const auto envelopeError = [](const QString &code, const QString &message, const QString &hint = QString()) {

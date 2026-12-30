@@ -11,12 +11,12 @@ import (
 	"agentremote/internal/platform/transfer"
 )
 
-// handleRequestSession 申请一个会话：带当前临时密码进来的直接批准，不带则转审批。
+// handleRequestSession 申请一个会话：带当前临时密码进来的直接批准，不带则转审批
 //
 // 授权模型只有一条：**临时密码就是授权凭证**。设备所有者把密码交给谁，
 // 就等于允许谁在这个密码的有效期内建立会话；没有密码的申请转成审批请求，
 // 由所有者在客户端上点批准。这里没有“设备侧开关”之类的第二道闸，
-// 限制风险靠的是密码 TTL、活动面板可见性和所有者随时终止。
+// 限制风险靠的是密码 TTL、活动面板可见性和所有者随时终止
 func (s *Service) handleRequestSession(caller *Caller, message protocol.Message) error {
 	if err := s.requireIDs("device_id", message.DeviceID); err != nil {
 		return err
@@ -47,7 +47,7 @@ func (s *Service) handleRequestSession(caller *Caller, message protocol.Message)
 		passwordVerified = true
 	}
 	deviceConnectionID, ok := s.devices.OnlineConnection(info.ID)
-	// 设备表里的在线连接可能是崩溃前残留的：直接问接入层这条连接还在不在。
+	// 设备表里的在线连接可能是崩溃前残留的：直接问接入层这条连接还在不在
 	if !ok || !s.link.Alive(deviceConnectionID) {
 		return newProtocolError("DEVICE_OFFLINE", "device is not online")
 	}
@@ -68,7 +68,7 @@ func (s *Service) handleRequestSession(caller *Caller, message protocol.Message)
 	s.devices.AddSession(info.ID, sessionRecord.ID)
 	s.audit.Event("session_created", "session", audit.RedactID(sessionRecord.ID), "device", audit.RedactID(sessionRecord.DeviceID), "status", string(sessionRecord.Status))
 
-	// 即使已经直接批准，设备也必须知道这个会话存在，否则所有者既看不到也停不掉。
+	// 即使已经直接批准，设备也必须知道这个会话存在，否则所有者既看不到也停不掉
 	if sessionRecord.Status == session.StatusPendingApproval {
 		s.send(sessionRecord.DeviceConnectionID, sessionMessage(protocol.TypeSessionRequest, sessionRecord, false))
 	} else {
@@ -90,9 +90,9 @@ func (s *Service) handleApproveSession(caller *Caller, message protocol.Message)
 		return err
 	}
 	// 设备批准时可以把自己的当前临时密码一起交上来，由服务端转给操作者，
-	// 让它在密码有效期内断线后直接重连（direct），不必再申请一次审批。
-	// 交上来的必须是设备当前的密码：校验不过就只批准、不转交，避免把无效凭据给出去。
-	// 校验放在批准之前，密码和 approved 状态在同一把锁里写入，不留“已批准但没凭据”的窗口。
+	// 让它在密码有效期内断线后直接重连（direct），不必再申请一次审批
+	// 交上来的必须是设备当前的密码：校验不过就只批准、不转交，避免把无效凭据给出去
+	// 校验放在批准之前，密码和 approved 状态在同一把锁里写入，不留“已批准但没凭据”的窗口
 	operatorPassword := message.TemporaryPassword
 	if operatorPassword != "" && len(operatorPassword) > maxTemporaryPasswordLen {
 		operatorPassword = ""
@@ -157,7 +157,7 @@ func (s *Service) handleGetSessionStatus(caller *Caller, message protocol.Messag
 	if err != nil {
 		return err
 	}
-	// 批准的临时密码只回传给操作者本人，用于断线后直接重连。
+	// 批准的临时密码只回传给操作者本人，用于断线后直接重连
 	response := sessionMessage(protocol.TypeSessionStatus, sessionRecord,
 		caller.ConnectionID == sessionRecord.OperatorConnectionID)
 	s.attachSessionDeviceInfo(&response)
@@ -181,7 +181,7 @@ func (s *Service) handleOpenSessionChannel(caller *Caller, message protocol.Mess
 		}
 		s.notifySessionStatus(sessionRecord)
 	}
-	// 操作者本人拿通道时顺带拿回批准的临时密码，断线后可以直接重连。
+	// 操作者本人拿通道时顺带拿回批准的临时密码，断线后可以直接重连
 	response := sessionMessage(protocol.TypeSessionStatus, sessionRecord,
 		caller.ConnectionID == sessionRecord.OperatorConnectionID)
 	s.attachSessionDeviceInfo(&response)
@@ -221,7 +221,7 @@ func (s *Service) closeSessionRecord(sessionRecord *session.Session, reason stri
 	finishedTasks := s.tasks.FinishSession(closedSession.ID, task.StatusCancelled)
 	cancelledTransfers := s.finishSessionTransfers(closedSession.ID, transfer.StatusCancelled)
 	// Ask the device to stop local processes when the operator closed the
-	// session, and tell the operator when the device closed it.
+	// session, and tell the operator when the device closed it
 	if notifyDevice {
 		s.send(closedSession.DeviceConnectionID, protocol.Message{
 			Type:      protocol.TypeCloseSession,

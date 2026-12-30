@@ -81,7 +81,7 @@ class MainWindow final : public QMainWindow {
 public:
     MainWindow();
     ~MainWindow() override;
-    // 恢复并强制把主窗口带到前台（托盘/最小化/再次启动单实例唤起都走这里）。
+    // 恢复并强制把主窗口带到前台（托盘/最小化/再次启动单实例唤起都走这里）
     void showMainWindow();
     void setBeforeRestartCallback(std::function<void()> callback);
     void notifyAutoRestarted();
@@ -153,7 +153,7 @@ private:
     QHash<QString, QString> platformSessionByRequest;
     QHash<QString, QJsonObject> sessions;
     QHash<QString, QJsonObject> tasks;
-    // 截图推流：调度器 + 每会话序号/最近帧。
+    // 截图推流：调度器 + 每会话序号/最近帧
     yiuk::vision::PushScheduler pushScheduler;
     QTimer *pushTimer = nullptr;
     QThreadPool *pushPool = nullptr;
@@ -170,11 +170,11 @@ private:
 #endif
     // 每条执行中的命令对应一个运行器；运行器负责管理 QProcess 和临时脚本文件
     QHash<QString, PowerShellRunner *> commandRunners;
-    // 原生操作分发器：注册了哪些操作就上报哪些能力（见 platformlink.cpp 的注册 message）。
+    // 原生操作分发器：注册了哪些操作就上报哪些能力（见 platformlink.cpp 的注册 message）
     NativeOperationDispatcher *nativeOps = nullptr;
-    // 抓屏 / 视觉重操作的唯一入口：会话级互斥、最小间隔、快照与临时文件。
+    // 抓屏 / 视觉重操作的唯一入口：会话级互斥、最小间隔、快照与临时文件
     yiuk::vision::VisionService *vision = nullptr;
-    // 浏览器 CDP 受控后端：会话级端点与快照，所有页面操作走白名单原生操作。
+    // 浏览器 CDP 受控后端：会话级端点与快照，所有页面操作走白名单原生操作
     yiuk::browser::BrowserClient *browser = nullptr;
     QSet<QString> nativeRequestIds;
     QHash<QString, bool> activeFileDownloads;
@@ -204,7 +204,7 @@ private:
     QStatusBar *statusFooter = nullptr;
     QHash<QString, QString> notificationSessions;
     // 已弹出过"会话已过期"提示的会话：session_status 可能被平台反复推送，
-    // 只在第一次转为 expired 时给一次可见提示，避免每次刷新都重弹。
+    // 只在第一次转为 expired 时给一次可见提示，避免每次刷新都重弹
     QSet<QString> expiredNotifiedSessions;
     // 平台连接曾经可用时为 true，用于区分连接断开与尚未连接的初始状态
     bool platformWasConnected = false;
@@ -222,7 +222,7 @@ private:
     void buildMainUi(int initialPage);
     void rebuildUiForLanguage();
     bool hasOtherLiveSession(const QString &exceptId = QString()) const;
-    // 只判断会话是否满足本机并发限制，不保存或批准会话。
+    // 只判断会话是否满足本机并发限制，不保存或批准会话
     bool canAdmitPlatformSession(const QJsonObject &session) const;
     static QString loadOrCreateDeviceCode();
     QWidget *createSidebar();
@@ -274,26 +274,26 @@ private:
     void onPlatformCloseRequested(const QString &sessionId, const QString &code, const QString &message);
     void onPlatformCancelRequested(const QString &sessionId, const QString &requestId);
     // 原生操作（抓屏 / 鼠标 / 视觉定位）：由 NativeOperationDispatcher 在工作线程执行，
-    // 结果回到主线程后走 command_output + command_result 回给平台。
+    // 结果回到主线程后走 command_output + command_result 回给平台
     void onPlatformNativeRequested(const QString &sessionId, const QString &requestId, const QString &operation,
                                    const QJsonObject &arguments, int timeoutSeconds);
     void setupNativeOperations();
     void handleNativeWorkerStuck(const QString &reason, const QString &operation, int stuckCount);
     void prepareForRestart();
-    // 客户端主动推流截图：无需 UI 入口，随活动会话自动启停。
+    // 客户端主动推流截图：无需 UI 入口，随活动会话自动启停
     void setupScreenshotPush();
     void tickScreenshotPush();
     void onPushCaptureDone(const yiuk::vision::PushCaptureResult &result, bool ok);
     void notifyScreenshotPushDemand();
     void forgetScreenshotPushSession(const QString &sessionId);
-    // 原生操作 vision.find：文本 / 图像定位，返回最近截图的坐标与 screenshot_id。
+    // 原生操作 vision.find：文本 / 图像定位，返回最近截图的坐标与 screenshot_id
     QJsonObject runVisionFind(const QString &sessionId, const QJsonObject &arguments, const std::atomic_bool *cancelled);
     QJsonObject runVisionFindImage(const QString &sessionId, const QJsonObject &arguments,
                                    const std::atomic_bool *cancelled);
-    // 原生操作 vision.click_target：客户端内 find -> pick -> click 一笔事务。
+    // 原生操作 vision.click_target：客户端内 find -> pick -> click 一笔事务
     QJsonObject runVisionClickTarget(const QString &sessionId, const QJsonObject &arguments,
                                      const std::atomic_bool *cancelled);
-    // 原生操作 vision.save_template：从最近一帧的保留像素裁剪模板。
+    // 原生操作 vision.save_template：从最近一帧的保留像素裁剪模板
     QJsonObject runVisionSaveTemplate(const QString &sessionId, const QJsonObject &arguments,
                                       const std::atomic_bool *cancelled);
     void sendNativeEnvelope(const QString &sessionId, const QString &requestId, const QJsonObject &envelope);

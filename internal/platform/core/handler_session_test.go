@@ -182,7 +182,7 @@ func TestAutoApproveStillRejectsWrongTemporaryPassword(t *testing.T) {
 func TestRequestSessionAttachesDeviceHardwareInfo(t *testing.T) {
 	svc, link, deviceCaller, opCaller := newTestServiceWithAutoApprove(t, true)
 
-	// Refresh device registration with hardware summary (same password, offline first).
+	// Refresh device registration with hardware summary (same password, offline first)
 	svc.devices.ForceOffline("123456789")
 	deviceCaller.Role = RoleOperator
 	deviceCaller.DeviceID = ""

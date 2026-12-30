@@ -5,9 +5,9 @@ import (
 	"fmt"
 )
 
-// 设备推送截图的内部读取路径：screenshot(marks=false) 优先用平台缓存的最新帧，否则回退设备实时抓屏。
+// 设备推送截图的内部读取路径：screenshot(marks=false) 优先用平台缓存的最新帧，否则回退设备实时抓屏
 
-// PushedScreenshotMeta 是平台缓存中一张截图的元数据（不含像素）。
+// PushedScreenshotMeta 是平台缓存中一张截图的元数据（不含像素）
 type PushedScreenshotMeta struct {
 	FrameID      string `json:"frame_id"`
 	Sequence     uint64 `json:"sequence"`
@@ -34,7 +34,7 @@ func (m PushedScreenshotMeta) geometry() screenGeometry {
 	}
 }
 
-// PushedScreenshotSnapshot 是一次元数据查询的结果。
+// PushedScreenshotSnapshot 是一次元数据查询的结果
 type PushedScreenshotSnapshot struct {
 	Status string // available / no_frame
 	AgeMS  int64
@@ -42,16 +42,16 @@ type PushedScreenshotSnapshot struct {
 	Frame  *PushedScreenshotMeta
 }
 
-// PushedScreenshotFetcher 由能访问平台推送缓存的后端实现（平台客户端与本机桥）。
+// PushedScreenshotFetcher 由能访问平台推送缓存的后端实现（平台客户端与本机桥）
 type PushedScreenshotFetcher interface {
 	QueryPushedScreenshot(ctx context.Context, sessionID string) (PushedScreenshotSnapshot, error)
 	FetchPushedScreenshot(ctx context.Context, sessionID string) (PushedScreenshotMeta, []byte, error)
 }
 
-// tryPushedScreenshot 从平台推送缓存取当前最新帧。
+// tryPushedScreenshot 从平台推送缓存取当前最新帧
 //
 // 返回 fallback=true 表示当前没有可用帧，调用方应回退到设备实时抓屏；
-// 返回 err 表示请求或校验失败，必须原样上报。
+// 返回 err 表示请求或校验失败，必须原样上报
 func (c *Core) tryPushedScreenshot(ctx context.Context, sessionID string) (any, []Image, bool, error) {
 	fetcher, ok := c.backend.(PushedScreenshotFetcher)
 	if !ok {

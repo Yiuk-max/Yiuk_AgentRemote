@@ -40,7 +40,7 @@ func TestNewAcceptsPasswordLengthThePlatformAllows(t *testing.T) {
 }
 
 func TestNewFallsBackToDefaultPlayerPassword(t *testing.T) {
-	// 客户端设置只填服务器地址：platform-client.json 可以没有 player_password 字段。
+	// 客户端设置只填服务器地址：platform-client.json 可以没有 player_password 字段
 	client, err := New(Config{Address: "103.185.248.64:29564"})
 	if err != nil {
 		t.Fatalf("config with only address rejected: %v", err)

@@ -1,5 +1,5 @@
 // config 包定义了内存中平台服务器的配置
-// 平台服务器使用独立配置节，便于按部署隔离玩家密码、端口和限制。
+// 平台服务器使用独立配置节，便于按部署隔离玩家密码、端口和限制
 // YAML → 结构体（先铺默认值再覆盖）+ Validate + 派生 TTL 方法
 package config
 
@@ -29,12 +29,12 @@ type Config struct {
 
 	TLSCert string `yaml:"tls_cert"` //证书文件
 	TLSKey  string `yaml:"tls_key"`  //私钥文件
-	// 是否允许明文传输TCP.测试可以明文方便调试。生产环境应使用TLS。
+	// 是否允许明文传输TCP.测试可以明文方便调试。生产环境应使用TLS
 	AllowInsecure bool `yaml:"allow_insecure"`
-	// 本地模式：不带临时密码的 request_connection 也按已验证处理（仅限回环监听地址）。
+	// 本地模式：不带临时密码的 request_connection 也按已验证处理（仅限回环监听地址）
 	AutoApprove bool `yaml:"auto_approve"`
 
-	// 配置键沿用 player_password（已部署的 configs 不能因为改名而失效）。
+	// 配置键沿用 player_password（已部署的 configs 不能因为改名而失效）
 	OperatorPassword string `yaml:"player_password"`
 
 	MaxConnections       int `yaml:"max_connections"`         // 服务器最大连接数
@@ -67,23 +67,23 @@ type Config struct {
 	ObserverSlowClientBuf  int    `yaml:"slow_client_buffer"`         // 慢客户端缓冲区大小
 	LogFile                string `yaml:"log_file"`                   // 日志文件路径
 
-	// 客户端主动推流截图（只保留最新一帧于内存）。
+	// 客户端主动推流截图（只保留最新一帧于内存）
 	ScreenshotPushMaxFPS        int `yaml:"screenshot_push_max_fps"`         // 每会话最大接受帧率
 	ScreenshotPushMaxFrameBytes int `yaml:"screenshot_push_max_frame_bytes"` // 单帧编码后最大字节数
 	ScreenshotPushCacheBytes    int `yaml:"screenshot_push_cache_bytes"`     // 全局最新帧缓存+未完成帧预算
 	ScreenshotPushStaleAfterSec int `yaml:"screenshot_push_stale_after_sec"` // 超过该时间未收到帧/心跳标记 stale
 	ScreenshotPushChunkBytes    int `yaml:"screenshot_push_chunk_bytes"`     // 分块解码后大小上限
 
-	// 拆成两个进程后使用的内网 gRPC 地址（单进程模式不用）。
-	// 两个进程读同一份配置，各自只取自己那一侧的两项。
+	// 拆成两个进程后使用的内网 gRPC 地址（单进程模式不用）
+	// 两个进程读同一份配置，各自只取自己那一侧的两项
 	CoreGRPCListen    string `yaml:"core_grpc_listen"`    // core 进程：gRPC 监听，提供 Edge 服务
 	CoreGRPCAddr      string `yaml:"core_grpc_addr"`      // gateway 进程：连 core 的地址
 	GatewayGRPCListen string `yaml:"gateway_grpc_listen"` // gateway 进程：gRPC 监听，提供 Push 服务
 	GatewayGRPCAddr   string `yaml:"gateway_grpc_addr"`   // core 进程：连 gateway 的地址
 
-	// Redis 只记录"谁在哪"：网关存活、连接归属、设备路由。
+	// Redis 只记录"谁在哪"：网关存活、连接归属、设备路由
 	// 它不存 socket，也不存业务状态；键都带 TTL，重启 Redis 只会让路由失效，
-	// 不会让授权失效（授权仍由 core 判断）。
+	// 不会让授权失效（授权仍由 core 判断）
 	GatewayID     string `yaml:"gateway_id"`     // 网关身份，写进路由；同一套部署里不能重复
 	RedisAddr     string `yaml:"redis_addr"`     // Redis 地址
 	RedisPassword string `yaml:"redis_password"` // Redis 密码，空表示无密码
@@ -91,7 +91,7 @@ type Config struct {
 	RouteTTLSec   int    `yaml:"route_ttl_sec"`  // 路由键 TTL（秒），网关按 1/3 周期续期
 
 	// 终态记录保留策略。会话、任务、传输的记录都留在内存里供查询，
-	// 任务还带着输出分块（每条最多 max_output_bytes），所以必须回收。
+	// 任务还带着输出分块（每条最多 max_output_bytes），所以必须回收
 	TerminalRecordRetainSec   int `yaml:"terminal_record_retain_sec"`   // 终态任务/传输记录保留时长（秒）
 	TerminalOutputRetainBytes int `yaml:"terminal_output_retain_bytes"` // 保留的终态任务输出总字节上限
 }
@@ -146,16 +146,16 @@ func Default() Config {
 	}
 }
 
-// Load 读取并验证包含 `platform:` 部分的 YAML 文件。
+// Load 读取并验证包含 `platform:` 部分的 YAML 文件
 //
 // 默认值先铺满结构体，再让 YAML 覆盖：这样新增字段只需改 Default()，
-// 不会出现「加了字段但忘了在填充函数里补一行」的漏配。
+// 不会出现「加了字段但忘了在填充函数里补一行」的漏配
 func Load(path string) (Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, err
 	}
-	// 先解成节点，才能区分「没有 platform: 段」和「有但全是空值」。
+	// 先解成节点，才能区分「没有 platform: 段」和「有但全是空值」
 	var document yaml.Node
 	if err := yaml.Unmarshal(b, &document); err != nil {
 		return Config{}, fmt.Errorf("parse platform config: %w", err)
@@ -178,7 +178,7 @@ func Load(path string) (Config, error) {
 	return c, nil
 }
 
-// hasMappingKey 报告顶层文档里是否真的有这个键。
+// hasMappingKey 报告顶层文档里是否真的有这个键
 func hasMappingKey(document *yaml.Node, key string) bool {
 	root := document
 	if root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
@@ -280,7 +280,7 @@ func (c Config) Validate() error {
 		return errors.New("length limits must be positive")
 	}
 	// 原生操作的参数必须是帧预算的一部分：太小会让图像模板无法上传，
-	// 太大会让一帧 JSON 直接超过 max_frame_bytes。
+	// 太大会让一帧 JSON 直接超过 max_frame_bytes
 	if c.NativeArgumentMaxBytes < 1024 || c.NativeArgumentMaxBytes > c.MaxFrameBytes/2 {
 		return errors.New("native_argument_max_bytes must be between 1 KiB and half of max_frame_bytes")
 	}
@@ -362,7 +362,7 @@ func (c Config) TerminalRecordRetain() time.Duration {
 	return time.Duration(c.TerminalRecordRetainSec) * time.Second
 }
 
-// 截图推流缓存陈旧阈值。
+// 截图推流缓存陈旧阈值
 func (c Config) ScreenshotPushStaleAfter() time.Duration {
 	return time.Duration(c.ScreenshotPushStaleAfterSec) * time.Second
 }

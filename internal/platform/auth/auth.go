@@ -1,6 +1,6 @@
-// 玩家密码仅用于验证连接是否可以使用平台中继资源；它永远不会授予对设备的访问权限。
-// 设备访问始终需要单独的临时密码，并且在审批模式下，需要设备所有者的明确决定。
-// 认证使用常量时间比较，并按 IP 限流。
+// 玩家密码仅用于验证连接是否可以使用平台中继资源；它永远不会授予对设备的访问权限
+// 设备访问始终需要单独的临时密码，并且在审批模式下，需要设备所有者的明确决定
+// 认证使用常量时间比较，并按 IP 限流
 package auth
 
 import (
@@ -32,7 +32,7 @@ func New(password string, attemptsPerMinute int) *Authenticator {
 }
 
 // Authenticate 验证候选密码。在进行比较之前会先咨询速率限制器，这样无法通过反复失败
-// remote 是接入层看到的对端地址，仅用于按 IP 限流。
+// remote 是接入层看到的对端地址，仅用于按 IP 限流
 func (a *Authenticator) Authenticate(remote string, candidate string) error {
 	if a == nil {
 		return ErrBadPassword

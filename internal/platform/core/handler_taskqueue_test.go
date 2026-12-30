@@ -35,7 +35,7 @@ func TestQueuedTaskReportsQueuedAndExpiresCleanly(t *testing.T) {
 		t.Fatal("expected session_id from session_created")
 	}
 
-	// 第 1 个任务占满 maxTasksPerSession=1。
+	// 第 1 个任务占满 maxTasksPerSession=1
 	cmd1, _ := svc.codec.Encode(protocol.Message{
 		Version:        protocol.Version,
 		BusinessType:   protocol.BusinessAgentAssist,
@@ -49,7 +49,7 @@ func TestQueuedTaskReportsQueuedAndExpiresCleanly(t *testing.T) {
 		t.Fatalf("submit cmd1: %v", err)
 	}
 
-	// 第 2 个任务进入会话队列。
+	// 第 2 个任务进入会话队列
 	cmd2, _ := svc.codec.Encode(protocol.Message{
 		Version:        protocol.Version,
 		BusinessType:   protocol.BusinessAgentAssist,
@@ -63,7 +63,7 @@ func TestQueuedTaskReportsQueuedAndExpiresCleanly(t *testing.T) {
 		t.Fatalf("submit cmd2: %v", err)
 	}
 
-	// 排队期间查询 get_command_result 应返回 queued，而不是 TASK_NOT_FOUND。
+	// 排队期间查询 get_command_result 应返回 queued，而不是 TASK_NOT_FOUND
 	poll2, _ := svc.codec.Encode(protocol.Message{
 		Version:       protocol.Version,
 		BusinessType:  protocol.BusinessAgentAssist,
@@ -88,7 +88,7 @@ func TestQueuedTaskReportsQueuedAndExpiresCleanly(t *testing.T) {
 		t.Fatal("expected response for poll-queued-2")
 	}
 
-	// 把排队任务截止时间设为已过期并运行一次 janitor，验证超时通知且不会派发给设备。
+	// 把排队任务截止时间设为已过期并运行一次 janitor，验证超时通知且不会派发给设备
 	svc.taskQueueMu.Lock()
 	svc.taskQueue[sessionID][0].deadline = time.Now().Add(-time.Second)
 	svc.taskQueueMu.Unlock()

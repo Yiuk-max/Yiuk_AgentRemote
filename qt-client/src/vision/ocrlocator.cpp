@@ -8,8 +8,8 @@
 #include <algorithm>
 #include <cmath>
 
-// MinGW：这些 WinRT 头可以编译（probe_winrt_ocr 已验证），但 winrt/*.h 不行。
-// WIN32_LEAN_AND_MEAN / NOMINMAX 已由 target_compile_definitions 给出，这里只兜底。
+// MinGW：这些 WinRT 头可以编译（probe_winrt_ocr 已验证），但 winrt/*.h 不行
+// WIN32_LEAN_AND_MEAN / NOMINMAX 已由 target_compile_definitions 给出，这里只兜底
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -47,7 +47,7 @@ IBufferFactory : public IInspectable {
     virtual HRESULT STDMETHODCALLTYPE Create(UINT32 capacity, IInspectable **value) = 0;
 };
 
-// IVectorView<T>：只用到 GetAt 与 get_Size，声明到 get_Size 为止。
+// IVectorView<T>：只用到 GetAt 与 get_Size，声明到 get_Size 为止
 template <class T>
 struct IVectorViewAbi : IInspectable {
    public:
@@ -55,8 +55,8 @@ struct IVectorViewAbi : IInspectable {
     virtual HRESULT STDMETHODCALLTYPE get_Size(UINT32 *value) = 0;
 };
 
-// IAsyncOperation<T>：put_Completed / get_Completed / GetResults。
-// 状态轮询走 IAsyncInfo，所以这里不实现 Completed 回调对象。
+// IAsyncOperation<T>：put_Completed / get_Completed / GetResults
+// 状态轮询走 IAsyncInfo，所以这里不实现 Completed 回调对象
 template <class T>
 struct IAsyncOperationAbi : IInspectable {
    public:
@@ -122,7 +122,7 @@ IOcrEngineStaticsAbi : public IInspectable {
     virtual HRESULT STDMETHODCALLTYPE TryCreateFromUserProfileLanguages(IOcrEngineAbi **value) = 0;
 };
 
-// ISoftwareBitmapStatics：只用到 CreateCopyFromBuffer（第 4 个自有方法）。
+// ISoftwareBitmapStatics：只用到 CreateCopyFromBuffer（第 4 个自有方法）
 MIDL_INTERFACE("df0385db-672f-4a9d-806e-c2442f343e86")
 ISoftwareBitmapStaticsAbi : public IInspectable {
    public:
@@ -148,17 +148,17 @@ const GUID kIID_AsyncInfo = {0x00000036, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00
 const GUID kIID_BufferByteAccess = {0x905a0fef, 0xbc53, 0x11df,
                                     {0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda}};
 
-// BitmapPixelFormat_Bgra8 = 87；IAsyncInfo 状态：0 = Started，1 = Completed。
+// BitmapPixelFormat_Bgra8 = 87；IAsyncInfo 状态：0 = Started，1 = Completed
 constexpr int kBitmapPixelFormatBgra8 = 87;
 constexpr int kAsyncStarted = 0;
 constexpr int kAsyncCompleted = 1;
-// 单次识别的硬上限：正常 2560x1600 全屏 200–400ms，超过这个就判定为卡住而不是慢。
+// 单次识别的硬上限：正常 2560x1600 全屏 200–400ms，超过这个就判定为卡住而不是慢
 constexpr int kRecognizeTimeoutMs = 8000;
 
 struct RoScope {
     HRESULT result = RoInitialize(RO_INIT_MULTITHREADED);
     // 线程已经用别的 apartment 初始化过 COM 时 RoInitialize 会失败，但 WinRT 仍可用；
-    // 只在自己初始化成功时才配对 RoUninitialize。
+    // 只在自己初始化成功时才配对 RoUninitialize
     bool owns = SUCCEEDED(result);
     bool usable() const { return owns || result == RPC_E_CHANGED_MODE; }
     ~RoScope() {
@@ -203,8 +203,8 @@ bool containsCjk(const QString &text) {
     return false;
 }
 
-// 走 vtable 取 IBuffer::put_Length（IBuffer 的第 3 个自有方法，索引 8）。
-// Create() 只设置 Capacity，而 CreateCopyFromBuffer 依据 Length 取数据。
+// 走 vtable 取 IBuffer::put_Length（IBuffer 的第 3 个自有方法，索引 8）
+// Create() 只设置 Capacity，而 CreateCopyFromBuffer 依据 Length 取数据
 HRESULT putBufferLength(IInspectable *buffer, UINT32 length) {
     void **vtable = *reinterpret_cast<void ***>(buffer);
     using PutLengthFn = HRESULT(STDMETHODCALLTYPE *)(void *, UINT32);
@@ -212,7 +212,7 @@ HRESULT putBufferLength(IInspectable *buffer, UINT32 length) {
     return putLength(buffer, length);
 }
 
-// 把 QImage 包装成 SoftwareBitmap(Bgra8)。失败时写 error。
+// 把 QImage 包装成 SoftwareBitmap(Bgra8)。失败时写 error
 IInspectable *softwareBitmapFrom(const QImage &image, QString *error) {
     const QImage frame = image.convertToFormat(QImage::Format_ARGB32);
     if (frame.isNull()) {
@@ -222,7 +222,7 @@ IInspectable *softwareBitmapFrom(const QImage &image, QString *error) {
     const int width = frame.width();
     const int height = frame.height();
     const int rowBytes = width * 4;
-    // SoftwareBitmap 要连续内存：QImage 每行可能带对齐填充，逐行拷过去。
+    // SoftwareBitmap 要连续内存：QImage 每行可能带对齐填充，逐行拷过去
     QByteArray pixels(static_cast<int>(qsizetype(rowBytes) * height), '\0');
     for (int y = 0; y < height; ++y)
         memcpy(pixels.data() + qsizetype(y) * rowBytes, frame.constScanLine(y), size_t(rowBytes));
@@ -286,7 +286,7 @@ IInspectable *softwareBitmapFrom(const QImage &image, QString *error) {
     return bitmap;
 }
 
-// 按查询文本挑识别语言：含 CJK 时优先中文/日文/韩文引擎，否则用用户配置。
+// 按查询文本挑识别语言：含 CJK 时优先中文/日文/韩文引擎，否则用用户配置
 IOcrEngineAbi *createEngine(IOcrEngineStaticsAbi *statics, const QString &text, QString *language,
                             QString *error) {
     const bool wantsCjk = containsCjk(text);
@@ -332,7 +332,7 @@ IOcrEngineAbi *createEngine(IOcrEngineStaticsAbi *statics, const QString &text, 
     return engine;
 }
 
-// 从识别结果里读出行与词。
+// 从识别结果里读出行与词
 void collectLines(IOcrResultAbi *result, OcrOutcome *outcome) {
     IVectorViewAbi<IOcrLineAbi> *lines = nullptr;
     if (FAILED(result->get_Lines(&lines)) || lines == nullptr) return;
@@ -362,7 +362,7 @@ void collectLines(IOcrResultAbi *result, OcrOutcome *outcome) {
                 }
                 AbiRect box{};
                 if (SUCCEEDED(word->get_BoundingRect(&box))) {
-                    // OCR 的框是浮点像素：向外取整，避免把边缘像素漏在框外。
+                    // OCR 的框是浮点像素：向外取整，避免把边缘像素漏在框外
                     const int left = int(std::floor(box.X));
                     const int top = int(std::floor(box.Y));
                     const int right = int(std::ceil(box.X + box.Width));
@@ -487,7 +487,7 @@ void matchOcrText(const OcrOutcome &outcome, const TextQuery &query, const QRect
     const QString needle = normalizeText(query.text);
     if (needle.isEmpty()) return;
     const bool exact = query.match.compare(QLatin1String("exact"), Qt::CaseInsensitive) == 0;
-    // 一个目标最多跨 8 个 OCR 词：再长的“短语”更像是整行，交给整行匹配。
+    // 一个目标最多跨 8 个 OCR 词：再长的“短语”更像是整行，交给整行匹配
     constexpr int kMaxWordsPerWindow = 8;
 
     QVector<TextMatch> found;
@@ -510,11 +510,11 @@ void matchOcrText(const OcrOutcome &outcome, const TextQuery &query, const QRect
                     match.source = QStringLiteral("ocr");
                     match.score = isExact ? 1.0 : 0.9;
                     found.append(match);
-                    // 精确命中已经是最紧的窗口，不用再往后加词。
+                    // 精确命中已经是最紧的窗口，不用再往后加词
                     if (isExact) break;
                     continue;
                 }
-                // 归一化后已经比目标长出很多，再往后加词只会更不匹配。
+                // 归一化后已经比目标长出很多，再往后加词只会更不匹配
                 if (window.size() > needle.size() + 8) break;
             }
         }
@@ -528,7 +528,7 @@ void matchOcrText(const OcrOutcome &outcome, const TextQuery &query, const QRect
         found = inside;
     }
 
-    // 同分时先给框小的（词窗口比整行更接近“那个按钮”），再按阅读顺序。
+    // 同分时先给框小的（词窗口比整行更接近“那个按钮”），再按阅读顺序
     std::stable_sort(found.begin(), found.end(), [](const TextMatch &a, const TextMatch &b) {
         if (a.score != b.score) return a.score > b.score;
         const qint64 areaA = qint64(a.rect.width()) * a.rect.height();
@@ -538,7 +538,7 @@ void matchOcrText(const OcrOutcome &outcome, const TextQuery &query, const QRect
         return a.rect.left() < b.rect.left();
     });
 
-    // 去重：一个框有 ≥60% 面积被已保留的框盖住，就认为它是同一个目标。
+    // 去重：一个框有 ≥60% 面积被已保留的框盖住，就认为它是同一个目标
     QVector<TextMatch> kept;
     for (const TextMatch &match : found) {
         bool duplicate = false;

@@ -43,7 +43,7 @@ type client struct {
 
 func main() {
 	// 为了在秒级完成“释放 → reclaim”演示，把两个真实部署里是 600/86400 的
-	// 配置压到最小；注册限流也压到 4，便于触发一次 RATE_LIMITED。
+	// 配置压到最小；注册限流也压到 4，便于触发一次 RATE_LIMITED
 	cfg := config.Default()
 	cfg.AllowInsecure = true
 	cfg.OperatorPassword = playerPassword

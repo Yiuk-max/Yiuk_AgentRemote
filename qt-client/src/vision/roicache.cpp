@@ -6,7 +6,7 @@ namespace yiuk::vision {
 
 namespace {
 
-// 模板像素的摘要：按行读，避开 QImage 每行的对齐填充（不能直接 hash bits()）。
+// 模板像素的摘要：按行读，避开 QImage 每行的对齐填充（不能直接 hash bits()）
 QByteArray needleDigest(const QImage &needle) {
     QCryptographicHash hash(QCryptographicHash::Sha1);
     hash.addData(QByteArray::number(needle.width()));
@@ -29,7 +29,7 @@ QString RoiCache::imageKey(const QImage &needle, const TemplateOptions &options,
     hash.addData(options.edge ? "edge-v1" : "gray-v1");
     hash.addData(QByteArray::number(options.region.x()) + ',' + QByteArray::number(options.region.y()) + ',' +
                  QByteArray::number(options.region.width()) + ',' + QByteArray::number(options.region.height()));
-    // 模板像素真的参与摘要：换了一张长得不一样的模板不能命中旧位置。
+    // 模板像素真的参与摘要：换了一张长得不一样的模板不能命中旧位置
     hash.addData(needleDigest(gray));
     return QString::fromLatin1(hash.result().toHex());
 }
@@ -53,7 +53,7 @@ QRect RoiCache::lookup(const QString &key, qint64 nowMs) const {
 void RoiCache::store(const QString &key, const QRect &rect, qint64 nowMs) {
     if (key.isEmpty() || rect.isNull()) return;
     QMutexLocker locker(&mutex_);
-    // 条目有界：满了先清理过期项，仍满就丢最早写入的那条（sequence 最小）。
+    // 条目有界：满了先清理过期项，仍满就丢最早写入的那条（sequence 最小）
     if (entries_.size() >= kMaxEntries) {
         for (auto it = entries_.begin(); it != entries_.end();) {
             if (it->expiresAtMs <= nowMs)

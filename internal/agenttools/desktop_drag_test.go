@@ -8,9 +8,9 @@ import (
 )
 
 // drag：原生拖动（按住左键 -> 移动 -> 抬起）。前台断言（expect_window_title /
-// expect_foreground_change）的接线用 dragForegroundCore + 表驱动覆盖，不再每例重复几十行 setup。
+// expect_foreground_change）的接线用 dragForegroundCore + 表驱动覆盖，不再每例重复几十行 setup
 
-// 前台断言用例共用的成功回执。
+// 前台断言用例共用的成功回执
 const (
 	dragOkEnvelope       = `{"from":[100,200],"to":[300,400],"screen_from":[163,326],"screen_to":[490,653],"duration_ms":800,"hold_ms":120,"released":true}`
 	dragVerifiedEnvelope = `{"from":[100,200],"to":[300,400],"screen_from":[163,326],"screen_to":[490,653],"duration_ms":800,"hold_ms":120,"released":true,"foreground_verified":true,"foreground_changed":true,"foreground_title":"记事本","foreground_after":"无标题 - 记事本"}`
@@ -62,14 +62,14 @@ func TestDragUsesNativeChannel(t *testing.T) {
 	if data["duration_ms"] != 800 || data["hold_ms"] != 120 {
 		t.Fatalf("timings missing from the result: %#v", data)
 	}
-	// 坐标必须回显截图坐标与物理坐标两套，agent 才能自己核对。
+	// 坐标必须回显截图坐标与物理坐标两套，agent 才能自己核对
 	if from, ok := data["from"].([]int); !ok || len(from) != 2 {
 		t.Fatalf("from missing: %#v", data["from"])
 	}
 	if screenFrom, ok := data["screen_from"].([]int); !ok || len(screenFrom) != 2 {
 		t.Fatalf("screen_from missing: %#v", data["screen_from"])
 	}
-	// T-25：drag 结果同样带统一坐标空间标注（1568/3840 → scale=0.4083）。
+	// T-25：drag 结果同样带统一坐标空间标注（1568/3840 → scale=0.4083）
 	if data["scale"] != 0.4083 || data["coordinate_space"] != "screenshot" {
 		t.Fatalf("coordinate fields missing from drag result: scale=%#v space=%#v", data["scale"], data["coordinate_space"])
 	}
@@ -107,7 +107,7 @@ func TestDragRejectsBadArgumentsAndMissingRelease(t *testing.T) {
 		if operation == nativeScreenshotOperation {
 			return captureEnvelope(), nil
 		}
-		// 设备说拖动跑完了，但没确认抬起：不能报成功。
+		// 设备说拖动跑完了，但没确认抬起：不能报成功
 		return json.RawMessage(`{"from":[1,2],"to":[3,4],"duration_ms":400,"hold_ms":50,"released":false}`), nil
 	}
 	core := NewCore(backend)
@@ -130,7 +130,7 @@ func TestDragRejectsBadArgumentsAndMissingRelease(t *testing.T) {
 		t.Fatalf("got %#v, want DRAG_NOT_RELEASED", notReleased)
 	}
 
-	// 没有截图就不能拖：坐标基准必须先建立（过期 id 是 STALE_SCREENSHOT，另一条路径）。
+	// 没有截图就不能拖：坐标基准必须先建立（过期 id 是 STALE_SCREENSHOT，另一条路径）
 	fresh := NewCore(backend)
 	missing := fresh.Call(context.Background(), Drag, json.RawMessage(`{"session_id":"s2","from":[1,2],"to":[3,4]}`))
 	if missing.OK || missing.Code != "SCREENSHOT_REQUIRED" {
@@ -171,7 +171,7 @@ func TestMoveMouseForwardsDuration(t *testing.T) {
 	}
 }
 
-// dragForegroundCore 直接登记一张截图并让 nativeImpl 只处理 input.drag（不真的抓屏）。
+// dragForegroundCore 直接登记一张截图并让 nativeImpl 只处理 input.drag（不真的抓屏）
 func dragForegroundCore(t *testing.T, impl func(operation string, arguments json.RawMessage) (json.RawMessage, error)) (*Core, *nativeBackend) {
 	t.Helper()
 	backend := nativeBackendWithImage(t)
@@ -185,7 +185,7 @@ func dragForegroundCore(t *testing.T, impl func(operation string, arguments json
 	return core, backend
 }
 
-// TestDragGuardRejectedAtCatalog：非法 guard 在 catalog 校验即拒，不触达 native。
+// TestDragGuardRejectedAtCatalog：非法 guard 在 catalog 校验即拒，不触达 native
 func TestDragGuardRejectedAtCatalog(t *testing.T) {
 	longTitle := strings.Repeat("a", 201)
 	cases := []struct{ name, field string }{
@@ -214,7 +214,7 @@ func TestDragGuardRejectedAtCatalog(t *testing.T) {
 	}
 }
 
-// TestDragGuardForwarding：title trim / change=true 精确下发，false/省略不新增参数。
+// TestDragGuardForwarding：title trim / change=true 精确下发，false/省略不新增参数
 func TestDragGuardForwarding(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -261,7 +261,7 @@ func TestDragGuardForwarding(t *testing.T) {
 }
 
 // TestDragGuardFailsClosed：foreground_verified 缺失/false、change 回执缺失都失败封闭，
-// 区分 true / false / absent，不把旧客户端静默忽略当通过。
+// 区分 true / false / absent，不把旧客户端静默忽略当通过
 func TestDragGuardFailsClosed(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -292,7 +292,7 @@ func TestDragGuardFailsClosed(t *testing.T) {
 }
 
 // TestDragGuardChangeResult：change=true 回执 false→verified=false、true→verified=true，
-// 并保留操作前非空标题（抓 Go 缺字段）与操作后标题。
+// 并保留操作前非空标题（抓 Go 缺字段）与操作后标题
 func TestDragGuardChangeResult(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -327,7 +327,7 @@ func TestDragGuardChangeResult(t *testing.T) {
 	}
 }
 
-// TestDragGuardMismatchPreservesData：FOREGROUND_MISMATCH 的 code/hint/data 原样透传，无脚本回退。
+// TestDragGuardMismatchPreservesData：FOREGROUND_MISMATCH 的 code/hint/data 原样透传，无脚本回退
 func TestDragGuardMismatchPreservesData(t *testing.T) {
 	core, backend := dragForegroundCore(t, func(operation string, _ json.RawMessage) (json.RawMessage, error) {
 		if operation != nativeDragOperation {
@@ -354,7 +354,7 @@ func TestDragGuardMismatchPreservesData(t *testing.T) {
 	}
 }
 
-// TestDragGuardTitleOnly：仅 title guard 成功时不强要 change 回执，也不回 change 字段。
+// TestDragGuardTitleOnly：仅 title guard 成功时不强要 change 回执，也不回 change 字段
 func TestDragGuardTitleOnly(t *testing.T) {
 	core, _ := dragForegroundCore(t, func(string, json.RawMessage) (json.RawMessage, error) {
 		return json.RawMessage(`{"from":[100,200],"to":[300,400],"screen_from":[163,326],"screen_to":[490,653],"duration_ms":800,"hold_ms":120,"released":true,"foreground_verified":true}`), nil

@@ -1,6 +1,6 @@
-// Package registry 用 Redis 记录"谁在哪"：网关存活、连接归属、设备路由。
+// Package registry 用 Redis 记录"谁在哪"：网关存活、连接归属、设备路由
 //
-// 它只解决寻址，不授予任何操作权：会话是否有效、命令是否允许，仍由 core 判断。
+// 它只解决寻址，不授予任何操作权：会话是否有效、命令是否允许，仍由 core 判断
 // 所有键都带 TTL：
 //
 //	agentremote:gateway:<gateway_id>      → "<instance_id> <push_addr>"
@@ -22,13 +22,13 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// ErrNotFound 表示这条路由不存在或已经过期。
+// ErrNotFound 表示这条路由不存在或已经过期
 var ErrNotFound = errors.New("registry: route not found")
 
-// defaultPrefix 是键前缀，便于和同一个 Redis 里的其它数据分开。
+// defaultPrefix 是键前缀，便于和同一个 Redis 里的其它数据分开
 const defaultPrefix = "agentremote:"
 
-// compareAndDelete 只在值仍然属于自己时才删，避免旧连接的迟到清理删掉新路由。
+// compareAndDelete 只在值仍然属于自己时才删，避免旧连接的迟到清理删掉新路由
 var compareAndDelete = redis.NewScript(`
 if redis.call('GET', KEYS[1]) == ARGV[1] then
 	return redis.call('DEL', KEYS[1])
@@ -36,7 +36,7 @@ end
 return 0
 `)
 
-// Registry 是 Redis 路由表的读写入口。零值不可用，请用 Open / New。
+// Registry 是 Redis 路由表的读写入口。零值不可用，请用 Open / New
 type Registry struct {
 	client redis.UniversalClient
 	ttl    time.Duration
@@ -73,7 +73,7 @@ func Open(options Options) *Registry {
 	}
 }
 
-// New 用已有客户端构造，供测试注入。
+// New 用已有客户端构造，供测试注入
 func New(client redis.UniversalClient, ttl time.Duration, prefix string) *Registry {
 	if ttl <= 0 {
 		ttl = 30 * time.Second
@@ -84,7 +84,7 @@ func New(client redis.UniversalClient, ttl time.Duration, prefix string) *Regist
 	return &Registry{client: client, ttl: ttl, prefix: prefix}
 }
 
-// Close 关闭底层连接。
+// Close 关闭底层连接
 func (r *Registry) Close() error {
 	if r == nil || r.client == nil {
 		return nil
@@ -92,7 +92,7 @@ func (r *Registry) Close() error {
 	return r.client.Close()
 }
 
-// Ping 检查 Redis 是否可用。
+// Ping 检查 Redis 是否可用
 func (r *Registry) Ping(ctx context.Context) error {
 	if r == nil || r.client == nil {
 		return errors.New("registry: not configured")
@@ -115,7 +115,7 @@ func (r *Registry) deviceKey(deviceID string) string { //查找设备的键名
 
 // ---------------------------------------------
 
-// RegisterGateway 登记本网关的 push 地址与本次启动标识，并续期。
+// RegisterGateway 登记本网关的 push 地址与本次启动标识，并续期
 func (r *Registry) RegisterGateway(ctx context.Context, gatewayID, instanceID, pushAddr string) error {
 	if r == nil || r.client == nil {
 		return errors.New("registry: not configured")
@@ -123,7 +123,7 @@ func (r *Registry) RegisterGateway(ctx context.Context, gatewayID, instanceID, p
 	return r.client.Set(ctx, r.gatewayKey(gatewayID), instanceID+" "+pushAddr, r.ttl).Err()
 }
 
-// PutConn 登记一条连接属于哪个网关。
+// PutConn 登记一条连接属于哪个网关
 func (r *Registry) PutConn(ctx context.Context, connectionID, gatewayID, instanceID string) error {
 	if r == nil || r.client == nil {
 		return errors.New("registry: not configured")
@@ -131,7 +131,7 @@ func (r *Registry) PutConn(ctx context.Context, connectionID, gatewayID, instanc
 	return r.client.Set(ctx, r.connKey(connectionID), gatewayID+" "+instanceID, r.ttl).Err()
 }
 
-// DropConn 删除连接归属，只在本网关仍是这条路由的主人时才删。
+// DropConn 删除连接归属，只在本网关仍是这条路由的主人时才删
 func (r *Registry) DropConn(ctx context.Context, connectionID, gatewayID, instanceID string) error {
 	if r == nil || r.client == nil {
 		return nil
@@ -139,7 +139,7 @@ func (r *Registry) DropConn(ctx context.Context, connectionID, gatewayID, instan
 	return compareAndDelete.Run(ctx, r.client, []string{r.connKey(connectionID)}, gatewayID+" "+instanceID).Err()
 }
 
-// PutDevice 登记设备路由。<conn_id> 是设备当前连接，供跨网关寻址。
+// PutDevice 登记设备路由。<conn_id> 是设备当前连接，供跨网关寻址
 func (r *Registry) PutDevice(ctx context.Context, deviceID, connectionID, gatewayID, instanceID string) error {
 	if r == nil || r.client == nil {
 		return errors.New("registry: not configured")
@@ -147,7 +147,7 @@ func (r *Registry) PutDevice(ctx context.Context, deviceID, connectionID, gatewa
 	return r.client.Set(ctx, r.deviceKey(deviceID), connectionID+" "+gatewayID+" "+instanceID, r.ttl).Err()
 }
 
-// DropDevice 删除设备路由，同样只在仍属于自己时才删。
+// DropDevice 删除设备路由，同样只在仍属于自己时才删
 func (r *Registry) DropDevice(ctx context.Context, deviceID, connectionID, gatewayID, instanceID string) error {
 	if r == nil || r.client == nil {
 		return nil
@@ -155,7 +155,7 @@ func (r *Registry) DropDevice(ctx context.Context, deviceID, connectionID, gatew
 	return compareAndDelete.Run(ctx, r.client, []string{r.deviceKey(deviceID)}, connectionID+" "+gatewayID+" "+instanceID).Err()
 }
 
-// RenewConns 一次性续期本节点名下的连接路由。
+// RenewConns 一次性续期本节点名下的连接路由
 func (r *Registry) RenewConns(ctx context.Context, gatewayID, instanceID string, connectionIDs []string) error {
 	if r == nil || r.client == nil || len(connectionIDs) == 0 {
 		return nil
@@ -169,12 +169,12 @@ func (r *Registry) RenewConns(ctx context.Context, gatewayID, instanceID string,
 	return err
 }
 
-// RenewDevices 一次性续期本节点名下的设备路由（route:device:<device_id>）。
+// RenewDevices 一次性续期本节点名下的设备路由（route:device:<device_id>）
 //
 // 设备路由和连接路由一样带 TTL，必须跟着连接一起续期：只续 route:conn 的话，
 // 设备一直在线、TTL 一到 route:device 就消失，多网关部署下 core 按设备找网关
-// 会查不到（单网关侥幸被配置里的兜底地址掩住）。
-// connectionByDevice 是「设备 ID → 连接 ID」。
+// 会查不到（单网关侥幸被配置里的兜底地址掩住）
+// connectionByDevice 是「设备 ID → 连接 ID」
 func (r *Registry) RenewDevices(ctx context.Context, gatewayID, instanceID string, connectionByDevice map[string]string) error {
 	if r == nil || r.client == nil || len(connectionByDevice) == 0 {
 		return nil
@@ -191,13 +191,13 @@ func (r *Registry) RenewDevices(ctx context.Context, gatewayID, instanceID strin
 	return err
 }
 
-// ConnRoute 是一条连接的路由结果。
+// ConnRoute 是一条连接的路由结果
 type ConnRoute struct {
-	GatewayID  string // GatewayID 是连接归属的网关 ID。
-	InstanceID string // InstanceID 是网关本次启动的唯一标识，网关重启后会变。
+	GatewayID  string // GatewayID 是连接归属的网关 ID
+	InstanceID string // InstanceID 是网关本次启动的唯一标识，网关重启后会变
 }
 
-// ResolveConn 查一条连接属于哪个网关。路由不存在时返回 ErrNotFound。
+// ResolveConn 查一条连接属于哪个网关。路由不存在时返回 ErrNotFound
 func (r *Registry) ResolveConn(ctx context.Context, connectionID string) (ConnRoute, error) {
 	if r == nil || r.client == nil {
 		return ConnRoute{}, errors.New("registry: not configured")
@@ -216,13 +216,13 @@ func (r *Registry) ResolveConn(ctx context.Context, connectionID string) (ConnRo
 	return ConnRoute{GatewayID: fields[0], InstanceID: fields[1]}, nil
 }
 
-// GatewayRoute 是一个网关的存活信息。
+// GatewayRoute 是一个网关的存活信息
 type GatewayRoute struct {
-	InstanceID string // InstanceID 是网关本次启动的唯一标识，网关重启后会变。
-	PushAddr   string // PushAddr 是网关的推送地址。
+	InstanceID string // InstanceID 是网关本次启动的唯一标识，网关重启后会变
+	PushAddr   string // PushAddr 是网关的推送地址
 }
 
-// ResolveGateway 查网关当前这次启动的 push 地址。网关已经退出时返回 ErrNotFound。
+// ResolveGateway 查网关当前这次启动的 push 地址。网关已经退出时返回 ErrNotFound
 func (r *Registry) ResolveGateway(ctx context.Context, gatewayID string) (GatewayRoute, error) {
 	if r == nil || r.client == nil {
 		return GatewayRoute{}, errors.New("registry: not configured")
@@ -241,14 +241,14 @@ func (r *Registry) ResolveGateway(ctx context.Context, gatewayID string) (Gatewa
 	return GatewayRoute{InstanceID: fields[0], PushAddr: fields[1]}, nil
 }
 
-// DeviceRoute 是一个设备的路由结果。
+// DeviceRoute 是一个设备的路由结果
 type DeviceRoute struct {
-	ConnectionID string // ConnectionID 是设备当前连接的 ID。
-	GatewayID    string // GatewayID 是设备当前连接归属的网关 ID。
-	InstanceID   string // InstanceID 是网关本次启动的唯一标识，网关重启后会变。
+	ConnectionID string // ConnectionID 是设备当前连接的 ID
+	GatewayID    string // GatewayID 是设备当前连接归属的网关 ID
+	InstanceID   string // InstanceID 是网关本次启动的唯一标识，网关重启后会变
 }
 
-// ResolveDevice 查一个设备当前连在哪个连接、哪个网关上（P3 跨网关寻址用）。
+// ResolveDevice 查一个设备当前连在哪个连接、哪个网关上（P3 跨网关寻址用）
 func (r *Registry) ResolveDevice(ctx context.Context, deviceID string) (DeviceRoute, error) {
 	if r == nil || r.client == nil {
 		return DeviceRoute{}, errors.New("registry: not configured")

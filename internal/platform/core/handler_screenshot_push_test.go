@@ -123,7 +123,7 @@ func TestScreenshotPushEndToEnd(t *testing.T) {
 	if len(rejected) != 0 {
 		t.Fatalf("unexpected rejection on begin: %#v", rejected)
 	}
-	// 分两块发送：第一块 eof=false，第二块 eof=true。
+	// 分两块发送：第一块 eof=false，第二块 eof=true
 	mid := len(data) / 2
 	sendDeviceFrame(t, svc, deviceCaller, link, protocol.Message{
 		Version: protocol.Version, Type: protocol.TypeScreenFrameChunk, SessionID: sessionID,
@@ -136,7 +136,7 @@ func TestScreenshotPushEndToEnd(t *testing.T) {
 	if len(rejected) != 0 {
 		t.Fatalf("unexpected rejection on chunk: %#v", rejected)
 	}
-	// 操作者查询元数据。
+	// 操作者查询元数据
 	queried := sendOperatorFrame(t, svc, opCaller, link, protocol.Message{
 		Version: protocol.Version, Type: protocol.TypeGetPushedScreenshot,
 		SessionID: sessionID, CorrelationID: "q1",
@@ -152,7 +152,7 @@ func TestScreenshotPushEndToEnd(t *testing.T) {
 		statusMsg.Screenshot.ScreenLeft != -1920 {
 		t.Fatalf("unexpected query response: %#v", statusMsg)
 	}
-	// 操作者从平台内存取图。
+	// 操作者从平台内存取图
 	fetched := sendOperatorFrame(t, svc, opCaller, link, protocol.Message{
 		Version: protocol.Version, Type: protocol.TypeFetchPushedScreenshot,
 		SessionID: sessionID, RequestID: "fetch-1", CorrelationID: "f1",
@@ -179,7 +179,7 @@ func TestScreenshotPushEndToEnd(t *testing.T) {
 	if string(chunks) != string(data) {
 		t.Fatalf("fetched bytes mismatch: %q", chunks)
 	}
-	// 关闭会话后缓存立即清空。
+	// 关闭会话后缓存立即清空
 	sendOperatorFrame(t, svc, opCaller, link, protocol.Message{
 		Version: protocol.Version, Type: protocol.TypeCloseSession, SessionID: sessionID, CorrelationID: "c1",
 	})
@@ -200,7 +200,7 @@ func TestScreenshotPushEndToEnd(t *testing.T) {
 
 func TestScreenshotPushRejectsInvalidAndUnauthorized(t *testing.T) {
 	svc, link, deviceCaller, opCaller, sessionID := newScreenshotPushService(t)
-	// 操作者不能冒充设备推送。
+	// 操作者不能冒充设备推送
 	replies := sendOperatorFrame(t, svc, opCaller, link, protocol.Message{
 		Version: protocol.Version, Type: protocol.TypeScreenFrameBegin, SessionID: sessionID,
 		Screenshot: &protocol.ScreenshotFrame{FrameID: "abcdef012345", Sequence: 1},
@@ -208,7 +208,7 @@ func TestScreenshotPushRejectsInvalidAndUnauthorized(t *testing.T) {
 	if len(replies) == 0 || replies[0].Type != protocol.TypeScreenFrameRejected || replies[0].Code != "NOT_DEVICE" {
 		t.Fatalf("operator push should be rejected: %#v", replies)
 	}
-	// 设备推送到不存在的会话：拒绝帧，不是致命错误。
+	// 设备推送到不存在的会话：拒绝帧，不是致命错误
 	replies = sendDeviceFrame(t, svc, deviceCaller, link, protocol.Message{
 		Version: protocol.Version, Type: protocol.TypeScreenFrameBegin, SessionID: "missing-session",
 		Screenshot: &protocol.ScreenshotFrame{FrameID: "abcdef012345", Sequence: 1},
@@ -216,7 +216,7 @@ func TestScreenshotPushRejectsInvalidAndUnauthorized(t *testing.T) {
 	if len(replies) == 0 || replies[0].Type != protocol.TypeScreenFrameRejected || replies[0].Code != "SESSION_NOT_FOUND" {
 		t.Fatalf("unknown session push should be rejected: %#v", replies)
 	}
-	// 元数据非法（大写 FrameID）。
+	// 元数据非法（大写 FrameID）
 	replies = sendDeviceFrame(t, svc, deviceCaller, link, protocol.Message{
 		Version: protocol.Version, Type: protocol.TypeScreenFrameBegin, SessionID: sessionID,
 		Screenshot: &protocol.ScreenshotFrame{FrameID: "ABCDEF012345", Sequence: 1, Format: "jpeg",
@@ -226,7 +226,7 @@ func TestScreenshotPushRejectsInvalidAndUnauthorized(t *testing.T) {
 	if len(replies) == 0 || replies[0].Type != protocol.TypeScreenFrameRejected || replies[0].Code != "INVALID_ARGUMENT" {
 		t.Fatalf("invalid frame metadata should be rejected: %#v", replies)
 	}
-	// 校验和错误：拒绝且不产生缓存帧。
+	// 校验和错误：拒绝且不产生缓存帧
 	data := []byte("abcdef")
 	replies = sendDeviceFrame(t, svc, deviceCaller, link, protocol.Message{
 		Version: protocol.Version, Type: protocol.TypeScreenFrameBegin, SessionID: sessionID,
@@ -247,7 +247,7 @@ func TestScreenshotPushRejectsInvalidAndUnauthorized(t *testing.T) {
 	if _, _, err := svc.screenshots.Fetch(sessionID); err != screenshotpush.ErrNoFrame {
 		t.Fatalf("corrupt frame must not replace cache: %v", err)
 	}
-	// 设备断线：半帧被清理。
+	// 设备断线：半帧被清理
 	if err := svc.screenshots.Begin(deviceCaller.ConnectionID, sessionID, protocol.ScreenshotFrame{
 		FrameID: "111111111111", Sequence: 2, Format: "jpeg", Width: 10, Height: 10,
 		ScreenWidth: 10, ScreenHeight: 10, SizeBytes: 4,

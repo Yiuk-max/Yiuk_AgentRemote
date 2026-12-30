@@ -12,7 +12,7 @@
 namespace yiuk::browser {
 
 // Device-local Chrome/Edge CDP automation. Browser state is session-bound;
-// each request opens a short-lived CDP connection, so no QObject crosses threads.
+// each request opens a short-lived CDP connection, so no QObject crosses threads
 class BrowserClient {
 public:
     bool open(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,

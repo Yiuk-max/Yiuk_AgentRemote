@@ -37,7 +37,7 @@ func (c *Client) handleQuestion(ctx context.Context, req agenttools.Request) (an
 	return data, nil
 }
 
-// fetchQuestion 查询一次询问结果。
+// fetchQuestion 查询一次询问结果
 func (c *Client) fetchQuestion(ctx context.Context, sessionID, requestID string) (map[string]any, error) {
 	response, err := c.sendRequest(ctx, protocol.Message{
 		Type: protocol.TypeGetUserReply, SessionID: sessionID, RequestID: requestID,
@@ -48,7 +48,7 @@ func (c *Client) fetchQuestion(ctx context.Context, sessionID, requestID string)
 	return questionResult(response), nil
 }
 
-// pollQuestionResult 在 MCP 内等待用户回复；超时同样不是错误。
+// pollQuestionResult 在 MCP 内等待用户回复；超时同样不是错误
 func (c *Client) pollQuestionResult(ctx context.Context, sessionID, requestID string, wait time.Duration) (any, error) {
 	result, settled, err := pollUntil(ctx, 750*time.Millisecond, wait,
 		func() (map[string]any, error) { return c.fetchQuestion(ctx, sessionID, requestID) },
@@ -60,7 +60,7 @@ func (c *Client) pollQuestionResult(ctx context.Context, sessionID, requestID st
 	return result, nil
 }
 
-// questionResult 把平台消息转换成工具结果；只有 answered 才带答案。
+// questionResult 把平台消息转换成工具结果；只有 answered 才带答案
 func questionResult(result protocol.Message) map[string]any {
 	data := map[string]any{
 		"session_id": result.SessionID, "request_id": result.RequestID,

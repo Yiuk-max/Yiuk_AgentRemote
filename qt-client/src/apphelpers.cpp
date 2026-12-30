@@ -21,7 +21,7 @@ QJsonObject readJsonObject(const QString &path) {
 }
 
 // 写 JSON 统一走临时文件 + rename：读取和写入不能共用同一个 QFile
-// （文件还打开时 open() 会失败），而重命名单步替换可以避免截断出半个文件。
+// （文件还打开时 open() 会失败），而重命名单步替换可以避免截断出半个文件
 bool writeJsonObject(const QString &path, const QJsonObject &object) {
     if (!QDir().mkpath(QFileInfo(path).absolutePath())) return false;
     const QString temporaryPath = path + QStringLiteral(".tmp");
@@ -114,7 +114,7 @@ void flashButtonGreen(QPushButton *button, int durationMs) {
 }
 
 // 所有配置/会话/截图/脚本都放在程序目录下的 data\，跟随绿色目录一起走；
-// 目录不可写时才回退到用户目录。
+// 目录不可写时才回退到用户目录
 QString yiukConfigRoot() {
     return yiuk::vision::programDataPath(QString());
 }
@@ -124,7 +124,7 @@ QString yiukConfigPath(const QString &name) {
 }
 
 QString defaultCommandWorkingDirectory() {
-    // 命令的相对路径落点也留在程序目录里（data\work），不写到用户目录。
+    // 命令的相对路径落点也留在程序目录里（data\work），不写到用户目录
     return yiuk::vision::programDataPath(QStringLiteral("work"));
 }
 
@@ -148,7 +148,7 @@ QString generateRandomDigits(int count) {
     return value;
 }
 
-// generateTemporaryPassword 按指定长度生成密码，字符表排除语音沟通中易混淆的字符。
+// generateTemporaryPassword 按指定长度生成密码，字符表排除语音沟通中易混淆的字符
 QString generateTemporaryPassword(int count) {
     static const char alphabet[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     const int alphabetSize = static_cast<int>(sizeof(alphabet)) - 1;

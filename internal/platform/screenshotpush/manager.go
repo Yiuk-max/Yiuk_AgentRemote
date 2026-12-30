@@ -1,4 +1,4 @@
-// Package screenshotpush 在内存中保存每个会话最新一张推送截图（分块上传，校验后原子替换）。系统只在会话存活期间保留这份临时状态，会话结束或设备断线即清理。
+// Package screenshotpush 在内存中保存每个会话最新一张推送截图（分块上传，校验后原子替换）。系统只在会话存活期间保留这份临时状态，会话结束或设备断线即清理
 package screenshotpush
 
 import (
@@ -26,13 +26,13 @@ var (
 )
 
 const (
-	// 允许操作事件/需求提示带来的小突发，避免首张即时帧被平均帧率拒绝。
+	// 允许操作事件/需求提示带来的小突发，避免首张即时帧被平均帧率拒绝
 	defaultBurstTokens = 2.0
 	stagingTTL         = 2 * time.Second
 	hintInterval       = 500 * time.Millisecond
 )
 
-// Options 是缓存管理器的边界配置，全部来自平台 Config。
+// Options 是缓存管理器的边界配置，全部来自平台 Config
 type Options struct {
 	MaxFPS        int
 	MaxFrameBytes int
@@ -42,7 +42,7 @@ type Options struct {
 	Now           func() time.Time
 }
 
-// Snapshot 是一次元数据查询的结果。
+// Snapshot 是一次元数据查询的结果
 type Snapshot struct {
 	Status string // available / no_frame
 	Frame  *protocol.ScreenshotFrame
@@ -71,7 +71,7 @@ type bucket struct {
 	last   time.Time
 }
 
-// Manager 按会话保存最新帧与未完成的半帧，线程安全。
+// Manager 按会话保存最新帧与未完成的半帧，线程安全
 type Manager struct {
 	mu           sync.Mutex
 	opts         Options
@@ -85,7 +85,7 @@ type Manager struct {
 	maxChunks    uint64
 }
 
-// New 创建管理器；参数非法时回落到安全默认值。
+// New 创建管理器；参数非法时回落到安全默认值
 func New(opts Options) *Manager {
 	if opts.MaxFPS <= 0 {
 		opts.MaxFPS = 5
@@ -120,7 +120,7 @@ func New(opts Options) *Manager {
 	}
 }
 
-// ValidFrameID 校验设备生成的截图 ID：12 位小写十六进制，与现有 screenshot_id 一致。
+// ValidFrameID 校验设备生成的截图 ID：12 位小写十六进制，与现有 screenshot_id 一致
 func ValidFrameID(id string) bool {
 	if len(id) != 12 {
 		return false
@@ -177,7 +177,7 @@ func (m *Manager) validateMeta(meta protocol.ScreenshotFrame) (protocol.Screensh
 	return meta, nil
 }
 
-// consumeToken 按会话消耗一个帧率令牌；调用方须持有 m.mu。
+// consumeToken 按会话消耗一个帧率令牌；调用方须持有 m.mu
 func (m *Manager) consumeToken(sessionID string, now time.Time) bool {
 	b := m.buckets[sessionID]
 	if b == nil {
@@ -199,7 +199,7 @@ func (m *Manager) consumeToken(sessionID string, now time.Time) bool {
 	return true
 }
 
-// Begin 开始一帧上传：校验元数据、帧率与序号，并丢弃该连接上未完成的旧半帧。
+// Begin 开始一帧上传：校验元数据、帧率与序号，并丢弃该连接上未完成的旧半帧
 func (m *Manager) Begin(connectionID, sessionID string, meta protocol.ScreenshotFrame) error {
 	if connectionID == "" || sessionID == "" {
 		return ErrInvalidFrame
@@ -214,7 +214,7 @@ func (m *Manager) Begin(connectionID, sessionID string, meta protocol.Screenshot
 	if existing := m.frames[sessionID]; existing != nil && validated.Sequence <= existing.meta.Sequence {
 		return ErrStaleSequence
 	}
-	// 同连接旧半帧直接丢弃：新 begin 优先。
+	// 同连接旧半帧直接丢弃：新 begin 优先
 	if old := m.staging[connectionID]; old != nil {
 		m.stagingBytes -= len(old.data)
 		if m.stagingBytes < 0 {
@@ -235,7 +235,7 @@ func (m *Manager) Begin(connectionID, sessionID string, meta protocol.Screenshot
 	return nil
 }
 
-// Chunk 追加一个分块。分块序号从 0 开始且必须连续；eof 时校验总大小与 SHA-256 后提交。
+// Chunk 追加一个分块。分块序号从 0 开始且必须连续；eof 时校验总大小与 SHA-256 后提交
 func (m *Manager) Chunk(connectionID, sessionID, frameID string, sequence uint64, data []byte, eof bool) error {
 	now := m.now()
 	m.mu.Lock()
@@ -281,7 +281,7 @@ func (m *Manager) Chunk(connectionID, sessionID, frameID string, sequence uint64
 	return nil
 }
 
-// commitLocked 把完整半帧原子替换为该会话最新帧；调用方须持有 m.mu。
+// commitLocked 把完整半帧原子替换为该会话最新帧；调用方须持有 m.mu
 func (m *Manager) commitLocked(p *pending, now time.Time) {
 	sessionID := p.sessionID
 	m.stagingBytes -= len(p.data)
@@ -297,7 +297,7 @@ func (m *Manager) commitLocked(p *pending, now time.Time) {
 	meta.VerifiedAt = now.Unix()
 	m.frames[sessionID] = &entry{meta: meta, data: p.data, connectionID: p.connectionID, verifiedAt: now}
 	m.storedBytes += len(p.data)
-	// 提交后可能仍超出全局预算：淘汰最久未验证的其他会话帧。
+	// 提交后可能仍超出全局预算：淘汰最久未验证的其他会话帧
 	for m.storedBytes > m.opts.CacheBytes && len(m.frames) > 1 {
 		if !m.evictOldestLocked(sessionID) {
 			break
@@ -315,7 +315,7 @@ func (m *Manager) dropStagingLocked(connectionID string) {
 	}
 }
 
-// ensureBudgetLocked 为新到的分块腾出预算：淘汰 verifiedAt 最旧的其他会话帧。
+// ensureBudgetLocked 为新到的分块腾出预算：淘汰 verifiedAt 最旧的其他会话帧
 func (m *Manager) ensureBudgetLocked(extra int) bool {
 	if extra > m.opts.CacheBytes {
 		return false
@@ -347,7 +347,7 @@ func (m *Manager) evictOldestLocked(protectSession string) bool {
 	return true
 }
 
-// Unchanged 是设备空闲差分确认画面未变的心跳：只刷新当前帧的验证时间。
+// Unchanged 是设备空闲差分确认画面未变的心跳：只刷新当前帧的验证时间
 func (m *Manager) Unchanged(connectionID, sessionID, frameID string, sequence uint64) error {
 	now := m.now()
 	m.mu.Lock()
@@ -364,7 +364,7 @@ func (m *Manager) Unchanged(connectionID, sessionID, frameID string, sequence ui
 	return nil
 }
 
-// Snapshot 返回该会话最新帧的元数据与查询状态。
+// Snapshot 返回该会话最新帧的元数据与查询状态
 func (m *Manager) Snapshot(sessionID string) Snapshot {
 	now := m.now()
 	m.mu.Lock()
@@ -386,7 +386,7 @@ func (m *Manager) Snapshot(sessionID string) Snapshot {
 	}
 }
 
-// Fetch 返回该会话最新帧的元数据与图像字节副本；无帧时返回 ErrNoFrame。
+// Fetch 返回该会话最新帧的元数据与图像字节副本；无帧时返回 ErrNoFrame
 func (m *Manager) Fetch(sessionID string) (protocol.ScreenshotFrame, []byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -397,7 +397,7 @@ func (m *Manager) Fetch(sessionID string) (protocol.ScreenshotFrame, []byte, err
 	return e.meta, append([]byte(nil), e.data...), nil
 }
 
-// AllowHint 对同一会话的平台→设备取图需求提示限频。
+// AllowHint 对同一会话的平台→设备取图需求提示限频
 func (m *Manager) AllowHint(sessionID string) bool {
 	now := m.now()
 	m.mu.Lock()
@@ -409,7 +409,7 @@ func (m *Manager) AllowHint(sessionID string) bool {
 	return true
 }
 
-// Reap 清理超过 stagingTTL 的未完成半帧与过期提示记录。
+// Reap 清理超过 stagingTTL 的未完成半帧与过期提示记录
 func (m *Manager) Reap() {
 	now := m.now()
 	m.mu.Lock()
@@ -426,7 +426,7 @@ func (m *Manager) Reap() {
 	}
 }
 
-// ForgetSession 清理会话的最新帧、半帧、限流与提示状态。
+// ForgetSession 清理会话的最新帧、半帧、限流与提示状态
 func (m *Manager) ForgetSession(sessionID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -446,14 +446,14 @@ func (m *Manager) ForgetSession(sessionID string) {
 	delete(m.hints, sessionID)
 }
 
-// ForgetConnection 清理设备连接上未完成的半帧（连接断开时调用）。
+// ForgetConnection 清理设备连接上未完成的半帧（连接断开时调用）
 func (m *Manager) ForgetConnection(connectionID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.dropStagingLocked(connectionID)
 }
 
-// Stats 供测试与诊断使用。
+// Stats 供测试与诊断使用
 func (m *Manager) Stats() (frames int, storedBytes int, stagingBytes int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

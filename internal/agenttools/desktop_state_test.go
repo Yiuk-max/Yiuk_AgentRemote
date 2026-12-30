@@ -7,16 +7,16 @@ import (
 )
 
 func TestScreenGeometryScaleAndCoordinateFields(t *testing.T) {
-	// 1568/3840 = 0.40833…，保留 4 位小数应为 0.4083。
+	// 1568/3840 = 0.40833…，保留 4 位小数应为 0.4083
 	geometry := screenGeometry{Width: 1568, ScreenWidth: 3840}
 	if got := geometry.scale(); got != 0.4083 {
 		t.Fatalf("scale = %v, want 0.4083", got)
 	}
-	// 无缩放时 scale 必须为 1。
+	// 无缩放时 scale 必须为 1
 	if got := (screenGeometry{Width: 2560, ScreenWidth: 2560}).scale(); got != 1 {
 		t.Fatalf("full-width scale = %v, want 1", got)
 	}
-	// 几何无效时返回 0，而不是除零 panic。
+	// 几何无效时返回 0，而不是除零 panic
 	if got := (screenGeometry{}).scale(); got != 0 {
 		t.Fatalf("invalid geometry scale = %v, want 0", got)
 	}
@@ -33,7 +33,7 @@ func TestScreenGeometryScaleAndCoordinateFields(t *testing.T) {
 	if !strings.Contains(note, "screenshot_id") {
 		t.Fatalf("coordinate_note must point at screenshot_id: %q", note)
 	}
-	// annotateCoordinates 只新增字段，不得覆盖既有字段。
+	// annotateCoordinates 只新增字段，不得覆盖既有字段
 	if result["width"] != 1568 {
 		t.Fatalf("annotateCoordinates must not overwrite existing fields: %#v", result["width"])
 	}
@@ -76,7 +76,7 @@ func TestScreenshotIDIsBoundToLatestShot(t *testing.T) {
 	if err := core.requireFreshScreenshot("s", "deadbeefcafe"); err == nil {
 		t.Fatal("unknown id must be rejected")
 	}
-	// 省略 id 表示“沿用最新”；没有截图时由 screenPoint 报 SCREENSHOT_REQUIRED。
+	// 省略 id 表示“沿用最新”；没有截图时由 screenPoint 报 SCREENSHOT_REQUIRED
 	if err := core.requireFreshScreenshot("other-session", ""); err != nil {
 		t.Fatalf("omitted id must not be rejected on its own: %v", err)
 	}

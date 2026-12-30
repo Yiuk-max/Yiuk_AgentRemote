@@ -14,7 +14,7 @@ import (
 // 2. 传输过期处理：检查所有文件传输任务是否过期，如果过期，则向操作端发送传输结果消息，并向设备发送取消文件下载的消息
 // 3. 任务过期处理：检查所有命令执行任务是否过期，如果过期，则向操作端发送任务结果消息，并向设备发送取消命令的消息
 // 4. 离线设备清理：清理长时间离线的设备，并记录清理的数量
-// expireTransfers 通知操作者传输终态，并让设备取消仍在读写的传输。
+// expireTransfers 通知操作者传输终态，并让设备取消仍在读写的传输
 func (s *Service) expireTransfers(expired []*transfer.Transfer, cancelType string,
 	resultMessage func(*transfer.Transfer) protocol.Message, auditEvent string) {
 	for _, expiredOperation := range expired {
@@ -40,7 +40,7 @@ func (s *Service) expireOperationsAndPruneDevices() {
 		}
 		// Expiry is also a device-side control event. Stop remote processes
 		// before finalizing the task records so every client gets a chance to
-		// terminate work that is still running locally.
+		// terminate work that is still running locally
 		s.send(sessionRecord.DeviceConnectionID, protocol.Message{
 			Type:      protocol.TypeCloseSession,
 			SessionID: sessionRecord.ID,
@@ -97,13 +97,13 @@ func (s *Service) expireOperationsAndPruneDevices() {
 		s.audit.Event("offline_devices_cleaned", "count", removed)
 	}
 	// 从未建立过会话的设备只是占着设备槽：长时间离线就释放成墓碑，
-	// 原持有者仍然可以凭旧密码 reclaim 自己的码。
+	// 原持有者仍然可以凭旧密码 reclaim 自己的码
 	if released := s.devices.ReleaseUnusedDevices(time.Duration(s.config.UnusedDeviceReleaseSec) * time.Second); released > 0 {
 		s.audit.Event("unused_devices_released", "count", released)
 	}
 	// 终态任务/传输记录会一直留着给人查，但任务还带着输出分块，
-	// 所以这里按保留时长回收，再按常驻输出上限从最老的终态任务开始淘汰。
-	// 会话记录很小，且关闭后仍要能回答“状态是什么”，不在这里回收。
+	// 所以这里按保留时长回收，再按常驻输出上限从最老的终态任务开始淘汰
+	// 会话记录很小，且关闭后仍要能回答“状态是什么”，不在这里回收
 	retain := s.config.TerminalRecordRetain()
 	if removedByAge, removedBySize := s.tasks.Reap(retain, s.config.TerminalOutputRetainBytes); removedByAge+removedBySize > 0 {
 		s.audit.Event("terminal_tasks_reaped", "by_age", removedByAge, "by_size", removedBySize)

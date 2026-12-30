@@ -147,7 +147,7 @@ func TestMCPRunsLocalWaitWithoutBackend(t *testing.T) {
 	}
 	defer clientSession.Close()
 
-	// wait 不依赖任何后端：没有配置后端时也必须成功。
+	// wait 不依赖任何后端：没有配置后端时也必须成功
 	result, err := clientSession.CallTool(context.Background(), &mcp.CallToolParams{
 		Name: agenttools.Wait, Arguments: map[string]any{"ms": 20},
 	})

@@ -14,7 +14,7 @@ namespace yiuk::vision {
 namespace {
 
 // GDI 句柄的 RAII：任何提前返回都会按相反顺序释放，
-// 长时间运行（每次截图都建 DC 与位图）时不会靠"记得写每一条清理"来避免泄漏。
+// 长时间运行（每次截图都建 DC 与位图）时不会靠"记得写每一条清理"来避免泄漏
 struct GdiScope {
     HDC screenDc = nullptr;
     HDC memoryDc = nullptr;
@@ -34,11 +34,11 @@ struct GdiScope {
 namespace {
 
 // 抓取物理屏幕矩形。桌面整屏与 region 局部抓屏共用这一段：
-// 局部抓屏直接按目标矩形 BitBlt，不再整屏拷贝后再裁剪。
+// 局部抓屏直接按目标矩形 BitBlt，不再整屏拷贝后再裁剪
 bool captureRect(int left, int top, int width, int height, ScreenCapture *capture, QString *error) {
     if (capture == nullptr) return false;
     // Per-Monitor V2：与 internal/agenttools/scripts.go 的 SetProcessDpiAwarenessContext 等价，
-    // 保证这里拿到的尺寸是物理像素，而不是被系统虚拟化的逻辑像素。
+    // 保证这里拿到的尺寸是物理像素，而不是被系统虚拟化的逻辑像素
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (width <= 0 || height <= 0) {
         if (error) *error = QStringLiteral("抓屏区域无效（宽度/高度必须为正）");
@@ -69,7 +69,7 @@ bool captureRect(int left, int top, int width, int height, ScreenCapture *captur
     }
 
     gdi.previous = SelectObject(gdi.memoryDc, gdi.bitmap);
-    // CAPTUREBLT 让分层窗口（菜单、tooltip、部分自绘控件）也出现在截图里。
+    // CAPTUREBLT 让分层窗口（菜单、tooltip、部分自绘控件）也出现在截图里
     const BOOL copied = BitBlt(gdi.memoryDc, 0, 0, width, height, gdi.screenDc, left, top, SRCCOPY | CAPTUREBLT);
     GdiFlush();
     if (!copied) {
@@ -77,7 +77,7 @@ bool captureRect(int left, int top, int width, int height, ScreenCapture *captur
         return false;
     }
 
-    // DIB 的像素在 BitBlt 之后由我们独占，直接构造再 copy：避免 QImage 引用已释放的内存。
+    // DIB 的像素在 BitBlt 之后由我们独占，直接构造再 copy：避免 QImage 引用已释放的内存
     const QImage view(static_cast<const uchar *>(bits), width, height, width * 4, QImage::Format_ARGB32);
     capture->image = view.copy();
 
@@ -151,10 +151,10 @@ QString monitorRectString(HMONITOR monitor) {
     info.cbSize = sizeof(info);
     if (!GetMonitorInfoW(monitor, &info)) return QString();
     const RECT &rect = info.rcMonitor;
-    // 物理像素矩形；DPI 单独记录，因为同样的矩形在不同缩放下代表不同的像素密度。
+    // 物理像素矩形；DPI 单独记录，因为同样的矩形在不同缩放下代表不同的像素密度
     int dpiX = 96;
     int dpiY = 96;
-    // GetDpiForMonitor 需要 shcore.dll；这里用 GetDeviceCaps 避免额外链接依赖。
+    // GetDpiForMonitor 需要 shcore.dll；这里用 GetDeviceCaps 避免额外链接依赖
     if (HDC dc = CreateDCW(L"DISPLAY", nullptr, nullptr, nullptr)) {
         dpiX = GetDeviceCaps(dc, LOGPIXELSX);
         dpiY = GetDeviceCaps(dc, LOGPIXELSY);
@@ -188,7 +188,7 @@ QString currentLayoutVersion() {
                  .arg(GetSystemMetrics(SM_CYVIRTUALSCREEN));
     QStringList monitors;
     EnumDisplayMonitors(nullptr, nullptr, collectMonitor, reinterpret_cast<LPARAM>(&monitors));
-    // EnumDisplayMonitors 不保证顺序稳定：排序后再拼，避免同一次布局得到两个版本号。
+    // EnumDisplayMonitors 不保证顺序稳定：排序后再拼，避免同一次布局得到两个版本号
     monitors.sort();
     parts << monitors;
     const QByteArray digest = QCryptographicHash::hash(parts.join(QLatin1Char('|')).toUtf8(), QCryptographicHash::Sha1).toHex();

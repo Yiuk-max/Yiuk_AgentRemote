@@ -40,7 +40,7 @@ bool SessionLimiter::acquire(const QString &sessionId, const std::atomic_bool *c
     auto &slot = gates_[sessionId];
     if (!slot) slot = std::make_shared<Gate>();
 
-    // 等占位：同一会话只允许一个重操作在跑。
+    // 等占位：同一会话只允许一个重操作在跑
     while (slot->busy) {
         if (isCancelled(cancelled)) {
             if (error) *error = QStringLiteral("操作已被取消");
@@ -50,7 +50,7 @@ bool SessionLimiter::acquire(const QString &sessionId, const std::atomic_bool *c
     }
     slot->busy = true;
 
-    // 最小间隔：从上一轮结束（释放）起算。等待期间仍响应取消。
+    // 最小间隔：从上一轮结束（释放）起算。等待期间仍响应取消
     for (;;) {
         const qint64 waitMs = slot->lastMs + minIntervalMs_ - nowMs();
         if (waitMs <= 0) break;
@@ -60,7 +60,7 @@ bool SessionLimiter::acquire(const QString &sessionId, const std::atomic_bool *c
             if (error) *error = QStringLiteral("操作已被取消");
             return false;
         }
-        // 分段睡眠：既要响应取消，也要让其它会话的 acquire 能拿到锁。
+        // 分段睡眠：既要响应取消，也要让其它会话的 acquire 能拿到锁
         lock.unlock();
         QThread::msleep(static_cast<unsigned long>(qMin<qint64>(waitMs, 10)));
         lock.lock();

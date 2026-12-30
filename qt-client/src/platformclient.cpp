@@ -29,7 +29,7 @@
 namespace {
 constexpr int kProtocolVersion = 1;
 constexpr int kMaxMessageBytes = 256 * 1024;
-// 限流是 1 分钟窗口的临时状态：用比普通重连更长的固定退避，等窗口滑过去。
+// 限流是 1 分钟窗口的临时状态：用比普通重连更长的固定退避，等窗口滑过去
 constexpr int kRateLimitedRetryDelayMs = 60000;
 
 QString certificateFingerprint(const QSslCertificate &certificate) {
@@ -146,7 +146,7 @@ void PlatformClient::setConfig(const Config &config) {
     proxyFallbackAttempted_ = false;
     forceDirectConnection_ = false;
     // 时间常量可能是调用方漏填的 0（旧代码只设置字段的一部分），统一兜回线上默认，
-    // 避免 0 毫秒心跳或 0 毫秒看门狗把正常连接当成掉线。
+    // 避免 0 毫秒心跳或 0 毫秒看门狗把正常连接当成掉线
     if (config_.heartbeatIntervalMs <= 0) config_.heartbeatIntervalMs = 15000;
     if (config_.linkStaleMs <= 0) config_.linkStaleMs = 45000;
     if (config_.connectTimeoutMs <= 0) config_.connectTimeoutMs = 12000;
@@ -161,7 +161,7 @@ void PlatformClient::connectToPlatform() {
     reconnectSuppressed_ = false;
     reconnectTimer_.stop();
     // 残留 socket（上次建连失败 / 被中止后未清理）先彻底清理再建连：
-    // 这里绝不静默 return，避免“既不建连也不改状态”的分支。
+    // 这里绝不静默 return，避免“既不建连也不改状态”的分支
     closeSocket();
     receiveBuffer_.clear();
     websocketHandshakeKey_.clear();
@@ -229,7 +229,7 @@ void PlatformClient::connectToPlatform() {
     });
 
     setState(QStringLiteral("connecting"));
-    // 单次建连（TCP+TLS+WS 握手+认证+注册）超时保护：不依赖 TCP 自身的长时间超时。
+    // 单次建连（TCP+TLS+WS 握手+认证+注册）超时保护：不依赖 TCP 自身的长时间超时
     connectTimeoutTimer_.start(config_.connectTimeoutMs);
     const auto networkProtocol = config_.forceIPv4 ? QAbstractSocket::IPv4Protocol
                                                    : QAbstractSocket::AnyIPProtocol;
@@ -267,7 +267,7 @@ void PlatformClient::connectToPlatform() {
 
 void PlatformClient::disconnectFromPlatform() {
     // 主动断开：禁止自动重连，停掉所有排程；四种状态下都要可观察地回到 disconnected，
-    // 并且每次都显式发射 stateChanged，即使 state_ 本来就是 disconnected。
+    // 并且每次都显式发射 stateChanged，即使 state_ 本来就是 disconnected
     reconnectSuppressed_ = true;
     reconnectTimer_.stop();
     heartbeatTimer_.stop();
@@ -510,7 +510,7 @@ void PlatformClient::onSocketError(QAbstractSocket::SocketError error) {
         }
     }
     if (!connectionErrorText.isEmpty()) emit connectionError(connectionErrorText);
-    // 任何一次失败建连都必须排程下一次重试（除非被抑制），不能停在 connecting 悬空。
+    // 任何一次失败建连都必须排程下一次重试（除非被抑制），不能停在 connecting 悬空
     if (!reconnectSuppressed_) handleSocketFailure();
 }
 
@@ -547,7 +547,7 @@ void PlatformClient::scheduleReconnect() {
 }
 
 // 统一清理当前 socket 并回到 disconnected；未抑制时排程重连。可重复调用：
-// socket_ 置空后第二次调用只做状态收敛，不会重复排程。
+// socket_ 置空后第二次调用只做状态收敛，不会重复排程
 void PlatformClient::handleSocketFailure() {
     closeSocket();
     heartbeatTimer_.stop();
@@ -570,7 +570,7 @@ void PlatformClient::checkLinkAlive() {
     if (state_ != QStringLiteral("connected")) return;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (lastInboundFrameMs_ > 0 && (now - lastInboundFrameMs_) <= config_.linkStaleMs) {
-        // 有迟到的新帧：按剩余时间重新排程，避免误判。
+        // 有迟到的新帧：按剩余时间重新排程，避免误判
         linkWatchdogTimer_.start(static_cast<int>(config_.linkStaleMs - (now - lastInboundFrameMs_)));
         return;
     }
@@ -580,7 +580,7 @@ void PlatformClient::checkLinkAlive() {
 
 void PlatformClient::onConnectTimeout() {
     // 只有"建连中"才算超时：已经连上（connected）或已经收敛到 disconnected 时
-    // 不再重复触发，避免第二次排程把重试计数抬高。
+    // 不再重复触发，避免第二次排程把重试计数抬高
     if (state_ != QStringLiteral("connecting") && state_ != QStringLiteral("authenticating")) return;
     emit connectionError(QStringLiteral("连接超时，请检查网络或防火墙"));
     handleSocketFailure();
@@ -644,7 +644,7 @@ void PlatformClient::dispatchPlatformMessage(const QJsonObject &message) {
             {QStringLiteral("temporary_password"), config_.temporaryPassword},
             {QStringLiteral("password_version"), config_.passwordVersion},
             {QStringLiteral("expires_at"), QDateTime::currentSecsSinceEpoch() + config_.ttlSeconds},
-            // 能力与版本：平台存进设备快照，用于判断是否下发 execute_native。
+            // 能力与版本：平台存进设备快照，用于判断是否下发 execute_native
             {QStringLiteral("client_version"), config_.clientVersion},
             {QStringLiteral("capabilities"), QJsonArray::fromStringList(config_.capabilities)},
         };
@@ -661,8 +661,8 @@ void PlatformClient::dispatchPlatformMessage(const QJsonObject &message) {
         registered_ = true;
         for (const QJsonValue &capability : message.value(QStringLiteral("server_capabilities")).toArray())
             serverCapabilities_.insert(capability.toString());
-        // 服务端在“请求的设备码已被占用且密码不匹配”时会重新分配设备码。
-        // 必须采纳回传值，否则心跳、会话和后续重连都会继续用旧码。
+        // 服务端在“请求的设备码已被占用且密码不匹配”时会重新分配设备码
+        // 必须采纳回传值，否则心跳、会话和后续重连都会继续用旧码
         const QString assignedDeviceId = message.value(QStringLiteral("device_id")).toString();
         if (!assignedDeviceId.isEmpty() && assignedDeviceId != config_.deviceId) {
             config_.deviceId = assignedDeviceId;
@@ -842,9 +842,9 @@ void PlatformClient::dispatchPlatformMessage(const QJsonObject &message) {
             return;
         }
         if (code == QLatin1String("RATE_LIMITED")) {
-            // 限流是 1 分钟窗口的临时状态（认证或注册超出单 IP 配额），必须退避重试。
+            // 限流是 1 分钟窗口的临时状态（认证或注册超出单 IP 配额），必须退避重试
             // 早先把 RATE_LIMITED 当成永久错误，服务端重启后同一出口 IP 的设备
-            // 一旦撞上配额就再也不会自己重连。
+            // 一旦撞上配额就再也不会自己重连
             heartbeatTimer_.stop();
             if (socket_) {
                 socket_->abort();
@@ -880,7 +880,7 @@ void PlatformClient::approveSession(const QString &sessionId) {
     QJsonObject message{{QStringLiteral("type"), QStringLiteral("approve_session")},
                         {QStringLiteral("session_id"), sessionId}};
     // 批准时把当前临时密码一并交给平台转给操作者：断线后它可以在密码有效期内直接重连，
-    // 不必再弹一次审批。服务端会核对这是设备当前的密码，不是就只批准、不转交。
+    // 不必再弹一次审批。服务端会核对这是设备当前的密码，不是就只批准、不转交
     if (!config_.temporaryPassword.isEmpty())
         message.insert(QStringLiteral("temporary_password"), config_.temporaryPassword);
     sendProtocolMessage(message);

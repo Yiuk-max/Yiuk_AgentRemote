@@ -1,4 +1,4 @@
-// Command dev-routes 打印路由表：Redis 里所有 agentremote:* 键、值与剩余 TTL。
+// Command dev-routes 打印路由表：Redis 里所有 agentremote:* 键、值与剩余 TTL
 //
 // 本地联调时用来看“网关登记上了吗、连接归属写对了吗、断开后清掉了吗”：
 //

@@ -1,6 +1,6 @@
-// Transfers 追踪内存中的上传和下载状态。
-// 它验证块序列、块计数和总大小，而不保留文件内容。
-// 调用方将每个经过验证的块转发给接收端。
+// Transfers 追踪内存中的上传和下载状态
+// 它验证块序列、块计数和总大小，而不保留文件内容
+// 调用方将每个经过验证的块转发给接收端
 package transfer
 
 import (
@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// Status 是 jobs.Status 的别名：状态集合与终态判定由 jobs 包统一维护。
-// 传输没有 timed_out 状态，但别名不妨碍它与任务共用同一套终态判定。
+// Status 是 jobs.Status 的别名：状态集合与终态判定由 jobs 包统一维护
+// 传输没有 timed_out 状态，但别名不妨碍它与任务共用同一套终态判定
 type Status = jobs.Status
 
 const (
@@ -25,11 +25,11 @@ const (
 
 // MaxChunkBytes bounds one decoded chunk. The protocol frame limit already
 // bounds the encoded message; this keeps a single chunk small enough to stream
-// through both peers without large allocations.
+// through both peers without large allocations
 const (
 	MaxChunkBytes = 96 << 10
 	// MaxChunks bounds per-chunk bookkeeping on both peers even when a device
-	// sends very small chunks. 4096 chunks still allow 32 MiB at 8 KiB average.
+	// sends very small chunks. 4096 chunks still allow 32 MiB at 8 KiB average
 	MaxChunks = 4096
 )
 
@@ -47,7 +47,7 @@ var (
 	ErrInvalidStatus   = errors.New("invalid transfer terminal status")
 )
 
-// Transfer tracks the metadata and progress of one bounded upload or download.
+// Transfer tracks the metadata and progress of one bounded upload or download
 type Transfer struct {
 	RequestID        string
 	SessionID        string
@@ -72,7 +72,7 @@ func (t *Transfer) clone() *Transfer {
 	return &snapshot
 }
 
-// Manager owns all transfer state.
+// Manager owns all transfer state
 type Manager struct {
 	mu                     sync.Mutex
 	transfers              map[string]*Transfer
@@ -92,7 +92,7 @@ func newManager(maxTransfersPerSession int, now func() time.Time) *Manager {
 }
 
 // Start creates a running transfer or returns the existing transfer for the
-// same session and request id. maxBytes comes from server configuration.
+// same session and request id. maxBytes comes from server configuration
 func (m *Manager) Start(sessionID, requestID, correlationID string, maxBytes int64, timeout time.Duration) (*Transfer, bool, error) {
 	if requestID == "" || sessionID == "" {
 		return nil, false, errors.New("session and request id are required")
@@ -136,7 +136,7 @@ func (m *Manager) Start(sessionID, requestID, correlationID string, maxBytes int
 
 // RecordChunk validates one encoded chunk and records its decoded size. File
 // contents are intentionally discarded; the caller forwards the original
-// message.
+// message
 func (m *Manager) RecordChunk(sessionID, requestID string, sequence uint64, encodedChunk string) (*Transfer, error) {
 	decodedChunk, err := base64.StdEncoding.DecodeString(encodedChunk)
 	if err != nil {
@@ -177,7 +177,7 @@ func (m *Manager) RecordChunk(sessionID, requestID string, sequence uint64, enco
 }
 
 // Finish records the terminal transfer status. Terminal transfers are returned
-// unchanged so a device retry is idempotent.
+// unchanged so a device retry is idempotent
 func (m *Manager) Finish(sessionID, requestID string, status Status, fileName string, fileSize int64, resultKnown bool) (*Transfer, error) {
 	if !status.Terminal() {
 		return nil, ErrInvalidStatus
@@ -203,7 +203,7 @@ func (m *Manager) Finish(sessionID, requestID string, status Status, fileName st
 }
 
 // FinishSession terminates every live transfer for a session and returns the
-// terminal records so callers can notify the operator.
+// terminal records so callers can notify the operator
 func (m *Manager) FinishSession(sessionID string, status Status) []*Transfer {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -225,7 +225,7 @@ func (m *Manager) FinishSession(sessionID string, status Status) []*Transfer {
 }
 
 // Expire terminates transfers whose deadline passed. The device may still be
-// reading or writing, so the result is reported as unknown rather than failed.
+// reading or writing, so the result is reported as unknown rather than failed
 func (m *Manager) Expire() []*Transfer {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -243,11 +243,11 @@ func (m *Manager) Expire() []*Transfer {
 	return expiredTransfers
 }
 
-// Reap 回收终态传输记录。
+// Reap 回收终态传输记录
 //
 // 传输记录只存记账信息（序号、累计字节、名字、哈希），不存文件内容，
-// 所以只需要按时间回收。回收后对应的 request_id 可以重新使用。
-// 返回回收条数。
+// 所以只需要按时间回收。回收后对应的 request_id 可以重新使用
+// 返回回收条数
 func (m *Manager) Reap(retain time.Duration) int {
 	if retain <= 0 {
 		return 0

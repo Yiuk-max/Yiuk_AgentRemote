@@ -1,4 +1,4 @@
-// Package question keeps bounded, ephemeral user questions. No UI or transport dependencies.
+// Package question keeps bounded, ephemeral user questions. No UI or transport dependencies
 package question
 
 import (

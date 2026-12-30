@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// inspect_window / act_on_element：窗口元素树快照与元素级动作的 MCP 侧行为。
-// 复用 desktop_screenshot_native_test.go 的 nativeBackend 假后端，不另造设施。
+// inspect_window / act_on_element：窗口元素树快照与元素级动作的 MCP 侧行为
+// 复用 desktop_screenshot_native_test.go 的 nativeBackend 假后端，不另造设施
 
 const testSnapshotID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
@@ -227,7 +227,7 @@ func TestActOnElementSetValue(t *testing.T) {
 	}
 	core := NewCore(backend)
 
-	// 空串也是合法 value（清空控件），必须被下发，不能被当成缺参。
+	// 空串也是合法 value（清空控件），必须被下发，不能被当成缺参
 	response := core.Call(context.Background(), ActOnElement, json.RawMessage(
 		`{"session_id":"s1","snapshot_id":"`+testSnapshotID+`","element":"#2","action":"set_value","value":""}`))
 	if !response.OK {
@@ -317,7 +317,7 @@ func TestActOnElementRejectsMalformedResult(t *testing.T) {
 	}
 }
 
-// 额外字段（例如 inspect 的 diff）必须原样透传，不能被结构体解码丢掉。
+// 额外字段（例如 inspect 的 diff）必须原样透传，不能被结构体解码丢掉
 func TestInspectWindowPreservesExtraFields(t *testing.T) {
 	backend := nativeBackendWithImage(t)
 	backend.nativeImpl = func(string, string, json.RawMessage) (json.RawMessage, error) {
@@ -344,7 +344,7 @@ func TestInspectWindowPreservesExtraFields(t *testing.T) {
 }
 
 // schema 边界必须真在生效（handle/pid/element/snapshot_id/value 的长度与范围），
-// 不能只写给人看。校验完全由 schema 驱动，所以这里直接对 validateInput 断言。
+// 不能只写给人看。校验完全由 schema 驱动，所以这里直接对 validateInput 断言
 func TestInspectAndActSchemaBounds(t *testing.T) {
 	accepted := []struct{ name, input string }{
 		{ActOnElement, `{"session_id":"s","snapshot_id":"` + testSnapshotID + `","element":"#1","action":"invoke"}`},

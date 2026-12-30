@@ -109,7 +109,7 @@ func (s *Service) handleFileDownloadResult(caller *Caller, message protocol.Mess
 	return nil
 }
 
-// transferResultMessage 构造传输结果消息；下载失败时额外带稳定错误码。
+// transferResultMessage 构造传输结果消息；下载失败时额外带稳定错误码
 func transferResultMessage(fileTransfer *transfer.Transfer, messageType, failedCode, failedMessage string) protocol.Message {
 	if fileTransfer == nil {
 		return protocol.Message{Type: messageType}

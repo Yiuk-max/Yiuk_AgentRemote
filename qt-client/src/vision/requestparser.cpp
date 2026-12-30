@@ -11,10 +11,10 @@ namespace yiuk::vision {
 namespace {
 
 // click_target 的等待预算上限：平台单次原生操作 25 秒，这里留 5 秒给
-// “找到之后再点一下 + settle 采样”，不然等到目标的瞬间就会先被平台超时杀掉。
+// “找到之后再点一下 + settle 采样”，不然等到目标的瞬间就会先被平台超时杀掉
 constexpr int kMaxClickTargetWaitSeconds = 20;
 
-// region 的语义：截图坐标 [left, top, right, bottom]，右下开区间，必须正面积。
+// region 的语义：截图坐标 [left, top, right, bottom]，右下开区间，必须正面积
 bool parseRegion(const QJsonValue &value, QRect *out, bool *given, QString *code, QString *message) {
     if (value.isUndefined() || value.isNull()) {
         *given = false;
@@ -44,7 +44,7 @@ bool buildLocateRequest(const QJsonObject &arguments, LocateRequest *out, QStrin
     out->locate.text = arguments.value(QStringLiteral("text")).toString();
     out->text.text = out->locate.text;
 
-    // 四选一：text / image_path / image_b64 / template_id。
+    // 四选一：text / image_path / image_b64 / template_id
     const int given = (out->locate.text.trimmed().isEmpty() ? 0 : 1) + (imageB64.isEmpty() ? 0 : 1) +
                       (imagePath.isEmpty() ? 0 : 1) + (templateId.isEmpty() ? 0 : 1);
     if (given > 1)
@@ -55,7 +55,7 @@ bool buildLocateRequest(const QJsonObject &arguments, LocateRequest *out, QStrin
         if (!templateMatchingAvailable())
             return failWith(code, message, QStringLiteral("UNSUPPORTED_OPERATION"),
                         QStringLiteral("当前客户端未编译 OpenCV，图像模板匹配不可用"));
-        // 格式与存在性由 VisionService::loadTemplate 判定（那边是路径穿越防线的唯一入口）。
+        // 格式与存在性由 VisionService::loadTemplate 判定（那边是路径穿越防线的唯一入口）
         out->locate.templateId = templateId;
         out->locate.useImage = true;
         const QJsonValue thresholdValue = arguments.value(QStringLiteral("threshold"));
@@ -77,7 +77,7 @@ bool buildLocateRequest(const QJsonObject &arguments, LocateRequest *out, QStrin
             if (raw.isEmpty())
                 return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                             QStringLiteral("image_b64 不是有效的 Base64"));
-            // 64 KiB 是解码后的上限：base64 体积不做限制，避免把“差不多”的图悄悄截断。
+            // 64 KiB 是解码后的上限：base64 体积不做限制，避免把“差不多”的图悄悄截断
             if (raw.size() > 64 * 1024)
                 return failWith(code, message, QStringLiteral("INVALID_ARGUMENT"),
                             QStringLiteral("image_b64 解码后 %1 字节，超过 64 KiB 上限").arg(raw.size()));
@@ -110,7 +110,7 @@ bool buildLocateRequest(const QJsonObject &arguments, LocateRequest *out, QStrin
         out->text.controlType = out->locate.controlType;
     }
 
-    // 定位来源：auto（默认）/ uia / ocr。未知值直接拒绝，别让拼错的 "uai" 静默变成 auto。
+    // 定位来源：auto（默认）/ uia / ocr。未知值直接拒绝，别让拼错的 "uai" 静默变成 auto
     const QString source = arguments.value(QStringLiteral("source")).toString().trimmed().toLower();
     if (!source.isEmpty() && source != QLatin1String("auto") && source != QLatin1String("uia") &&
         source != QLatin1String("ocr"))
@@ -155,7 +155,7 @@ bool buildClickTargetOptions(const QJsonObject &arguments, ClickTargetOptions *o
     if (!button.isEmpty()) out->button = button;
     out->doubleClick = arguments.value(QStringLiteral("double")).toBool();
 
-    // detect_change 默认开（规格要求）；settle_ms 只认“给了就按给的来”，显式 0 也算给了。
+    // detect_change 默认开（规格要求）；settle_ms 只认“给了就按给的来”，显式 0 也算给了
     out->detectChange = arguments.value(QStringLiteral("detect_change")).toBool(true);
     if (arguments.contains(QStringLiteral("settle_ms")))
         out->settleMs = qBound(0, arguments.value(QStringLiteral("settle_ms")).toInt(), 2000);
@@ -169,7 +169,7 @@ bool buildClickTargetOptions(const QJsonObject &arguments, ClickTargetOptions *o
     return true;
 }
 
-// 把 ["A","B"] 拼成 "A / B"（最多 limit 条），空项跳过。
+// 把 ["A","B"] 拼成 "A / B"（最多 limit 条），空项跳过
 QString joinJsonStrings(const QJsonArray &values, int limit) {
     QStringList parts;
     for (const QJsonValue &value : values) {
@@ -198,9 +198,9 @@ QString failureHint(const QString &code, const QJsonObject &data) {
             return QStringLiteral("目标可能不在画面上或被遮挡：先 take_screenshot 看一下，"
                                   "必要时缩小 region 或换 text 定位");
         }
-        // 现场优先：区域里真实存在的可访问名 / OCR 读到的文字。
+        // 现场优先：区域里真实存在的可访问名 / OCR 读到的文字
         // 实测算不到的典型原因是"可见文字 ≠ 可访问名"（Edge 地址栏的可见占位符是
-        // 「搜索或输入 Web 地址」，可访问名却是「地址和搜索栏」），把名字回给 Agent 最有用。
+        // 「搜索或输入 Web 地址」，可访问名却是「地址和搜索栏」），把名字回给 Agent 最有用
         const QString nearbyNames = joinJsonStrings(data.value(QStringLiteral("nearby_names")).toArray(), 5);
         if (!nearbyNames.isEmpty())
             return QStringLiteral("该区域里实际可用的可访问名是：%1 —— 可访问名不等于可见文字/占位符，"

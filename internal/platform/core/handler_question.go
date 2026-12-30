@@ -43,7 +43,7 @@ func (s *Service) handleAskUser(caller *Caller, msg protocol.Message) error {
 	if record.ExpiresAt.Before(deadline) {
 		deadline = record.ExpiresAt
 	}
-	// Qt's wire deadline is whole seconds; use exactly the same deadline here.
+	// Qt's wire deadline is whole seconds; use exactly the same deadline here
 	deadline = deadline.Truncate(time.Second)
 	s.expireUserQuestions()
 	q, created, err := s.questions.Start(record.ID, msg.RequestID, record.DeviceID, msg.Question, msg.Options, timeout, deadline)
@@ -52,7 +52,7 @@ func (s *Service) handleAskUser(caller *Caller, msg protocol.Message) error {
 	}
 	if created {
 		s.audit.Event("user_question_submitted", "session", audit.RedactID(record.ID), "request", audit.RedactID(q.RequestID))
-		// Activate before forwarding, so Qt sees an authorized session even for direct connections.
+		// Activate before forwarding, so Qt sees an authorized session even for direct connections
 		active, err := s.sessions.Activate(record.ID, caller.ConnectionID)
 		if err != nil {
 			s.questions.FinishSession(record.ID, question.Cancelled)
@@ -75,7 +75,7 @@ func (s *Service) handleAskUser(caller *Caller, msg protocol.Message) error {
 }
 func (s *Service) handleGetUserReply(caller *Caller, msg protocol.Message) error {
 	record, ok := s.sessions.Get(msg.SessionID)
-	// Terminal results remain readable by the original operator after session close.
+	// Terminal results remain readable by the original operator after session close
 	if !ok || record.OperatorConnectionID != caller.ConnectionID {
 		return newProtocolError("SESSION_NOT_FOUND", "session not found")
 	}
@@ -134,7 +134,7 @@ func (s *Service) notifyQuestionFinished(q question.Record) {
 }
 func (s *Service) expireUserQuestions() {
 	// Also reconcile a close/submit race: authorization and question insertion
-	// live in separate small managers, so closure can precede insertion.
+	// live in separate small managers, so closure can precede insertion
 	for _, q := range s.questions.PendingRecords() {
 		r, ok := s.sessions.Get(q.SessionID)
 		if !ok || r.Status == session.StatusInterrupted {

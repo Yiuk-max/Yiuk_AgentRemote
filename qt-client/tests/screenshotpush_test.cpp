@@ -1,4 +1,4 @@
-// 截图推流纯逻辑测试：调度器（指数退避/需求窗口/拥塞）、几何表、缩略图差分。
+// 截图推流纯逻辑测试：调度器（指数退避/需求窗口/拥塞）、几何表、缩略图差分
 #include "vision/screenshotpush.h"
 
 #include <QCoreApplication>
@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     using namespace yiuk::vision;
 
-    // 调度器：首次立即到期；无变化时退避翻倍到上限；变化后回到 T_min。
+    // 调度器：首次立即到期；无变化时退避翻倍到上限；变化后回到 T_min
     {
         PushScheduler scheduler;
         check(scheduler.due(0), QStringLiteral("initial capture is due immediately"));
@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
         check(scheduler.currentIntervalMs() == 200, QStringLiteral("changed resets to T_min"));
         check(!scheduler.due(4500) && scheduler.due(4600), QStringLiteral("next due after T_min"));
     }
-    // 需求窗口：立即触发并保持 T_min；窗口外自然退避。
+    // 需求窗口：立即触发并保持 T_min；窗口外自然退避
     {
         PushScheduler scheduler;
         scheduler.notifyCaptured(0, false);
@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
         scheduler.notifyCaptured(2800, false);
         check(scheduler.currentIntervalMs() == 400, QStringLiteral("after demand window backoff resumes"));
     }
-    // 拥塞：降质量并拉长间隔；变化后质量恢复。
+    // 拥塞：降质量并拉长间隔；变化后质量恢复
     {
         PushScheduler scheduler;
         check(scheduler.quality() == 70, QStringLiteral("base quality 70"));
@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
         check(!scheduler.due(150) && scheduler.due(500), QStringLiteral("failure backs off"));
     }
 
-    // 几何表：保留最近 32 帧、布局变化不命中、会话清理。
+    // 几何表：保留最近 32 帧、布局变化不命中、会话清理
     {
         PushFrameGeometryTable table;
         ScreenGeometry geometry;
@@ -109,7 +109,7 @@ int main(int argc, char **argv) {
         check(table.count(QStringLiteral("s1")) == 0, QStringLiteral("forgetSession clears geometry"));
     }
 
-    // 缩略图差分：相同/噪声不触发；大块变化触发。
+    // 缩略图差分：相同/噪声不触发；大块变化触发
     {
         QImage a(32, 18, QImage::Format_Grayscale8);
         a.fill(80);

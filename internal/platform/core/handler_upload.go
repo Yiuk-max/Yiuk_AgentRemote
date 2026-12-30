@@ -10,7 +10,7 @@ import (
 )
 
 // 文件上传：操作者把本地文件推送到目标设备。平台只校验权限、分块序号与累计
-// 字节数，不保存文件内容；分块按操作者 → 平台 → 设备的顺序转发。
+// 字节数，不保存文件内容；分块按操作者 → 平台 → 设备的顺序转发
 func (s *Service) handleUploadFile(caller *Caller, message protocol.Message) error {
 	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
 		return err
@@ -147,7 +147,7 @@ func uploadResultMessage(fileTransfer *transfer.Transfer) protocol.Message {
 	return transferResultMessage(fileTransfer, protocol.TypeFileUploadResult, "", "")
 }
 
-// finishSessionTransfers 结束会话中所有未完成的上传和下载，返回发给操作者的结果消息。
+// finishSessionTransfers 结束会话中所有未完成的上传和下载，返回发给操作者的结果消息
 func (s *Service) finishSessionTransfers(sessionID string, status transfer.Status) []protocol.Message {
 	resultMessages := make([]protocol.Message, 0, 2)
 	for _, fileTransfer := range s.downloads.FinishSession(sessionID, status) {

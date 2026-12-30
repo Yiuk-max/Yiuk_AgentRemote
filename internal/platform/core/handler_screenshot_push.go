@@ -10,7 +10,7 @@ import (
 	"agentremote/internal/platform/session"
 )
 
-// screenshotPushError 把缓存管理器错误映射为稳定错误码与文案。
+// screenshotPushError 把缓存管理器错误映射为稳定错误码与文案
 func screenshotPushError(err error) (string, string) {
 	switch {
 	case errors.Is(err, screenshotpush.ErrInvalidFrame):
@@ -38,7 +38,7 @@ func screenshotPushError(err error) (string, string) {
 	}
 }
 
-// authorizeDeviceScreenshotPush 校验设备只能给自己名下已批准/活动且可读的会话推送。
+// authorizeDeviceScreenshotPush 校验设备只能给自己名下已批准/活动且可读的会话推送
 func (s *Service) authorizeDeviceScreenshotPush(caller *Caller, sessionID string) (*session.Session, error) {
 	if caller.Role != RoleDevice {
 		return nil, newProtocolError("NOT_DEVICE", "only a registered device can push screenshots")
@@ -60,7 +60,7 @@ func (s *Service) authorizeDeviceScreenshotPush(caller *Caller, sessionID string
 	return record, nil
 }
 
-// operatorScreenshotSession 查出操作者自己持有的会话（用于取图查询）。
+// operatorScreenshotSession 查出操作者自己持有的会话（用于取图查询）
 func (s *Service) operatorScreenshotSession(caller *Caller, sessionID string) (*session.Session, error) {
 	if caller.Role != RoleOperator {
 		return nil, newProtocolError("NOT_OPERATOR", "only an authenticated operator can fetch pushed screenshots")
@@ -79,7 +79,7 @@ func (s *Service) operatorScreenshotSession(caller *Caller, sessionID string) (*
 	return record, nil
 }
 
-// rejectWindow 是每个连接每秒最多回几帧 screen_frame_rejected 的轻量限频。
+// rejectWindow 是每个连接每秒最多回几帧 screen_frame_rejected 的轻量限频
 type rejectWindow struct {
 	start time.Time
 	count int
@@ -90,14 +90,14 @@ const (
 	rejectEvery = time.Second
 )
 
-// rejectScreenFrame 只针对设备数据面错误回 screen_frame_rejected，不断开连接。
+// rejectScreenFrame 只针对设备数据面错误回 screen_frame_rejected，不断开连接
 func (s *Service) rejectScreenFrame(caller *Caller, sessionID, frameID string, err error) error {
 	code, message := screenshotPushError(err)
 	var protocolErr *protocolError
 	if errors.As(err, &protocolErr) {
 		code, message = protocolErr.code, protocolErr.message
 	}
-	// 拒绝帧本身要限频：连续异常帧不能把出站队列打满。
+	// 拒绝帧本身要限频：连续异常帧不能把出站队列打满
 	now := time.Now()
 	s.rejectMu.Lock()
 	window := s.rejectAt[caller.ConnectionID]
@@ -121,7 +121,7 @@ func (s *Service) rejectScreenFrame(caller *Caller, sessionID, frameID string, e
 	return nil
 }
 
-// handleScreenFrame 处理设备主动推流的三类数据帧：begin / chunk / unchanged。
+// handleScreenFrame 处理设备主动推流的三类数据帧：begin / chunk / unchanged
 func (s *Service) handleScreenFrame(caller *Caller, message protocol.Message) error {
 	if err := s.requireIDs("session_id", message.SessionID); err != nil {
 		return err
@@ -164,7 +164,7 @@ func (s *Service) handleScreenFrame(caller *Caller, message protocol.Message) er
 	}
 }
 
-// sendScreenPushHint 在操作者等待新帧时提示设备立即抓一帧；限频由管理器负责。
+// sendScreenPushHint 在操作者等待新帧时提示设备立即抓一帧；限频由管理器负责
 func (s *Service) sendScreenPushHint(record *session.Session) {
 	if record == nil || record.DeviceConnectionID == "" || s.screenshots == nil {
 		return
@@ -184,7 +184,7 @@ func (s *Service) sendScreenPushHint(record *session.Session) {
 	})
 }
 
-// handleGetPushedScreenshot 处理操作者的元数据查询。
+// handleGetPushedScreenshot 处理操作者的元数据查询
 func (s *Service) handleGetPushedScreenshot(caller *Caller, message protocol.Message) error {
 	if err := s.requireIDs("session_id", message.SessionID); err != nil {
 		return err
@@ -193,7 +193,7 @@ func (s *Service) handleGetPushedScreenshot(caller *Caller, message protocol.Mes
 	if err != nil {
 		return err
 	}
-	// 会话已过期/终止时防御性清空，不等 janitor 下一拍。
+	// 会话已过期/终止时防御性清空，不等 janitor 下一拍
 	live := (record.Status == session.StatusApproved || record.Status == session.StatusActive) && time.Now().Before(record.ExpiresAt)
 	if !live {
 		s.screenshots.ForgetSession(record.ID)
@@ -216,7 +216,7 @@ func (s *Service) handleGetPushedScreenshot(caller *Caller, message protocol.Mes
 	return s.sendResponse(caller, message, response)
 }
 
-// handleFetchPushedScreenshot 只从平台内存缓存分块返回最新帧，不访问设备。
+// handleFetchPushedScreenshot 只从平台内存缓存分块返回最新帧，不访问设备
 func (s *Service) handleFetchPushedScreenshot(caller *Caller, message protocol.Message) error {
 	if err := s.requireIDs("session_id", message.SessionID, "request_id", message.RequestID); err != nil {
 		return err

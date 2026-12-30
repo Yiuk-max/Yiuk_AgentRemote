@@ -1,9 +1,9 @@
-// Command platform-gateway 是拆分后的接入进程：只管 socket，不管业务。
+// Command platform-gateway 是拆分后的接入进程：只管 socket，不管业务
 //
 // 客户端连到它，它把每一帧原样转给 core；core 要发的帧通过它的 Push 服务
-// 写回对应连接。连接表就在这个进程里，它也是“这条连接还活着吗”的唯一依据。
+// 写回对应连接。连接表就在这个进程里，它也是“这条连接还活着吗”的唯一依据
 //
-// 它还会把“这条连接挂在本节点”写进 Redis，core 靠这个路由决定往哪投递。
+// 它还会把“这条连接挂在本节点”写进 Redis，core 靠这个路由决定往哪投递
 package main
 
 import (
@@ -43,7 +43,7 @@ func main() {
 	defer closeLog()
 	slog.SetDefault(logger)
 
-	// 路由表只记录“谁在哪”，掉了只是寻址失效，不影响已建立的授权判断。
+	// 路由表只记录“谁在哪”，掉了只是寻址失效，不影响已建立的授权判断
 	routes := registry.Open(registry.Options{
 		Addr:     cfg.RedisAddr,
 		Password: cfg.RedisPassword,

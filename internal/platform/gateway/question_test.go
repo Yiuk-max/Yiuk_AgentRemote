@@ -33,7 +33,7 @@ func TestUserQuestionFlowAndOwnership(t *testing.T) {
 	if forwarded.Question != ask.Question || len(forwarded.Options) != 2 {
 		t.Fatal(forwarded)
 	}
-	// Identical retransmission is acknowledged, not forwarded again.
+	// Identical retransmission is acknowledged, not forwarded again
 	operator.send(ask)
 	operator.recv(protocol.TypeUserQuestionAccepted)
 	changed := ask
@@ -123,7 +123,7 @@ func TestUserQuestionTimeoutAndDisconnect(t *testing.T) {
 				}
 				return
 			}
-			// Poll immediately to prove the request path is not held by the pending question.
+			// Poll immediately to prove the request path is not held by the pending question
 			operator.send(protocol.Message{Type: protocol.TypeGetUserReply, SessionID: sid, RequestID: "q"})
 			if r := operator.recv(protocol.TypeUserReply); r.Status != "pending" {
 				t.Fatal(r)

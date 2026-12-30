@@ -1,5 +1,5 @@
-// session 包负责内存中的会话授权状态机。
-// 一个会话绑定一个设备、一个操作员连接、一个权限集和一个过期时间。
+// session 包负责内存中的会话授权状态机
+// 一个会话绑定一个设备、一个操作员连接、一个权限集和一个过期时间
 // 后端重启后会话直接丢失
 package session
 
@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// session lifecycle state.
+// session lifecycle state
 type Status string
 
 const (
@@ -25,7 +25,7 @@ const (
 )
 
 // 会话批准即获得全部能力（执行命令 / 读文件 / 写文件）；
-// 能力边界由会话时效、所有者随时终止和活动面板可视化来约束。
+// 能力边界由会话时效、所有者随时终止和活动面板可视化来约束
 
 var (
 	ErrNotFound        = errors.New("session not found")
@@ -39,23 +39,23 @@ var (
 )
 
 // NotOwnerError 说明请求的连接不持有该会话，并携带平台层判断「孤儿会话」所需的
-// 上下文：会话是否仍处于 approved/active，以及持有它的操作者连接 ID。
-// 它包装 ErrNotOwner，因此 errors.Is(err, ErrNotOwner) 仍然成立。
+// 上下文：会话是否仍处于 approved/active，以及持有它的操作者连接 ID
+// 它包装 ErrNotOwner，因此 errors.Is(err, ErrNotOwner) 仍然成立
 //
 // 平台层据此区分两种拒绝：持有者连接已不在线（孤儿会话，重连即失效 → SESSION_ORPHANED）
-// 与持有者仍在线（真正的跨操作者访问 → PERMISSION_DENIED）。
+// 与持有者仍在线（真正的跨操作者访问 → PERMISSION_DENIED）
 type NotOwnerError struct {
 	SessionID         string
 	OwnerConnectionID string
 	// LiveSession 表示会话仍处于 approved/active；为 false 时会话已进入终态或尚未批准，
-	// 此时不应把它当成孤儿会话。
+	// 此时不应把它当成孤儿会话
 	LiveSession bool
 }
 
 func (e *NotOwnerError) Error() string { return ErrNotOwner.Error() }
 func (e *NotOwnerError) Unwrap() error { return ErrNotOwner }
 
-// Session 是服务进程内存中的会话记录；平台重启后记录会丢失，不写入持久化存储。
+// Session 是服务进程内存中的会话记录；平台重启后记录会丢失，不写入持久化存储
 type Session struct {
 	ID                   string    // 会话唯一 ID；用于关联授权、命令任务和文件传输
 	DeviceID             string    // DeviceID 目标设备的设备码
@@ -65,7 +65,7 @@ type Session struct {
 	DeviceConnectionID   string    //会话创建时目标设备的连接 ID，确保请求只路由到该设备连接
 	OperatorLabel        string    //展示给设备所有者的操作者标识
 	OperatorSource       string    //记录的操作者IP地址，供所有者查看
-	Purpose              string    //操作者提交的会话用途说明，会显示在授权请求中。
+	Purpose              string    //操作者提交的会话用途说明，会显示在授权请求中
 	Status               Status    //会话生命周期状态
 	CreatedAt            time.Time //会话创建时间
 	ExpiresAt            time.Time // 会话过期时间；审批等待阶段和批准后的会话使用各自的时限
@@ -75,7 +75,7 @@ type Session struct {
 	CloseReason          string    // 记录会话结束原因
 	LastActivity         time.Time // 最近一次会话活动时间
 	// OperatorPassword 是设备所有者批准时交出的当前临时密码，用来让操作者在
-	// 密码有效期内直接重连。只回传给操作者本人，会话进入终态即清空，不进日志。
+	// 密码有效期内直接重连。只回传给操作者本人，会话进入终态即清空，不进日志
 	OperatorPassword string // 批准时转交的临时密码
 }
 
@@ -97,9 +97,9 @@ type CreateRequest struct {
 	OperatorLabel        string
 	OperatorSource       string
 	Purpose              string
-	// PasswordVerified 报告调用方已用设备当前临时密码证明过身份。
-	// 为真时会话直接进入 approved（不必再等所有者批准）；为假则进入 pending_approval。
-	// 判定放在调用方，因为它才是刚验过密码的那一方。
+	// PasswordVerified 报告调用方已用设备当前临时密码证明过身份
+	// 为真时会话直接进入 approved（不必再等所有者批准）；为假则进入 pending_approval
+	// 判定放在调用方，因为它才是刚验过密码的那一方
 	PasswordVerified bool
 }
 
@@ -141,7 +141,7 @@ func newManager(maxSessions, maxSessionsPerDevice int, sessionTTL, approvalTTL t
 	}
 }
 
-// Create 创建会话：密码已验证的请求直接进入 approved，否则进入 pending_approval。
+// Create 创建会话：密码已验证的请求直接进入 approved，否则进入 pending_approval
 func (m *Manager) Create(sessionID string, request CreateRequest) (*Session, error) {
 	if request.Purpose == "" {
 		return nil, ErrInvalidPurpose
@@ -149,7 +149,7 @@ func (m *Manager) Create(sessionID string, request CreateRequest) (*Session, err
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// 只数「还没结束」的会话。终态记录会一直留在内存里供查询，
-	// 如果把它们也算进配额，进程创建满 max_sessions 次之后就再也开不了会话。
+	// 如果把它们也算进配额，进程创建满 max_sessions 次之后就再也开不了会话
 	openSessions := 0
 	openSessionsForDevice := 0 //设备当前还没结束的会话数量
 	for _, sessionRecord := range m.sessions {
@@ -199,11 +199,11 @@ func (m *Manager) Create(sessionID string, request CreateRequest) (*Session, err
 }
 
 // 批准会将待处理的会话转为已批准
-// Approve 把待批准会话转为已批准。
+// Approve 把待批准会话转为已批准
 //
 // operatorPassword 是设备所有者在批准时交出的当前临时密码（可以为空）：
 // 它与状态变更在同一把锁里写入，所以任何看到 approved 的一方也能同时看到它，
-// 不会出现“已批准但还没记下密码”的窗口。
+// 不会出现“已批准但还没记下密码”的窗口
 func (m *Manager) Approve(sessionID, deviceConnectionID, operatorPassword string) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -216,7 +216,7 @@ func (m *Manager) Approve(sessionID, deviceConnectionID, operatorPassword string
 	}
 	switch sessionRecord.Status {
 	case StatusApproved, StatusActive:
-		// 幂等重放：设备再次批准时带上密码也照样记下。
+		// 幂等重放：设备再次批准时带上密码也照样记下
 		if operatorPassword != "" {
 			sessionRecord.OperatorPassword = operatorPassword
 		}
@@ -276,10 +276,10 @@ func (m *Manager) Reject(sessionID, deviceConnectionID, reason string) (*Session
 }
 
 // Authorize verifies that the operator connection owns an approved/active,
-// unexpired session.
-// 授权会验证操作员连接是否拥有一个已批准/有效且未过期的会话。
+// unexpired session
+// 授权会验证操作员连接是否拥有一个已批准/有效且未过期的会话
 //
-// 有效会话活动会在服务端配置 TTL 内续期；绝对生命周期仍受 MaxExpiresAt 限制。
+// 有效会话活动会在服务端配置 TTL 内续期；绝对生命周期仍受 MaxExpiresAt 限制
 func (m *Manager) Authorize(sessionID, operatorConnectionID string) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -295,7 +295,7 @@ func (m *Manager) Authorize(sessionID, operatorConnectionID string) (*Session, e
 		}
 	}
 	// 已被 janitor 终态化的会话对本人明确报过期，而不是「状态不对」：
-	// 操作者需要知道要重新 request_connection，而不是改状态去撞运气。
+	// 操作者需要知道要重新 request_connection，而不是改状态去撞运气
 	if sessionRecord.Status == StatusExpired {
 		return nil, ErrExpired
 	}
@@ -321,7 +321,7 @@ func (m *Manager) touch(sessionRecord *Session) {
 	}
 }
 
-// Activate marks an approved session active. It is idempotent.
+// Activate marks an approved session active. It is idempotent
 // Activate 标记已批准的会话为活跃状态
 func (m *Manager) Activate(sessionID, operatorConnectionID string) (*Session, error) {
 	m.mu.Lock()
@@ -350,7 +350,7 @@ func (m *Manager) Activate(sessionID, operatorConnectionID string) (*Session, er
 }
 
 // Close terminates a session. Already terminal sessions are returned
-// unchanged so callers can safely retry a close.
+// unchanged so callers can safely retry a close
 // Close 会终止一个会话。已经是终止状态的会话会原样返回，所以可以安全地重试关闭操作
 func (m *Manager) Close(sessionID, reason string) (*Session, error) {
 	m.mu.Lock()
@@ -369,7 +369,7 @@ func (m *Manager) Close(sessionID, reason string) (*Session, error) {
 	return sessionRecord.Clone(), nil
 }
 
-// Get returns a session clone.
+// Get returns a session clone
 // 获取会话信息的副本
 func (m *Manager) Get(sessionID string) (*Session, bool) {
 	m.mu.Lock()
@@ -381,8 +381,8 @@ func (m *Manager) Get(sessionID string) (*Session, bool) {
 	return sessionRecord.Clone(), true
 }
 
-// ListByOperator returns sessions belonging to a stable operator identity.
-// Identity-less legacy clients are intentionally excluded.
+// ListByOperator returns sessions belonging to a stable operator identity
+// Identity-less legacy clients are intentionally excluded
 func (m *Manager) ListByOperator(identity string) []*Session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -397,7 +397,7 @@ func (m *Manager) ListByOperator(identity string) []*Session {
 }
 
 // Takeover rebinds a detached session to a new authenticated connection that
-// proves the same stable operator identity. An active owner cannot be displaced.
+// proves the same stable operator identity. An active owner cannot be displaced
 func (m *Manager) Takeover(sessionID, identity, connectionID string, recoveryGrace time.Duration,
 	ownerAlive func(string) bool) (*Session, error) {
 	m.mu.Lock()
@@ -421,7 +421,7 @@ func (m *Manager) Takeover(sessionID, identity, connectionID string, recoveryGra
 }
 
 // RebindOperator restores every detached live session for an authenticated
-// operator identity. It does not take sessions away from a live connection.
+// operator identity. It does not take sessions away from a live connection
 func (m *Manager) RebindOperator(identity, connectionID string, recoveryGrace time.Duration,
 	ownerAlive func(string) bool) int {
 	if identity == "" {
@@ -449,7 +449,7 @@ func (m *Manager) RebindOperator(identity, connectionID string, recoveryGrace ti
 }
 
 // DetachOperator starts a bounded recovery window for stable identities. Legacy
-// connection-owned sessions are returned so the caller can interrupt them now.
+// connection-owned sessions are returned so the caller can interrupt them now
 func (m *Manager) DetachOperator(connectionID string) []*Session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -472,7 +472,7 @@ func (m *Manager) DetachOperator(connectionID string) []*Session {
 	return legacy
 }
 
-// ExpireDetached interrupts sessions that were not recovered within grace.
+// ExpireDetached interrupts sessions that were not recovered within grace
 func (m *Manager) ExpireDetached(grace time.Duration) []*Session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -483,7 +483,7 @@ func (m *Manager) ExpireDetached(grace time.Duration) []*Session {
 	}, "operator_recovery_expired")
 }
 
-// List returns clones of all sessions.
+// List returns clones of all sessions
 // 会话列表
 func (m *Manager) List() []*Session {
 	m.mu.Lock()
@@ -495,7 +495,7 @@ func (m *Manager) List() []*Session {
 	return sessionSnapshots
 }
 
-// CountOpenByDevice 统计设备尚未结束的会话，包括待审批、已批准和活跃状态。
+// CountOpenByDevice 统计设备尚未结束的会话，包括待审批、已批准和活跃状态
 func (m *Manager) CountOpenByDevice(deviceID string) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -509,7 +509,7 @@ func (m *Manager) CountOpenByDevice(deviceID string) int {
 }
 
 // InterruptByOperator interrupts every live session owned by a disconnected
-// operator connection.
+// operator connection
 // InterruptByOperator 操作员已断开连接，中断每个操作员拥有的实时会话
 func (m *Manager) InterruptByOperator(connectionID, reason string) []*Session {
 	m.mu.Lock()
@@ -519,7 +519,7 @@ func (m *Manager) InterruptByOperator(connectionID, reason string) []*Session {
 	}, reason)
 }
 
-// InterruptByDevice interrupts every live session for a disconnected device.
+// InterruptByDevice interrupts every live session for a disconnected device
 // 设备owner中断会话，自动中断所有会话
 func (m *Manager) InterruptByDevice(deviceID, reason string) []*Session {
 	m.mu.Lock()
@@ -530,8 +530,8 @@ func (m *Manager) InterruptByDevice(deviceID, reason string) []*Session {
 }
 
 // RevokeByDevice closes every live session after the device rotates or revokes
-// its temporary password.
-// 设备更换或撤销临时密码后关闭所有活跃会话。
+// its temporary password
+// 设备更换或撤销临时密码后关闭所有活跃会话
 func (m *Manager) RevokeByDevice(deviceID, reason string) []*Session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -540,7 +540,7 @@ func (m *Manager) RevokeByDevice(deviceID, reason string) []*Session {
 	}, reason)
 }
 
-// interruptMatchingSessions 中断匹配的会话并返回副本；调用方须持有 m.mu。
+// interruptMatchingSessions 中断匹配的会话并返回副本；调用方须持有 m.mu
 func (m *Manager) interruptMatchingSessions(matchesSession func(*Session) bool, reason string) []*Session {
 	now := m.now()
 	var interruptedSessions []*Session
@@ -557,7 +557,7 @@ func (m *Manager) interruptMatchingSessions(matchesSession func(*Session) bool, 
 	return interruptedSessions
 }
 
-// Expire transitions timed-out sessions to a terminal state and returns them.
+// Expire transitions timed-out sessions to a terminal state and returns them
 func (m *Manager) Expire() []*Session {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -576,7 +576,7 @@ func (m *Manager) Expire() []*Session {
 	return expiredSessions
 }
 
-// sessionByID 返回可修改的会话记录；调用方须持有 m.mu。
+// sessionByID 返回可修改的会话记录；调用方须持有 m.mu
 func (m *Manager) sessionByID(sessionID string) (*Session, error) {
 	sessionRecord, ok := m.sessions[sessionID]
 	if !ok {

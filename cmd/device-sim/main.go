@@ -1,10 +1,10 @@
-// Command device-sim acts as a stand-in Windows device for platform testing.
+// Command device-sim acts as a stand-in Windows device for platform testing
 //
 // It authenticates, registers a device id, approves pending sessions, and
 // answers execute_command with a canned result. Use it to exercise the
-// operator/MCP path when no real Windows client is available.
+// operator/MCP path when no real Windows client is available
 //
-// This is a test harness only. It never runs real shell commands.
+// This is a test harness only. It never runs real shell commands
 //
 // Usage:
 //
@@ -163,7 +163,7 @@ func main() {
 }
 
 // uploadStore writes operator uploads into a local directory so the upload
-// path can be exercised end to end without the Qt device.
+// path can be exercised end to end without the Qt device
 type uploadStore struct {
 	mu     sync.Mutex
 	dir    string
@@ -334,7 +334,7 @@ func (u *uploadStore) finish(codec protocol.Codec, conn transport.Conn, msg prot
 	_ = writeMessage(codec, conn, result)
 }
 
-// answer reports a canned successful result for a simulated command.
+// answer reports a canned successful result for a simulated command
 func answer(codec protocol.Codec, conn transport.Conn, msg protocol.Message) {
 	time.Sleep(150 * time.Millisecond)
 	output := fmt.Sprintf("device-sim: would run: %s\n", msg.Command)

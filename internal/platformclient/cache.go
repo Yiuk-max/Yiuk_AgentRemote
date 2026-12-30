@@ -7,7 +7,7 @@ import (
 	"agentremote/internal/platform/protocol"
 )
 
-// commandResultCache 保存命令执行期间收到的输出块及最终状态。
+// commandResultCache 保存命令执行期间收到的输出块及最终状态
 type commandResultCache struct {
 	sessionID   string
 	status      string
@@ -18,13 +18,13 @@ type commandResultCache struct {
 	chunks      []protocol.OutputChunk
 }
 
-// pushedScreenshotCache 暂存一次推送截图取图的分块（按分块序号排序）。
+// pushedScreenshotCache 暂存一次推送截图取图的分块（按分块序号排序）
 type pushedScreenshotCache struct {
 	chunks map[uint64][]byte
 	total  int64
 }
 
-// downloadCache 暂存一次文件下载的分块和平台返回的完整性信息。
+// downloadCache 暂存一次文件下载的分块和平台返回的完整性信息
 type downloadCache struct {
 	sessionID   string
 	status      string
@@ -35,13 +35,13 @@ type downloadCache struct {
 	chunks      [][]byte
 }
 
-// sessionIDFromResult 从结构化会话结果中提取会话标识。
+// sessionIDFromResult 从结构化会话结果中提取会话标识
 func sessionIDFromResult(result map[string]any) string {
 	sessionID, _ := result["session_id"].(string)
 	return sessionID
 }
 
-// aggregateCommandOutput 将命令输出分块合并为 stdout/stderr 字符串。
+// aggregateCommandOutput 将命令输出分块合并为 stdout/stderr 字符串
 func aggregateCommandOutput(result map[string]any) map[string]any {
 	var stdout, stderr strings.Builder
 	switch chunks := result["chunks"].(type) {
@@ -84,7 +84,7 @@ func aggregateCommandOutput(result map[string]any) map[string]any {
 	}
 }
 
-// cacheMessage 根据消息类型更新会话、命令、下载和设备缓存。
+// cacheMessage 根据消息类型更新会话、命令、下载和设备缓存
 func (c *Client) cacheMessage(message protocol.Message) {
 	switch message.Type {
 	case protocol.TypeSessionCreated, protocol.TypeSessionStatus, protocol.TypeSessionRequest:
@@ -94,7 +94,7 @@ func (c *Client) cacheMessage(message protocol.Message) {
 			c.cacheMu.Unlock()
 		}
 		// 设备批准后平台会把所有者当前临时密码单独发给操作者；
-		// 即使这次批准是异步通知（没有对应的等待请求），也要把新密码记下来。
+		// 即使这次批准是异步通知（没有对应的等待请求），也要把新密码记下来
 		if message.TemporaryPassword != "" {
 			deviceID := message.DeviceID
 			if deviceID == "" && message.Session != nil {
@@ -119,7 +119,7 @@ func (c *Client) cacheMessage(message protocol.Message) {
 	}
 }
 
-// cacheCommandOutput 缓存增量命令输出，并按序列号丢弃重复分块。
+// cacheCommandOutput 缓存增量命令输出，并按序列号丢弃重复分块
 func (c *Client) cacheCommandOutput(message protocol.Message) {
 	c.cacheMu.Lock()
 	defer c.cacheMu.Unlock()
@@ -146,8 +146,8 @@ const (
 	maxPushedScreenshotBytes  = 2 << 20
 )
 
-// cachePushedScreenshotChunk 解码并缓存一个平台推送截图分块。
-// 只接受当前正在等待结果的取图请求，避免超时/取消后迟到的分块重新创建缓存并无限增长。
+// cachePushedScreenshotChunk 解码并缓存一个平台推送截图分块
+// 只接受当前正在等待结果的取图请求，避免超时/取消后迟到的分块重新创建缓存并无限增长
 func (c *Client) cachePushedScreenshotChunk(message protocol.Message) {
 	if message.RequestID == "" {
 		return
@@ -179,7 +179,7 @@ func (c *Client) cachePushedScreenshotChunk(message protocol.Message) {
 	cache.total += int64(len(data))
 }
 
-// cacheDownloadChunk 解码并缓存一个下载文件分块。
+// cacheDownloadChunk 解码并缓存一个下载文件分块
 func (c *Client) cacheDownloadChunk(message protocol.Message) {
 	data, err := base64.StdEncoding.DecodeString(message.Data)
 	if err != nil {
@@ -192,7 +192,7 @@ func (c *Client) cacheDownloadChunk(message protocol.Message) {
 	download.totalBytes += int64(len(data))
 }
 
-// cacheDownloadResult 记录下载结束状态和平台提供的文件元数据。
+// cacheDownloadResult 记录下载结束状态和平台提供的文件元数据
 func (c *Client) cacheDownloadResult(message protocol.Message) {
 	c.cacheMu.Lock()
 	defer c.cacheMu.Unlock()
@@ -206,7 +206,7 @@ func (c *Client) cacheDownloadResult(message protocol.Message) {
 	}
 }
 
-// getOrCreateDownloadCache 查找或创建下载缓存；调用方须持有 cacheMu。
+// getOrCreateDownloadCache 查找或创建下载缓存；调用方须持有 cacheMu
 func (c *Client) getOrCreateDownloadCache(sessionID, requestID string) *downloadCache {
 	download, exists := c.cachedDownloads[requestID]
 	if !exists || download.sessionID != sessionID {
@@ -216,7 +216,7 @@ func (c *Client) getOrCreateDownloadCache(sessionID, requestID string) *download
 	return download
 }
 
-// cacheCommandResult 合并结果响应中的输出块，并更新命令状态。
+// cacheCommandResult 合并结果响应中的输出块，并更新命令状态
 func (c *Client) cacheCommandResult(message protocol.Message) {
 	c.cacheMu.Lock()
 	defer c.cacheMu.Unlock()
@@ -240,7 +240,7 @@ func (c *Client) cacheCommandResult(message protocol.Message) {
 	}
 }
 
-// getOrCreateCommandCache 查找或创建命令结果缓存；调用方须持有 cacheMu。
+// getOrCreateCommandCache 查找或创建命令结果缓存；调用方须持有 cacheMu
 func (c *Client) getOrCreateCommandCache(sessionID, requestID string) *commandResultCache {
 	commandCache, exists := c.cachedCommands[requestID]
 	if !exists || commandCache.sessionID != sessionID {
@@ -250,7 +250,7 @@ func (c *Client) getOrCreateCommandCache(sessionID, requestID string) *commandRe
 	return commandCache
 }
 
-// cachedFinalCommandResult 在结果已进入终态时从本地缓存分页读取命令输出。
+// cachedFinalCommandResult 在结果已进入终态时从本地缓存分页读取命令输出
 func (c *Client) cachedFinalCommandResult(sessionID, requestID string, cursor int) (map[string]any, bool) {
 	c.cacheMu.Lock()
 	defer c.cacheMu.Unlock()
@@ -278,7 +278,7 @@ func (c *Client) cachedFinalCommandResult(sessionID, requestID string, cursor in
 	}, true
 }
 
-// sessionToolResult 将协议会话消息转换为精简稳定的工具返回字段。
+// sessionToolResult 将协议会话消息转换为精简稳定的工具返回字段
 func sessionToolResult(message protocol.Message) map[string]any {
 	var result map[string]any
 	if message.Session != nil {
@@ -306,14 +306,14 @@ func sessionToolResult(message protocol.Message) map[string]any {
 		result = map[string]any{"session_id": message.SessionID, "device_id": message.DeviceID, "status": message.Status}
 	}
 	// 设备所有者批准时交出的临时密码：服务端只转给操作者，用来在密码有效期内
-	// 断线后直接重连（direct），不必重新申请一次审批。
+	// 断线后直接重连（direct），不必重新申请一次审批
 	if message.TemporaryPassword != "" {
 		result["temporary_password"] = message.TemporaryPassword
 	}
 	return result
 }
 
-// commandToolResult 将命令结果消息转换为工具返回结构。
+// commandToolResult 将命令结果消息转换为工具返回结构
 func commandToolResult(message protocol.Message) map[string]any {
 	return map[string]any{
 		"session_id":   message.SessionID,
@@ -328,7 +328,7 @@ func commandToolResult(message protocol.Message) map[string]any {
 	}
 }
 
-// isTerminalTaskStatus 判断命令状态是否已结束，不再需要等待后续结果。
+// isTerminalTaskStatus 判断命令状态是否已结束，不再需要等待后续结果
 func isTerminalTaskStatus(status string) bool {
 	switch status {
 	case string(protocol.TaskSucceeded), string(protocol.TaskFailed), string(protocol.TaskTimedOut), string(protocol.TaskCancelled), string(protocol.TaskResultUnknown):
@@ -338,7 +338,7 @@ func isTerminalTaskStatus(status string) bool {
 	}
 }
 
-// isTerminalSessionStatus 判断会话状态是否已关闭、拒绝、过期或中断。
+// isTerminalSessionStatus 判断会话状态是否已关闭、拒绝、过期或中断
 func isTerminalSessionStatus(status string) bool {
 	switch status {
 	case protocol.StatusClosed, protocol.StatusRejected, protocol.StatusExpired, protocol.StatusInterrupted:

@@ -13,20 +13,20 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// 本文件：路由寻址。core 需要知道“这条连接挂在哪个网关”，再去那个网关投递。
+// 本文件：路由寻址。core 需要知道“这条连接挂在哪个网关”，再去那个网关投递
 //
 // Redis 里查不到路由时退回配置里的网关地址，这样单网关部署即使 Redis 抖动
 // 也不会把正在进行的协助打断；多网关时这条退路自然失效（连接不在那个网关上，
-// 投递会返回 ErrNoRoute，结果仍然是“设备不可用”，不会错投）。
+// 投递会返回 ErrNoRoute，结果仍然是“设备不可用”，不会错投）
 
-// lookupTimeout 是查一次路由的上限。路由查不到就当作不可投递，不无限等。
+// lookupTimeout 是查一次路由的上限。路由查不到就当作不可投递，不无限等
 const lookupTimeout = 2 * time.Second
 
-// deliverTimeout 是单次投递的上限。
+// deliverTimeout 是单次投递的上限
 //
 // 投递发生在“处理来源连接这一帧”的路径上：多网关时它要跨到另一台网关，
-// 如果那里卡住，超时时间就是来源连接被堵住的时长（文件传 512 块会累加）。
-// 所以这里要比 rpcTimeout 短：宁可报“没送到”，也不能堵住对面。
+// 如果那里卡住，超时时间就是来源连接被堵住的时长（文件传 512 块会累加）
+// 所以这里要比 rpcTimeout 短：宁可报“没送到”，也不能堵住对面
 const deliverTimeout = 2 * time.Second
 
 // RouteResolver 查"连接在哪、网关在哪"，在 Registry 实现
@@ -35,7 +35,7 @@ type RouteResolver interface {
 	ResolveGateway(ctx context.Context, gatewayID string) (registry.GatewayRoute, error)
 }
 
-// pushClient 是一个网关 Push 服务的连接。
+// pushClient 是一个网关 Push 服务的连接
 type pushClient struct {
 	conn   *grpc.ClientConn  //底层 gRPC 网络连接
 	client edgepb.PushClient //具备 Deliver 和 Alive 方法的 gRPC 客户端
@@ -69,15 +69,15 @@ func (c *pushClient) alive(ctx context.Context, connectionID string) (bool, erro
 	return reply.GetAlive(), nil
 }
 
-// gatewayClient 缓存"某个网关某次启动"的连接，网关重启（instanceID 变了）就换掉。
+// gatewayClient 缓存"某个网关某次启动"的连接，网关重启（instanceID 变了）就换掉
 type gatewayClient struct {
 	instanceID string
 	addr       string
 	client     *pushClient //每个网关的连接都对应一个 pushClient
 }
 
-// routerLink 实现 core.Link：把core.Service的出站帧push到 gateway 的 Push 服务。
-// 先查路由选出是哪个网关，查不到（或 Redis 不可用）才用兜底地址。
+// routerLink 实现 core.Link：把core.Service的出站帧push到 gateway 的 Push 服务
+// 先查路由选出是哪个网关，查不到（或 Redis 不可用）才用兜底地址
 type routerLink struct {
 	resolver     RouteResolver // 查路由，nil 表示不做路由查询，只用 fallbackAddr
 	fallbackAddr string        // 路由查不到时使用的网关地址
@@ -87,12 +87,12 @@ type routerLink struct {
 	fallback  *pushClient
 
 	// 同一条连接的帧必须按顺序到达。core 的主要出站路径本身是串行的，
-	// 只有过期清理会并发推送，所以这里按连接分片加锁就够了。
+	// 只有过期清理会并发推送，所以这里按连接分片加锁就够了
 	shards [64]sync.Mutex //shards 是分片锁，按 connection_id 哈希分片，保证同一连接的帧按顺序投递
 }
 
 // NewRouterLink 返回 core 的出站出口：按 Redis 路由投递，
-// 路由查不到（或 Redis 不可用）时退回 fallbackAddr。
+// 路由查不到（或 Redis 不可用）时退回 fallbackAddr
 func NewRouterLink(resolver RouteResolver, fallbackAddr string) core.Link {
 	return &routerLink{
 		resolver:     resolver,
@@ -101,8 +101,8 @@ func NewRouterLink(resolver RouteResolver, fallbackAddr string) core.Link {
 	}
 }
 
-// NewPushClient 连上 gateway 的 Push 服务，返回 core 需要的出口。
-// 这是只知道一个固定网关地址的简化版，测试与单网关调试用。
+// NewPushClient 连上 gateway 的 Push 服务，返回 core 需要的出口
+// 这是只知道一个固定网关地址的简化版，测试与单网关调试用
 func NewPushClient(address string) (core.Link, error) {
 	if address == "" {
 		return nil, errors.New("edge: gateway address is required")
@@ -119,7 +119,7 @@ func (l *routerLink) lock(connectionID string) *sync.Mutex {
 	return &l.shards[hash%uint32(len(l.shards))]
 }
 
-// clientFor 找出这条连接应该投给哪个网关。
+// clientFor 找出这条连接应该投给哪个网关
 func (l *routerLink) clientFor(connectionID string) (*pushClient, error) {
 	if l.resolver != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
@@ -128,23 +128,23 @@ func (l *routerLink) clientFor(connectionID string) (*pushClient, error) {
 			gatewayRoute, gatewayErr := l.resolver.ResolveGateway(ctx, route.GatewayID) //查找网关的推送地址
 			cancel()                                                                    //查到路由就取消 context，避免后续的 ResolveGateway 超时
 			if gatewayErr != nil {
-				// 路由还在但网关的存活键已经过期：那个网关已经死了。
+				// 路由还在但网关的存活键已经过期：那个网关已经死了
 				return nil, core.ErrNoRoute
 			}
 			return l.clientForGateway(route.GatewayID, gatewayRoute) //返回对应网关的 pushClient，这样可以把帧投递到对应网关
 		}
 		cancel()
 		if !errors.Is(routeErr, registry.ErrNotFound) {
-			// Redis 本身不可用：退回配置地址，别把正在进行的协助卡死。
-			// 连接 ID 是随机生成的，投错网关也不会投到别的连接上。
+			// Redis 本身不可用：退回配置地址，别把正在进行的协助卡死
+			// 连接 ID 是随机生成的，投错网关也不会投到别的连接上
 			return l.fallbackClient()
 		}
-		// 路由不存在：连接可能刚建立还没登记，同样退回配置地址。
+		// 路由不存在：连接可能刚建立还没登记，同样退回配置地址
 	}
 	return l.fallbackClient()
 }
 
-// clientForGateway 取（或换掉）某个网关的连接。
+// clientForGateway 取（或换掉）某个网关的连接
 func (l *routerLink) clientForGateway(gatewayID string, route registry.GatewayRoute) (*pushClient, error) {
 	l.clientsMu.Lock()
 	defer l.clientsMu.Unlock()
@@ -165,7 +165,7 @@ func (l *routerLink) clientForGateway(gatewayID string, route registry.GatewayRo
 	return client, nil
 }
 
-// fallbackClient 取配置里那个网关的连接。
+// fallbackClient 取配置里那个网关的连接
 func (l *routerLink) fallbackClient() (*pushClient, error) {
 	if l.fallbackAddr == "" {
 		return nil, core.ErrNoRoute
@@ -183,7 +183,7 @@ func (l *routerLink) fallbackClient() (*pushClient, error) {
 	return client, nil
 }
 
-// Deliver 投递一帧；目标连接不在 gateway 上时返回 core.ErrNoRoute。
+// Deliver 投递一帧；目标连接不在 gateway 上时返回 core.ErrNoRoute
 func (l *routerLink) Deliver(connectionID string, frame []byte) error {
 	client, err := l.clientFor(connectionID) //查找连接对应的网关的pushClient
 	if err != nil {
@@ -198,7 +198,7 @@ func (l *routerLink) Deliver(connectionID string, frame []byte) error {
 	return client.deliver(ctx, connectionID, frame)
 }
 
-// Alive 问 gateway 这条连接是否还挂着；问不到就当作不在。
+// Alive 问 gateway 这条连接是否还挂着；问不到就当作不在
 func (l *routerLink) Alive(connectionID string) bool {
 	client, err := l.clientFor(connectionID)
 	if err != nil {
