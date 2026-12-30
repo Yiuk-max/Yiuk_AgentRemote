@@ -57,6 +57,15 @@ void paintGlyph(QPainter &painter, Glyph glyph, const QColor &color) {
     case Glyph::History:
         painter.drawEllipse(QRectF(2.5, 2.5, 13, 13));
         painter.drawLine(QPointF(9, 5), QPointF(9, 9)); painter.drawLine(QPointF(9, 9), QPointF(12, 10.5)); break;
+    case Glyph::Appearance:
+        painter.drawEllipse(QRectF(2.5, 2.5, 13, 13));
+        painter.setBrush(color);
+        painter.setPen(Qt::NoPen);
+        painter.drawEllipse(QPointF(6.5, 7.5), 1.1, 1.1);
+        painter.drawEllipse(QPointF(10.5, 6.0), 1.1, 1.1);
+        painter.drawEllipse(QPointF(12.2, 9.5), 1.1, 1.1);
+        painter.setBrush(Qt::NoBrush);
+        break;
     case Glyph::Settings:
         painter.drawEllipse(QRectF(6, 6, 6, 6));
         for (int a = 0; a < 360; a += 45) {
@@ -120,8 +129,9 @@ QIcon glyphIcon(Glyph glyph) {
     case Glyph::Home:     resource = QStringLiteral(":/icons/home.svg"); break;
     case Glyph::Doc:      resource = QStringLiteral(":/icons/doc.svg"); break;
     case Glyph::Devices:  resource = QStringLiteral(":/icons/devices.svg"); break;
-    case Glyph::History:  resource = QStringLiteral(":/icons/history.svg"); break;
-    case Glyph::Settings: resource = QStringLiteral(":/icons/settings.svg"); break;
+    case Glyph::History:    resource = QStringLiteral(":/icons/history.svg"); break;
+    case Glyph::Appearance: resource = QStringLiteral(":/icons/appearance.svg"); break;
+    case Glyph::Settings:   resource = QStringLiteral(":/icons/settings.svg"); break;
     case Glyph::Copy:     resource = QStringLiteral(":/icons/copy.svg"); break;
     case Glyph::Refresh:  resource = QStringLiteral(":/icons/refresh.svg"); break;
     case Glyph::Eye:      resource = QStringLiteral(":/icons/eye-open.svg"); break;

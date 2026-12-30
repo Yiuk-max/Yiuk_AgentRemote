@@ -33,6 +33,7 @@ Agent: get_command_result(session_id, request_id)
 
 - **远程模式（默认）**：设备主动出站连接云端中继（`103.185.248.64:29564`，TLS 1.2+），无需公网 IP 或端口映射；无有效临时密码时需本机弹窗批准。
 - **本地模式（离线/本机运行）**：在客户端「设置 → 平台服务」切换后，自动拉起随包附带的本机服务（`127.0.0.1:29564`），跳过会话审批弹窗，适合只用 AI 操控自己这台电脑（`ask_user` 仍会弹窗向人提问）。
+- **手机指挥 Agent 说明**：如需通过手机随时指挥 Agent 操控电脑，**需要在云端自行部署你的 Agent** 并接入本项目 MCP；本项目仅提供设备端客户端与连接中继能力，不内置托管云端 Agent。
 
 ## 核心能力
 
@@ -42,7 +43,7 @@ Agent: get_command_result(session_id, request_id)
 - **浏览器**：通过 CDP 打开或连接 Chrome/Edge/Chromium，读写页面语义树并执行操作。
 - **人工协同**：`ask_user` / `get_user_reply` 在设备端弹窗向人提问。
 - **多语言界面**：支持在客户端「设置」中切换中文 / English，立即生效；该选项名称固定保持英文 `Language`，不随当前界面语言变化。
-- **悬浮 Dock**：`yiuk-activity-panel.exe` 自动出现在屏幕顶部中间（无法拖出屏幕），全英文滚动展示当前动作；超过 30 秒无动作自动显示 `thinking...`，结束会话 20 秒后自动收起关闭。
+- **悬浮 Dock 与外观**：`yiuk-activity-panel.exe` 自动出现在屏幕顶部中间（无法拖出屏幕），全英文滚动展示当前动作；可在客户端「外观」页实时切换会话中的边缘动态细线（白色流光 / 彩虹细线 / 默认极简），超过 30 秒无动作自动显示 `thinking...`，结束会话 20 秒后自动收起关闭。
 
 ## 安全与约束
 
@@ -73,6 +74,10 @@ Agent: get_command_result(session_id, request_id)
 - [Agent 操作规则](qt-client/resources/AGENTS.md)
 - [Agent 使用指南](qt-client/resources/AGENT_GUIDE.md)
 - [待办](todo.md)
+
+## 参考与致谢
+
+本项目在桌面操控与工具设计思路上参考了 `dsh` 的 `computer-use` 插件与 `dsh-go` 项目，特此声明并致谢。
 
 ## 参与
 
@@ -117,6 +122,7 @@ Agent: get_command_result(session_id, request_id)
 
 - **Remote Mode (default)**: The device establishes an outbound TLS 1.2+ connection to the cloud relay (`103.185.248.64:29564`), requiring no public IP or port forwarding. Connections without a valid temporary password require local popup approval.
 - **Local Mode (offline / self-hosted)**: Switch under `Settings → Platform Service` to automatically launch the bundled local backend (`127.0.0.1:29564`). Session approval popups are skipped for frictionless local AI control (`ask_user` prompts still appear when the Agent asks a question).
+- **Phone-to-PC Control via Cloud Agent**: If you want to instruct an Agent from your phone to control your PC remotely, **you need to self-deploy your own Agent in the cloud** and connect it through this project's MCP server; Yiuk Device Assist provides the device client and relay connectivity and does not include a hosted cloud Agent.
 
 ## Core Capabilities
 
@@ -126,7 +132,7 @@ Agent: get_command_result(session_id, request_id)
 - **Browser**: Connect to or launch Chrome/Edge/Chromium over CDP to read semantic page snapshots and perform browser actions.
 - **Human-in-the-Loop**: `ask_user` / `get_user_reply` pops up interactive questions on the target device.
 - **Bilingual UI**: Switch between `中文` and `English` instantly in Settings; the setting label stays fixed as `Language` regardless of the active UI language.
-- **Floating Dock**: `yiuk-activity-panel.exe` appears automatically at the top center of the screen (clamped within screen bounds), scrolling live actions in English; displays `thinking...` after 30 seconds of inactivity and auto-closes 20 seconds after a session ends.
+- **Floating Dock & Appearance**: `yiuk-activity-panel.exe` appears automatically at the top center of the screen (clamped within screen bounds), scrolling live actions in English; switch active-session animated edge styles (`White Stream` / `Rainbow Edge` / `Default Minimal`) live on the **Appearance** page. Displays `thinking...` after 30 seconds of inactivity and auto-closes 20 seconds after a session ends.
 
 ## Security & Constraints
 
@@ -157,6 +163,10 @@ Or register the stdio MCP server manually (keep `yiuk-mcp.exe` inside the instal
 - [Agent Operating Rules](qt-client/resources/AGENTS.md)
 - [Agent Usage Guide](qt-client/resources/AGENT_GUIDE.md)
 - [Todo](todo.md)
+
+## Acknowledgments
+
+Parts of the desktop automation and tool design ideas in this project were inspired by the `dsh` `computer-use` plugin and the `dsh-go` project.
 
 ## Contributing
 

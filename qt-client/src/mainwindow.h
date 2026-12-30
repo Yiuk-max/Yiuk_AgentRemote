@@ -93,17 +93,27 @@ private:
     QPushButton *togglePassword = nullptr;
     QTimer *passwordHideTimer = nullptr;
     bool passwordVisible = false;
+    enum PageIndex {
+        PageHome = 0,
+        PageDocs = 1,
+        PageSessions = 2,
+        PageAppearance = 3,
+        PageSettings = 4,
+    };
     QStackedWidget *pages = nullptr;
     QPushButton *navHome = nullptr;
     QPushButton *navDocs = nullptr;
     QPushButton *navHistory = nullptr;
+    QPushButton *navAppearance = nullptr;
     QPushButton *navSettings = nullptr;
     QLabel *sessionSummaryValue = nullptr;
     QVBoxLayout *sessionsListLayout = nullptr;
     QWidget *homePage = nullptr;
     QWidget *docsPage = nullptr;
     QWidget *sessionsPage = nullptr;
+    QWidget *appearancePage = nullptr;
     QWidget *settingsPage = nullptr;
+    QString dockBorderStyle = QStringLiteral("white_comet");
     QWidget *pendingPanel = nullptr;
     QVBoxLayout *pendingLayout = nullptr;
     QStringList renderedPendingSessionIds;
@@ -218,7 +228,10 @@ private:
     QWidget *pageShell(const QString &title, const QString &subtitle, QVBoxLayout **outLayout);
     QWidget *createDocsPage();
     QWidget *createSessionsPage();
+    QWidget *createAppearancePage();
     QWidget *createSettingsPage();
+    void loadAppearanceConfig();
+    void setDockBorderStyle(const QString &style);
     void showPage(int index);
     void refreshSessionsPage();
     QString sessionConnectorCode(const QJsonObject &session) const;

@@ -29,6 +29,9 @@ constexpr uint64_t kEntranceDurationMs = 540;
 constexpr uint64_t kMorphDurationMs = 340;
 constexpr uint64_t kIdleThinkingDelayMs = 30000;
 constexpr uint64_t kAutoCloseAfterEndMs = 20000;
+constexpr double kWhiteCometPeriodMs = 2800.0;
+constexpr double kRainbowPeriodMs = 2800.0;
+constexpr float kPi = 3.14159265358979323846f;
 constexpr float kBallPhaseSplit = 0.28f;
 constexpr float kEntranceAppearEnd = 0.24f;
 constexpr float kEntranceRiseEnd = 0.56f;
@@ -64,6 +67,68 @@ constexpr float kRiseTravel = 34.0f;
 
 D2D1_COLOR_F Rgba(uint8_t r, uint8_t g, uint8_t b, float a = 1.0f) {
     return D2D1::ColorF(r / 255.0f, g / 255.0f, b / 255.0f, std::max(0.0f, std::min(1.0f, a)));
+}
+
+D2D1_COLOR_F Hsva(float hue, float sat, float val, float alpha) {
+    float h = hue - std::floor(hue);
+    const float h6 = h * 6.0f;
+    const int sector = static_cast<int>(std::floor(h6)) % 6;
+    const float f = h6 - std::floor(h6);
+    const float p = val * (1.0f - sat);
+    const float q = val * (1.0f - f * sat);
+    const float t = val * (1.0f - (1.0f - f) * sat);
+    float r = val, g = t, b = p;
+    switch (sector) {
+        case 0: r = val; g = t;   b = p;   break;
+        case 1: r = q;   g = val; b = p;   break;
+        case 2: r = p;   g = val; b = t;   break;
+        case 3: r = p;   g = q;   b = val; break;
+        case 4: r = t;   g = p;   b = val; break;
+        case 5: r = val; g = p;   b = q;   break;
+    }
+    return D2D1::ColorF(r, g, b, std::max(0.0f, std::min(1.0f, alpha)));
+}
+
+// 沿胶囊外框按归一化弧长 s ∈ [0, 1) 顺时针采样坐标（起点为顶部直边左端）
+D2D1_POINT_2F SampleCapsulePerimeter(float left, float top, float right, float bottom, float r, float s) {
+    s -= std::floor(s);
+    const float w = std::max(0.0f, right - left);
+    const float h = std::max(0.0f, bottom - top);
+    const float radius = std::min(r, std::min(w, h) * 0.5f);
+    const float straight = std::max(0.0f, w - 2.0f * radius);
+    const float arc = kPi * radius;
+    const float perimeter = 2.0f * straight + 2.0f * arc;
+    if (perimeter <= 1e-4f) {
+        return D2D1::Point2F((left + right) * 0.5f, (top + bottom) * 0.5f);
+    }
+
+    float d = s * perimeter;
+    const float cy = (top + bottom) * 0.5f;
+
+    // 1. 顶部直边：左 -> 右（顺时针）
+    if (d < straight) {
+        return D2D1::Point2F(left + radius + d, top);
+    }
+    d -= straight;
+
+    // 2. 右侧半圆：-pi/2 -> +pi/2（顺时针）
+    if (d < arc) {
+        const float angle = -kPi * 0.5f + (radius > 1e-4f ? (d / radius) : 0.0f);
+        return D2D1::Point2F((right - radius) + radius * std::cos(angle),
+                             cy + radius * std::sin(angle));
+    }
+    d -= arc;
+
+    // 3. 底部直边：右 -> 左（顺时针）
+    if (d < straight) {
+        return D2D1::Point2F(right - radius - d, bottom);
+    }
+    d -= straight;
+
+    // 4. 左侧半圆：+pi/2 -> +3*pi/2（顺时针）
+    const float angle = kPi * 0.5f + (radius > 1e-4f ? (d / radius) : 0.0f);
+    return D2D1::Point2F((left + radius) + radius * std::cos(angle),
+                         cy + radius * std::sin(angle));
 }
 
 // 严格收敛为 pi dark 主题的 7 色体系：白色、浅白(#dee0e1)、灰色(#9da5a9)、蓝色(#69add0)、紫色(#a798d7)、黄色(#cd9a22)、红色(#ea7f81)
@@ -1034,8 +1099,10 @@ void PanelWindow::ApplySessionState(SessionState nextState) {
 
     if (nextState == SessionState::Active) {
         if (lastActionAt == 0 || !wasOpen) lastActionAt = ts;
+        if (borderAnimOriginMs <= 0.0 || !wasOpen) borderAnimOriginMs = HighResNowMs();
         sessionEndedAt = 0;
         if (closing && !readyToDestroy) StartExpand();
+        if (params.borderStyle != BorderStyle::None) EnsureFastTimer();
     } else if (nextState == SessionState::Pending) {
         sessionEndedAt = 0;
         if (closing && !readyToDestroy) StartExpand();
@@ -1132,6 +1199,16 @@ void PanelWindow::HandleProtocolLine(const std::wstring& line) {
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             if (closing && !readyToDestroy) StartExpand();
             else Present();
+            return;
+        case L'B':
+            if (fields.size() >= 2) {
+                params.borderStyle = ParseBorderStyle(fields[1]);
+                if (BorderAnimRunning()) {
+                    if (borderAnimOriginMs <= 0.0) borderAnimOriginMs = HighResNowMs();
+                    EnsureFastTimer();
+                }
+                Present();
+            }
             return;
         default:
             return;
@@ -1257,6 +1334,11 @@ void PanelWindow::Tick() {
         sessionEndedAt = 0;
         BeginClose();
         return;
+    }
+
+    if (BorderAnimRunning()) {
+        needFast = true;
+        needRedraw = true;
     }
 
     if (needFast != fastTimer && window) {
@@ -1487,9 +1569,10 @@ void PanelWindow::DrawCapsule(const MorphLayout& layout) {
     }
 
     // 拖动进入顶部吸附区时轻度提亮边框并在顶部中央呈现极细微光条，提示松手即吸附贴顶
+    const bool hasDynamicBorder = SessionActive() && params.borderStyle != BorderStyle::None && !inSnapZoneDuringDrag;
     const D2D1_COLOR_F borderColor = inSnapZoneDuringDrag
         ? Rgba(170, 212, 255, 0.44f * alpha)
-        : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.025f * alpha);
+        : D2D1::ColorF(1.0f, 1.0f, 1.0f, (hasDynamicBorder ? 0.06f : 0.025f) * alpha);
     const float borderStroke = inSnapZoneDuringDrag ? 1.25f : 1.0f;
     ComPtr<ID2D1SolidColorBrush> borderBrush;
     if (SUCCEEDED(d2dContext->CreateSolidColorBrush(borderColor, borderBrush.Put()))) {
@@ -1497,6 +1580,10 @@ void PanelWindow::DrawCapsule(const MorphLayout& layout) {
             D2D1::RectF(pill.left + 0.5f, pill.top + 0.5f, pill.right - 0.5f, pill.bottom - 0.5f),
             std::max(0.0f, r - 0.5f), std::max(0.0f, r - 0.5f));
         d2dContext->DrawRoundedRectangle(inset, borderBrush.Get(), borderStroke);
+    }
+
+    if (hasDynamicBorder) {
+        DrawBorderEffect(layout);
     }
 
     if (inSnapZoneDuringDrag) {
@@ -1510,6 +1597,101 @@ void PanelWindow::DrawCapsule(const MorphLayout& layout) {
                 D2D1::RectF(cx - halfW, barY, cx + halfW, barY + barH),
                 barH * 0.5f, barH * 0.5f);
             d2dContext->FillRoundedRectangle(bar, barBrush.Get());
+        }
+    }
+}
+
+void PanelWindow::DrawBorderEffect(const MorphLayout& layout) {
+    const float effectAlpha = layout.capsuleAlpha * Clamp01(layout.expandFactor * 1.25f);
+    if (effectAlpha <= 0.01f) return;
+
+    const float inset = std::max(0.8f, S(0.95f));
+    const float left = layout.pill.left + inset;
+    const float top = layout.pill.top + inset;
+    const float right = layout.pill.right - inset;
+    const float bottom = layout.pill.bottom - inset;
+    const float w = right - left;
+    const float h = bottom - top;
+    if (w <= 2.0f || h <= 2.0f) return;
+    const float r = std::min(std::max(0.5f, layout.radius - inset), std::min(w, h) * 0.5f);
+
+    const double elapsedMs = std::max(0.0, HighResNowMs() - borderAnimOriginMs);
+
+    ComPtr<ID2D1SolidColorBrush> brush;
+    if (FAILED(d2dContext->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f), brush.Put()))) {
+        return;
+    }
+
+    D2D1_STROKE_STYLE_PROPERTIES strokeProps = D2D1::StrokeStyleProperties(
+        D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
+    ComPtr<ID2D1StrokeStyle> roundStroke;
+    d2dFactory->CreateStrokeStyle(strokeProps, nullptr, 0, roundStroke.Put());
+
+    if (params.borderStyle == BorderStyle::WhiteComet) {
+        const float phase = static_cast<float>(std::fmod(elapsedMs / kWhiteCometPeriodMs, 1.0));
+        constexpr float kTrailLen = 0.42f;
+        constexpr int kTrailSteps = 56;
+        constexpr float kPeakT = 0.88f;
+
+        for (int comet = 0; comet < 2; ++comet) {
+            const float headS = phase + 0.5f * static_cast<float>(comet);
+
+            // 先铺一层柔和外晕，再叠一层锐利纯白渐变细线（无圆点，前缘柔化、尾部平滑递减）
+            for (int pass = 0; pass < 2; ++pass) {
+                for (int i = 0; i < kTrailSteps; ++i) {
+                    const float t0 = static_cast<float>(i) / static_cast<float>(kTrailSteps);
+                    const float t1 = static_cast<float>(i + 1) / static_cast<float>(kTrailSteps);
+                    const float tm = 0.5f * (t0 + t1);
+                    const float s0 = headS - kTrailLen * (1.0f - t0);
+                    const float s1 = headS - kTrailLen * (1.0f - t1);
+
+                    float env = 0.0f;
+                    if (tm <= kPeakT) {
+                        const float u = tm / kPeakT;
+                        env = u * u * (0.25f + 0.75f * u);
+                    } else {
+                        const float v = (1.0f - tm) / (1.0f - kPeakT);
+                        env = std::sin(v * kPi * 0.5f);
+                    }
+                    const float passAlpha = (pass == 0) ? 0.18f : 0.94f;
+                    const float segAlpha = env * passAlpha * effectAlpha;
+                    if (segAlpha <= 0.005f) continue;
+
+                    const D2D1_POINT_2F p0 = SampleCapsulePerimeter(left, top, right, bottom, r, s0);
+                    const D2D1_POINT_2F p1 = SampleCapsulePerimeter(left, top, right, bottom, r, s1);
+                    const float strokeW = (pass == 0) ? S(2.4f) : S(0.60f + 0.68f * env);
+                    brush->SetColor(D2D1::ColorF(1.0f, 1.0f, 1.0f, segAlpha));
+                    d2dContext->DrawLine(p0, p1, brush.Get(), strokeW, roundStroke.Get());
+                }
+            }
+        }
+        return;
+    }
+
+    if (params.borderStyle == BorderStyle::Rainbow) {
+        const float phase = static_cast<float>(std::fmod(elapsedMs / kRainbowPeriodMs, 1.0));
+        constexpr int kRainbowSteps = 96;
+        const float glowStrokeW = S(2.5f);
+        const float lineStrokeW = S(1.25f);
+
+        // 先铺一层极轻外晕，再叠一层锐利彩虹细线，整体按顺时针流转
+        for (int pass = 0; pass < 2; ++pass) {
+            const float strokeW = (pass == 0) ? glowStrokeW : lineStrokeW;
+            const float passAlpha = (pass == 0) ? 0.14f : 0.90f;
+            for (int i = 0; i < kRainbowSteps; ++i) {
+                const float s0 = static_cast<float>(i) / static_cast<float>(kRainbowSteps);
+                const float s1 = static_cast<float>(i + 1) / static_cast<float>(kRainbowSteps);
+                const float sm = 0.5f * (s0 + s1);
+
+                // hue = sm - phase：随 phase 增大，同色相沿 s 增大方向（顺时针）移动
+                const float hue = sm - phase;
+                const float shimmer = 0.78f + 0.22f * (0.5f + 0.5f * std::cos(4.0f * kPi * (sm - phase)));
+                const D2D1_POINT_2F p0 = SampleCapsulePerimeter(left, top, right, bottom, r, s0);
+                const D2D1_POINT_2F p1 = SampleCapsulePerimeter(left, top, right, bottom, r, s1);
+
+                brush->SetColor(Hsva(hue, 0.84f, 1.0f, passAlpha * shimmer * effectAlpha));
+                d2dContext->DrawLine(p0, p1, brush.Get(), strokeW, roundStroke.Get());
+            }
         }
     }
 }

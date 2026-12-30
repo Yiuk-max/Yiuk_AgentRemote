@@ -47,6 +47,7 @@ public:
 
     void append(const ActivityEntry &entry);
     void setStatus(const QString &state, const QString &status);
+    void setBorderStyle(const QString &style);
 
     // 仅在用户主动请求窗口时调用；不能因新活动而将窗口重新置于前台
     void activate();
@@ -69,5 +70,6 @@ private:
     QString currentSessionId;
     QString lastSessionState;
     QString lastStatusText;
+    QString borderStyle = QStringLiteral("white_comet");
     QByteArray stdoutBuffer;
 };

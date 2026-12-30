@@ -8,7 +8,7 @@ class QPainter;
 
 // 手绘矢量图标，让客户端不依赖图标字体或平台主题
 enum class Glyph {
-    Home, Devices, Doc, History, Settings, Copy, Refresh, Star, StarFilled, Eye, EyeOff, Minimize, Maximize, Restore, Close
+    Home, Devices, Doc, History, Appearance, Settings, Copy, Refresh, Star, StarFilled, Eye, EyeOff, Minimize, Maximize, Restore, Close
 };
 
 void paintGlyph(QPainter &painter, Glyph glyph, const QColor &color);

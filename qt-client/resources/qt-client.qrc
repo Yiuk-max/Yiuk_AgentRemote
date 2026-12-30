@@ -8,6 +8,7 @@
         <file alias="doc.svg">doc.svg</file>
         <file alias="devices.svg">devices.svg</file>
         <file alias="history.svg">history.svg</file>
+        <file alias="appearance.svg">appearance.svg</file>
         <file alias="settings.svg">settings.svg</file>
         <file alias="copy.svg">copy.svg</file>
         <file alias="refresh.svg">refresh.svg</file>

@@ -50,6 +50,7 @@ yiuk::PanelParams ParseArguments() {
         else if (flag == L"--label") params.label = value;
         else if (flag == L"--status") params.status = value;
         else if (flag == L"--state") params.state = ParseState(value);
+        else if (flag == L"--border-style") params.borderStyle = yiuk::ParseBorderStyle(value);
     }
     LocalFree(argv);
     return params;

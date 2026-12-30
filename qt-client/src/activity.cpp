@@ -91,6 +91,7 @@ void MainWindow::openOrActivateActivityPanel(const QString &sessionId) {
     const QString id = sessionId.isEmpty() ? preferredActivitySessionId() : sessionId;
     if (!activityPanel) {
         activityPanel = new ActivityPanel(this);
+        activityPanel->setBorderStyle(dockBorderStyle);
         connect(activityPanel, &ActivityPanel::stopSessionRequested, this, [this](const QString &sid) {
             closeSessionAndStopTasks(sid);
         });
@@ -98,6 +99,7 @@ void MainWindow::openOrActivateActivityPanel(const QString &sessionId) {
             showMainWindow();
         });
     }
+    activityPanel->setBorderStyle(dockBorderStyle);
     if (activityPanel->isOpen()) {
         refreshOpenActivityPanel();
         activityPanel->activate();

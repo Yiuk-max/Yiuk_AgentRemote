@@ -117,8 +117,9 @@ MainWindow::MainWindow() {
             QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected { background: #e8f1fd; color: #126fe0; }
         )");
 
+    loadAppearanceConfig();
     loadSessionState();
-    buildMainUi(0);
+    buildMainUi(PageHome);
     userQuestion = new UserQuestion(this);
     connect(userQuestion, &UserQuestion::finished, this, [this](const QJsonObject &reply) {
         const QString id = reply.value("request_id").toString();
@@ -167,6 +168,7 @@ void MainWindow::buildMainUi(int initialPage) {
     pages->addWidget(createHomePage());
     pages->addWidget(createDocsPage());
     pages->addWidget(createSessionsPage());
+    pages->addWidget(createAppearancePage());
     pages->addWidget(createSettingsPage());
     contentLayout->addWidget(pages, 1);
     // 状态栏应位于右侧内容列内
@@ -183,7 +185,7 @@ void MainWindow::buildMainUi(int initialPage) {
 
 
 void MainWindow::rebuildUiForLanguage() {
-    const int currentPage = pages ? pages->currentIndex() : 3;
+    const int currentPage = pages ? pages->currentIndex() : PageSettings;
     buildMainUi(currentPage);
     if (platform) {
         const PlatformClient::Config cfg = platform->config();
@@ -371,15 +373,18 @@ QWidget *MainWindow::createSidebar() {
     navHome = navButton(yiuk::i18n::text(QStringLiteral("主页"), QStringLiteral("Home")), Glyph::Home, true);
     navDocs = navButton(yiuk::i18n::text(QStringLiteral("使用文档"), QStringLiteral("Docs")), Glyph::Doc);
     navHistory = navButton(yiuk::i18n::text(QStringLiteral("会话记录"), QStringLiteral("Sessions")), Glyph::History);
+    navAppearance = navButton(yiuk::i18n::text(QStringLiteral("外观"), QStringLiteral("Appearance")), Glyph::Appearance);
     navSettings = navButton(yiuk::i18n::text(QStringLiteral("设置"), QStringLiteral("Settings")), Glyph::Settings);
     layout->addWidget(navHome);
     layout->addWidget(navDocs);
     layout->addWidget(navHistory);
+    layout->addWidget(navAppearance);
     layout->addWidget(navSettings);
-    connect(navHome, &QPushButton::clicked, this, [this] { showPage(0); });
-    connect(navDocs, &QPushButton::clicked, this, [this] { showPage(1); });
-    connect(navHistory, &QPushButton::clicked, this, [this] { refreshSessionsPage(); showPage(2); });
-    connect(navSettings, &QPushButton::clicked, this, [this] { showPage(3); });
+    connect(navHome, &QPushButton::clicked, this, [this] { showPage(PageHome); });
+    connect(navDocs, &QPushButton::clicked, this, [this] { showPage(PageDocs); });
+    connect(navHistory, &QPushButton::clicked, this, [this] { refreshSessionsPage(); showPage(PageSessions); });
+    connect(navAppearance, &QPushButton::clicked, this, [this] { showPage(PageAppearance); });
+    connect(navSettings, &QPushButton::clicked, this, [this] { showPage(PageSettings); });
     layout->addSpacing(14);
     layout->addWidget(makeLabel(yiuk::i18n::text(QStringLiteral("连接状态"), QStringLiteral("Connection Status")), "font-size: 12px; font-weight: 600; color: #69788d; padding: 8px 5px 2px;"));
     mcpState = makeLabel(yiuk::i18n::text(QStringLiteral("MCP：启动中"), QStringLiteral("MCP: Starting")), "font-size: 11px; color: #687588; padding: 2px 5px;");
@@ -493,11 +498,12 @@ QWidget *MainWindow::pageShell(const QString &title, const QString &subtitle, QV
 
 void MainWindow::showPage(int index) {
     pages->setCurrentIndex(index);
-    navHome->setChecked(index == 0);
-    navDocs->setChecked(index == 1);
-    navHistory->setChecked(index == 2);
-    navSettings->setChecked(index == 3);
-    if (index == 3 && settingsPage) {
+    navHome->setChecked(index == PageHome);
+    navDocs->setChecked(index == PageDocs);
+    navHistory->setChecked(index == PageSessions);
+    navAppearance->setChecked(index == PageAppearance);
+    navSettings->setChecked(index == PageSettings);
+    if (index == PageSettings && settingsPage) {
         // 页面隐藏时加载文本字段可能导致设置页自动滚动；始终从页面标题位置显示
         QTimer::singleShot(0, this, [this] {
             if (auto *scroll = settingsPage->findChild<QScrollArea *>("settingsScroll"))
@@ -684,7 +690,7 @@ bool MainWindow::canAdmitPlatformSession(const QJsonObject &session) const {
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
     if (watched == platformState && event->type() == QEvent::MouseButtonRelease) {
-        showPage(3);
+        showPage(PageSettings);
         if (platformAddress) platformAddress->setFocus();
         return true;
     }

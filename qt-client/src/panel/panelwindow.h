@@ -109,11 +109,15 @@ private:
     bool InPill(POINT point) const;
     bool InStop(POINT point) const;
     bool SessionActive() const { return params.state == SessionState::Active; }
+    bool BorderAnimRunning() const {
+        return !closing && SessionActive() && params.borderStyle != BorderStyle::None;
+    }
 
     void Tick();
     bool Present();
     void Draw();
     void DrawCapsule(const MorphLayout& layout);
+    void DrawBorderEffect(const MorphLayout& layout);
     void DrawFeed(const MorphLayout& layout);
     void DrawFeedLine(const Line& line, float left, float right, float centerY, float alpha);
     void DrawDivider(const MorphLayout& layout);
@@ -144,6 +148,7 @@ private:
     uint64_t now = 0;
     uint64_t lastActionAt = 0;
     uint64_t sessionEndedAt = 0;
+    double borderAnimOriginMs = 0.0;
     float morphProgress = 0.0f;
     float morphFrom = 0.0f;
     float morphTarget = 1.0f;

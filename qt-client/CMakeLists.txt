@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(YiukDeviceAssist VERSION 1.12.5 LANGUAGES CXX)
+project(YiukDeviceAssist VERSION 1.13.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -130,6 +130,7 @@ qt_add_executable(yiuk-device-assist WIN32
     src/mainwindow.h
     src/pages_home.cpp
     src/pages_docs.cpp
+    src/pages_appearance.cpp
     src/pages_settings.cpp
     src/platformlink.cpp
     src/platformevents.cpp

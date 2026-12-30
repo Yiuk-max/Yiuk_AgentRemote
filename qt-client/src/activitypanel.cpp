@@ -66,7 +66,8 @@ bool ActivityPanel::open(const QString &title, const QString &label, const QStri
         process->setArguments({QStringLiteral("--title"), title,
                                QStringLiteral("--label"), label,
                                QStringLiteral("--state"), state,
-                               QStringLiteral("--status"), status});
+                               QStringLiteral("--status"), status,
+                               QStringLiteral("--border-style"), borderStyle});
         // stdin 传递协议下行，stdout 接收 Dock 上行指令（例如 STOP）
         process->setProcessChannelMode(QProcess::SeparateChannels);
         stdoutBuffer.clear();
@@ -105,6 +106,16 @@ void ActivityPanel::setStatus(const QString &state, const QString &status) {
     lastSessionState = state;
     lastStatusText = status;
     writeProtocolLine(QStringLiteral("S|%1|%2").arg(state, escapeField(status)));
+}
+
+void ActivityPanel::setBorderStyle(const QString &style) {
+    const QString normalized = (style == QLatin1String("rainbow") || style == QLatin1String("none"))
+        ? style
+        : QStringLiteral("white_comet");
+    borderStyle = normalized;
+    if (isOpen()) {
+        writeProtocolLine(QStringLiteral("B|%1").arg(borderStyle));
+    }
 }
 
 void ActivityPanel::activate() {
