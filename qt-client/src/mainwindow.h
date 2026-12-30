@@ -59,6 +59,7 @@
 #include <QTimer>
 
 #include <atomic>
+#include <functional>
 
 class QThreadPool;
 
@@ -68,6 +69,7 @@ class QThreadPool;
 
 class PowerShellRunner;
 class NativeOperationDispatcher;
+class ClientWatchdog;
 namespace yiuk::browser {
 class BrowserClient;
 }
@@ -81,6 +83,8 @@ public:
     ~MainWindow() override;
     // 恢复并强制把主窗口带到前台（托盘/最小化/再次启动单实例唤起都走这里）。
     void showMainWindow();
+    void setBeforeRestartCallback(std::function<void()> callback);
+    void notifyAutoRestarted();
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
@@ -193,7 +197,10 @@ private:
     QSystemTrayIcon *trayIcon = nullptr;
     QAction *trayOpenAction = nullptr;
     QAction *trayActivityAction = nullptr;
+    QAction *trayRestartAction = nullptr;
     QAction *trayQuitAction = nullptr;
+    ClientWatchdog *watchdog = nullptr;
+    std::function<void()> externalBeforeRestart;
     QStatusBar *statusFooter = nullptr;
     QHash<QString, QString> notificationSessions;
     // 已弹出过"会话已过期"提示的会话：session_status 可能被平台反复推送，
@@ -271,6 +278,8 @@ private:
     void onPlatformNativeRequested(const QString &sessionId, const QString &requestId, const QString &operation,
                                    const QJsonObject &arguments, int timeoutSeconds);
     void setupNativeOperations();
+    void handleNativeWorkerStuck(const QString &reason, const QString &operation, int stuckCount);
+    void prepareForRestart();
     // 客户端主动推流截图：无需 UI 入口，随活动会话自动启停。
     void setupScreenshotPush();
     void tickScreenshotPush();

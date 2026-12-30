@@ -2,8 +2,10 @@
 
 #include "input/inputcontroller.h"
 
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QJsonDocument>
+#include <QPointer>
 #include <QRunnable>
 #include <QThread>
 #include <QThreadPool>
@@ -18,6 +20,8 @@ struct PendingOperation {
     QString requestId;
     // 与调度器 Job 共享：处理器可以周期性检查它来决定是否提前退出。
     std::shared_ptr<std::atomic_bool> cancelled;
+    std::shared_ptr<std::atomic_bool> started;
+    std::shared_ptr<std::atomic_bool> exited;
 };
 
 namespace {
@@ -82,8 +86,39 @@ public:
     }
 
     void run() override {
-        // 排队期间已被取消或超时的任务不再执行，避免迟到的点击/按键误伤当前窗口。
-        if (pending_->cancelled && pending_->cancelled->load()) return;
+        struct ExitNotifier {
+            QPointer<NativeOperationDispatcher> dispatcher;
+            std::shared_ptr<PendingOperation> pending;
+            ~ExitNotifier() {
+                if (pending && pending->exited) pending->exited->store(true);
+                if (dispatcher && pending) {
+                    QMetaObject::invokeMethod(
+                        dispatcher.data(),
+                        [dispatcher = dispatcher, requestId = pending->requestId]() {
+                            if (dispatcher) dispatcher->notifyWorkerExited(requestId);
+                        },
+                        Qt::QueuedConnection);
+                }
+            }
+        } exitGuard{dispatcher_, pending_};
+
+        // 排队期间已被取消或超时的任务不再执行，避免迟到的点击/按键误伤当前窗口；
+        // 同时立刻回报 CANCELLED，避免调度器白白等待 2s 的 cancel 宽限期。
+        if (pending_->cancelled && pending_->cancelled->load()) {
+            if (dispatcher_) {
+                const QJsonObject cancelledEnvelope = NativeOperationDispatcher::envelopeError(
+                    QStringLiteral("CANCELLED"), QStringLiteral("操作在排队期间已被取消"));
+                QMetaObject::invokeMethod(
+                    dispatcher_.data(),
+                    [dispatcher = dispatcher_, sessionId = pending_->sessionId, requestId = pending_->requestId,
+                     cancelledEnvelope]() {
+                        if (dispatcher) dispatcher->finishFromWorker(sessionId, requestId, cancelledEnvelope);
+                    },
+                    Qt::QueuedConnection);
+            }
+            return;
+        }
+        if (pending_->started) pending_->started->store(true);
         QJsonObject envelope;
         // expect_window_title / expect_foreground_change 只对带这些参数的请求生效：
         // 其它操作连前台标题都不取。登记在当前线程上，由最底层的投递点校验。
@@ -101,36 +136,46 @@ public:
         }
         envelope = withForegroundExpectation(envelope, expectation, pending_->cancelled.get());
         // 超时/取消可能已经先结算过：finishFromWorker 会发现 job 不在表里而丢弃这次结果。
-        QMetaObject::invokeMethod(
-            dispatcher_,
-            [dispatcher = dispatcher_, sessionId = pending_->sessionId, requestId = pending_->requestId,
-             envelope]() { dispatcher->finishFromWorker(sessionId, requestId, envelope); },
-            Qt::QueuedConnection);
+        if (dispatcher_) {
+            QMetaObject::invokeMethod(
+                dispatcher_.data(),
+                [dispatcher = dispatcher_, sessionId = pending_->sessionId, requestId = pending_->requestId,
+                 envelope]() {
+                    if (dispatcher) dispatcher->finishFromWorker(sessionId, requestId, envelope);
+                },
+                Qt::QueuedConnection);
+        }
     }
 
 private:
-    NativeOperationDispatcher *dispatcher_;
+    QPointer<NativeOperationDispatcher> dispatcher_;
     std::shared_ptr<PendingOperation> pending_;
 };
 
 }  // namespace
 
 NativeOperationDispatcher::NativeOperationDispatcher(QObject *parent) : QObject(parent) {
-    // 只读/观察类原生操作并发执行（最多 4 个，超出自动排队）。
+    // 只读/观察类原生操作并发执行（基础 4 线程，超出自动排队；若个别线程卡死可临时扩容）。
     pool_ = new QThreadPool(this);
-    pool_->setMaxThreadCount(4);
+    pool_->setMaxThreadCount(kBaseReadThreads);
     // 键鼠与会改变前台焦点的写操作严格单线程 FIFO 串行，避免互相抢焦点或乱序点击。
     inputPool_ = new QThreadPool(this);
     inputPool_->setMaxThreadCount(1);
+    healthTimer_ = new QTimer(this);
+    healthTimer_->setInterval(1000);
+    connect(healthTimer_, &QTimer::timeout, this, &NativeOperationDispatcher::checkWorkerHealth);
+    healthTimer_->start();
 }
 
 NativeOperationDispatcher::~NativeOperationDispatcher() {
+    if (healthTimer_) healthTimer_->stop();
     cancelAll();
     pool_->clear();
     inputPool_->clear();
-    // 视觉/抓屏都是百毫秒级；给有限等待，避免退出时卡在某个 handler 上。
-    pool_->waitForDone(3000);
-    inputPool_->waitForDone(3000);
+    // 已有卡死孤儿线程时只短等，避免退出/自动重启被卡死线程拖住。
+    const int waitMs = stuckWorkerCount() > 0 ? 500 : 3000;
+    pool_->waitForDone(waitMs);
+    inputPool_->waitForDone(waitMs);
 }
 
 bool NativeOperationDispatcher::isInputOperation(const QString &operation) {
@@ -180,6 +225,7 @@ bool NativeOperationDispatcher::start(const QString &sessionId, const QString &r
     job->sessionId = sessionId;
     job->requestId = requestId;
     job->operation = operation;
+    job->isInput = isInputOperation(operation);
     jobs_.insert(requestId, job);
 
     if (timeoutSeconds > 0) {
@@ -202,12 +248,14 @@ bool NativeOperationDispatcher::start(const QString &sessionId, const QString &r
     pending->sessionId = sessionId;
     pending->requestId = requestId;
     pending->cancelled = job->cancelled;
+    pending->started = job->started;
+    pending->exited = job->exited;
 
     emit activity(sessionId, QStringLiteral("开始原生操作 %1").arg(operation));
     // 线程池里只拿 operation 名与参数；取消标记在 Job 上，complete() 结算后 handler
     // 的返回会被丢弃，因此不需要把 Job 传进 worker（避免生命周期纠缠）。
     // 只读/观察进并发池，键鼠/焦点写操作进串行池（超出容量自动 FIFO 排队，不拒绝）。
-    QThreadPool *targetPool = isInputOperation(operation) ? inputPool_ : pool_;
+    QThreadPool *targetPool = job->isInput ? inputPool_ : pool_;
     targetPool->start(new OperationTask(this, pending));
     return true;
 }
@@ -247,6 +295,80 @@ void NativeOperationDispatcher::cancelAll() {
 
 int NativeOperationDispatcher::activeCount() const { return jobs_.size(); }
 
+int NativeOperationDispatcher::stuckWorkerCount() const {
+    int count = 0;
+    for (auto it = orphanedWorkers_.cbegin(); it != orphanedWorkers_.cend(); ++it) {
+        if (!it.value().exited || !it.value().exited->load()) ++count;
+    }
+    return count;
+}
+
+void NativeOperationDispatcher::setWatchdogThresholds(int stuckGraceMs, int consecutiveTimeoutThreshold) {
+    stuckWorkerGraceMs_ = qMax(100, stuckGraceMs);
+    consecutiveTimeoutThreshold_ = qMax(1, consecutiveTimeoutThreshold);
+    if (healthTimer_) {
+        healthTimer_->setInterval(qBound(50, stuckWorkerGraceMs_ / 4, 1000));
+    }
+}
+
+void NativeOperationDispatcher::notifyWorkerExited(const QString &requestId) {
+    if (orphanedWorkers_.remove(requestId) > 0) {
+        rebalanceReadPool();
+    }
+}
+
+void NativeOperationDispatcher::rebalanceReadPool() {
+    if (!pool_) return;
+    int stuckRead = 0;
+    for (auto it = orphanedWorkers_.cbegin(); it != orphanedWorkers_.cend(); ++it) {
+        if (!it.value().isInput && (!it.value().exited || !it.value().exited->load()))
+            ++stuckRead;
+    }
+    const int desired = qMin(kMaxReadThreads, kBaseReadThreads + stuckRead);
+    if (pool_->maxThreadCount() != desired) pool_->setMaxThreadCount(desired);
+}
+
+void NativeOperationDispatcher::checkWorkerHealth() {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    bool removed = false;
+    QString oldestOp;
+    qint64 oldestStuckMs = 0;
+    bool inputWedged = false;
+    int stillStuck = 0;
+
+    for (auto it = orphanedWorkers_.begin(); it != orphanedWorkers_.end();) {
+        if (it.value().exited && it.value().exited->load()) {
+            it = orphanedWorkers_.erase(it);
+            removed = true;
+            continue;
+        }
+        const qint64 ageMs = now - it.value().settledAtMs;
+        ++stillStuck;
+        if (it.value().isInput) inputWedged = true;
+        if (ageMs >= oldestStuckMs) {
+            oldestStuckMs = ageMs;
+            oldestOp = it.value().operation;
+        }
+        ++it;
+    }
+    if (removed) rebalanceReadPool();
+    if (stillStuck == 0) return;
+
+    rebalanceReadPool();
+    const bool overGrace = oldestStuckMs >= stuckWorkerGraceMs_;
+    const bool overTimeouts = consecutiveTimeouts_ >= consecutiveTimeoutThreshold_;
+    if (!overGrace && !overTimeouts) return;
+    if (lastStuckAlertAtMs_ > 0 && (now - lastStuckAlertAtMs_) < 30000) return;
+    lastStuckAlertAtMs_ = now;
+
+    const QString reason = inputWedged
+        ? QStringLiteral("input_worker_stuck:%1(%2ms,timeouts=%3)")
+              .arg(oldestOp).arg(oldestStuckMs).arg(consecutiveTimeouts_)
+        : QStringLiteral("native_worker_stuck:%1(%2ms,stuck=%3,timeouts=%4)")
+              .arg(oldestOp).arg(oldestStuckMs).arg(stillStuck).arg(consecutiveTimeouts_);
+    emit workerStuck(reason, oldestOp, stillStuck);
+}
+
 void NativeOperationDispatcher::finishFromWorker(const QString &sessionId, const QString &requestId,
                                                 const QJsonObject &envelope) {
     const auto job = jobs_.value(requestId);
@@ -279,6 +401,25 @@ void NativeOperationDispatcher::complete(const JobPtr &job, const QString &statu
         job->cancelTimer = nullptr;
     }
     job->cancelled->store(true);
+
+    if (status == QLatin1String("succeeded")) {
+        consecutiveTimeouts_ = 0;
+    } else if (status == QLatin1String("timed_out")) {
+        ++consecutiveTimeouts_;
+    }
+    if ((status == QLatin1String("timed_out") || status == QLatin1String("cancelled")) &&
+        job->started && job->started->load() && job->exited && !job->exited->load()) {
+        orphanedWorkers_.insert(job->requestId, OrphanedWorker{
+            job->operation,
+            job->isInput,
+            QDateTime::currentMSecsSinceEpoch(),
+            job->exited,
+        });
+        rebalanceReadPool();
+        if (consecutiveTimeouts_ >= consecutiveTimeoutThreshold_) {
+            checkWorkerHealth();
+        }
+    }
 
     QJsonObject payload = envelope;
     // 信封超限就换成错误：宁可让 Agent 看到明确失败，也不要发一个必然被截断的帧。

@@ -280,16 +280,16 @@ bool forSelectedControls(const QRect &region, int maxNodes, int timeBudgetMs, co
                         QStringLiteral("UIA 初始化失败（COM 不可用），可能处于受限会话"));
 
     ComPtr<IUIAutomation> automation;
-    const HRESULT created = CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
-                                             __uuidof(IUIAutomation),
-                                             reinterpret_cast<void **>(automation.out()));
-    if (FAILED(created) || !automation)
+    if (!createAutomation(&automation, 1500, 2000))
         return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"), QStringLiteral("无法创建 UIA 实例"));
 
     const HWND foreground = GetForegroundWindow();
     if (foreground == nullptr)
         return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"),
                         QStringLiteral("没有前台窗口（桌面可能已锁定）"));
+    if (!windowResponds(foreground, 400))
+        return failWith(code, message, QStringLiteral("UIA_UNAVAILABLE"),
+                        QStringLiteral("前台窗口无响应，跳过 UIA 遍历"));
 
     ComPtr<IUIAutomationElement> root;
     if (FAILED(automation->ElementFromHandle(foreground, root.out())) || !root)
@@ -483,10 +483,7 @@ InvokeOutcome invokeTextMatch(const TextMatch &target, QString *message, const s
     }
 
     ComPtr<IUIAutomation> automation;
-    const HRESULT created = CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
-                                             __uuidof(IUIAutomation),
-                                             reinterpret_cast<void **>(automation.out()));
-    if (FAILED(created) || !automation) {
+    if (!createAutomation(&automation, 1500, 2000)) {
         if (message) *message = QStringLiteral("无法创建 UIA 实例");
         return InvokeOutcome::UiaUnavailable;
     }
@@ -494,6 +491,10 @@ InvokeOutcome invokeTextMatch(const TextMatch &target, QString *message, const s
     const HWND foreground = GetForegroundWindow();
     if (foreground == nullptr) {
         if (message) *message = QStringLiteral("没有前台窗口");
+        return InvokeOutcome::UiaUnavailable;
+    }
+    if (!windowResponds(foreground, 400)) {
+        if (message) *message = QStringLiteral("前台窗口无响应，跳过 UIA 调用");
         return InvokeOutcome::UiaUnavailable;
     }
     ComPtr<IUIAutomationElement> root;

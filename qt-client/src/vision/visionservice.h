@@ -286,6 +286,7 @@ public:
 
     bool captureWindow(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
                        QJsonObject *data, QString *code, QString *message);
+    bool deviceBusy() const { return deviceGate_.busy(); }
     WindowControls &controls() { return controls_; }
     const SnapshotStore &store() const { return store_; }
 

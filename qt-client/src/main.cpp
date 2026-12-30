@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "apphelpers.h"
 #include "i18n.h"
+#include "watchdog.h"
 
 #include <QApplication>
 #include <QDir>
@@ -203,13 +204,36 @@ int main(int argc, char *argv[]) {
     // Inherited by the main window and dialogs, including the Windows taskbar.
     app.setWindowIcon(QIcon(QStringLiteral(":/icons/app.ico")));
 
+    // 解析看门狗自动重启传递的参数：等待旧实例退出，以及后台静默恢复。
+    qint64 waitPid = 0;
+    bool autoRestarted = false;
+    const QStringList args = app.arguments();
+    for (int i = 1; i < args.size(); ++i) {
+        if (args.at(i) == QLatin1String("--wait-pid") && i + 1 < args.size()) {
+            waitPid = args.at(++i).toLongLong();
+        } else if (args.at(i) == QLatin1String("--auto-restarted")) {
+            autoRestarted = true;
+        }
+    }
+    if (waitPid > 0) {
+        ClientWatchdog::waitForPreviousProcess(waitPid, 5000);
+    }
+
     // 单实例锁避免两个 GUI 进程同时以同一设备身份注册。
     const QString configRoot = yiukConfigRoot();
     QDir().mkpath(configRoot);
     QLockFile instanceLock(QDir(configRoot).filePath("client-instance.lock"));
     instanceLock.setStaleLockTime(5000);
     const QString instanceServerName = QStringLiteral("Yiuk.DeviceAssist.SingleInstance");
-    if (!instanceLock.tryLock(100)) {
+    bool locked = instanceLock.tryLock(100);
+    if (!locked && waitPid > 0) {
+        // 重启交接阶段短时间重试拿锁，避免旧进程刚释放锁但文件系统尚未同步。
+        for (int attempt = 0; attempt < 25 && !locked; ++attempt) {
+            QThread::msleep(100);
+            locked = instanceLock.tryLock(100);
+        }
+    }
+    if (!locked) {
 #ifdef Q_OS_WIN
         // 第二个实例是用户刚启动的（通常持有前台权限）：把前台权限让给已运行的实例，
         // 否则 Windows 的前台锁会拒绝第一个实例的 SetForegroundWindow。
@@ -260,6 +284,10 @@ int main(int argc, char *argv[]) {
     MinimalToolTipFilter toolTipFilter(&app);
     app.installEventFilter(&toolTipFilter);
     MainWindow window;
+    window.setBeforeRestartCallback([&] {
+        instanceServer.close();
+        instanceLock.unlock();
+    });
     QObject::connect(&instanceServer, &QLocalServer::newConnection, &window, [&] {
         while (instanceServer.hasPendingConnections()) {
             QLocalSocket *socket = instanceServer.nextPendingConnection();
@@ -271,6 +299,10 @@ int main(int argc, char *argv[]) {
             QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
         }
     });
-    window.show();
+    if (autoRestarted) {
+        window.notifyAutoRestarted();
+    } else {
+        window.show();
+    }
     return app.exec();
 }

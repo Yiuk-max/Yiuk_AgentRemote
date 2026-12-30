@@ -21,7 +21,11 @@ QRect windowFrame(quintptr handle) {
 QImage renderWindow(quintptr handle, const QRect &frame, int maxWidth) {
     const HWND hwnd = reinterpret_cast<HWND>(handle);
     DWORD affinity = 0;
+    DWORD_PTR pingResult = 0;
+    // PrintWindow 会向目标窗口同步发送 WM_PRINT；先用 SendMessageTimeoutW 探测消息循环，
+    // 防止目标窗口短暂卡顿（尚未触发 IsHungAppWindow 的 5s 阈值）时把客户端线程永久卡死。
     if (maxWidth < 1 || frame.isEmpty() || frame != windowFrame(handle) || IsHungAppWindow(hwnd) ||
+        !SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 400, &pingResult) ||
         (GetWindowDisplayAffinity(hwnd, &affinity) && affinity != WDA_NONE)) return {};
     // PrintWindow asks this HWND to paint. Never use a desktop BitBlt fallback: the region
     // might contain a completely different application if the target is covered.

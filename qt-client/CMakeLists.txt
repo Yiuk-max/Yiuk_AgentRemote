@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(YiukDeviceAssist VERSION 1.13.0 LANGUAGES CXX)
+project(YiukDeviceAssist VERSION 1.13.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -74,8 +74,8 @@ set_target_properties(yiuk-browser PROPERTIES FOLDER "libs")
 # Windows.Media.Ocr 的 ABI 手写接口在 -O2/-O3 下会被 MinGW 反优化成 __cxa_pure_virtual
 # （运行时 0xC0000005），见 docs/README.md 与 spike/vision/src/probe_winrt_ocr.cpp。
 set_source_files_properties(src/vision/ocrlocator.cpp PROPERTIES COMPILE_OPTIONS "-fno-devirtualize")
-# 同上：textlocator 也直接调 UIA COM 接口（InvokePattern），同样禁用虚调用反优化。
-set_source_files_properties(src/vision/textlocator.cpp src/vision/windowcontrols.cpp PROPERTIES COMPILE_OPTIONS "-fno-devirtualize")
+# 同上：textlocator / windowcontrols / inputcontroller 也直接调 UIA COM 接口，同样禁用虚调用反优化。
+set_source_files_properties(src/vision/textlocator.cpp src/vision/windowcontrols.cpp src/input/inputcontroller.cpp PROPERTIES COMPILE_OPTIONS "-fno-devirtualize")
 
 option(YIUK_REQUIRE_OPENCV "Fail configuration if image template matching is unavailable" OFF)
 set(YIUK_OPENCV_STATIC "${CMAKE_CURRENT_SOURCE_DIR}/../spike/vision/third_party/install-opencv/x64/mingw/staticlib")
@@ -150,6 +150,8 @@ qt_add_executable(yiuk-device-assist WIN32
     src/platformclient.h
     src/securestore.cpp
     src/securestore.h
+    src/watchdog.cpp
+    src/watchdog.h
     resources/qt-client.qrc
 )
 

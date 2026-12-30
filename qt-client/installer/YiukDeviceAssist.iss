@@ -13,7 +13,7 @@
 ; 卸载保留运行期数据（含设备身份），不使用 UninstallDelete 清除它。
 
 #define MyAppName "Yiuk Device Assist"
-#define MyAppVersion "1.13.0"
+#define MyAppVersion "1.13.1"
 #define MyAppPublisher "Yiuk"
 #define MyAppExeName "yiuk-device-assist.exe"
 

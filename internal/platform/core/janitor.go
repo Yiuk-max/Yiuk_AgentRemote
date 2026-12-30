@@ -65,6 +65,20 @@ func (s *Service) expireOperationsAndPruneDevices() {
 	s.questions.Reap(s.config.TerminalRecordRetain())
 	s.expireTransfers(s.uploads.Expire(), protocol.TypeCancelFileUpload, uploadResultMessage, "file_upload_timed_out")
 	s.expireTransfers(s.downloads.Expire(), protocol.TypeCancelFileDownload, downloadResultMessage, "file_download_timed_out")
+	for _, expiredQueued := range s.expireQueuedTasks(time.Now()) {
+		sessionRecord, ok := s.sessions.Get(expiredQueued.sessionID)
+		if !ok {
+			continue
+		}
+		s.send(sessionRecord.OperatorConnectionID, protocol.Message{
+			Type:        protocol.TypeCommandResult,
+			SessionID:   expiredQueued.sessionID,
+			RequestID:   expiredQueued.requestID,
+			Status:      string(task.StatusTimedOut),
+			ResultKnown: true,
+		})
+		s.audit.Event("command_queue_timed_out", "session", audit.RedactID(expiredQueued.sessionID), "request", audit.RedactID(expiredQueued.requestID))
+	}
 	for _, expiredOperation := range s.tasks.Expire() {
 		sessionRecord, ok := s.sessions.Get(expiredOperation.SessionID)
 		if !ok {

@@ -145,6 +145,16 @@ func (s *Service) handleGetCommandResult(caller *Caller, message protocol.Messag
 	}
 	view, err := s.tasks.ResultFromCursorBudget(sessionRecord.ID, message.RequestID, message.Cursor, pageBudget)
 	if err != nil {
+		if err == task.ErrNotFound && s.hasQueuedTask(sessionRecord.ID, message.RequestID) {
+			return s.sendResponse(caller, message, protocol.Message{
+				Type:        protocol.TypeCommandResult,
+				SessionID:   sessionRecord.ID,
+				RequestID:   message.RequestID,
+				Status:      string(task.StatusQueued),
+				ResultKnown: false,
+				NextCursor:  0,
+			})
+		}
 		return s.taskProtocolError(err)
 	}
 	chunks := make([]protocol.OutputChunk, 0, len(view.Chunks))
@@ -204,6 +214,7 @@ func (s *Service) handleCancelCommand(caller *Caller, message protocol.Message) 
 			RequestID: message.RequestID,
 		}) {
 			commandTask, _ = s.tasks.Finish(sessionRecord.ID, message.RequestID, task.StatusResultUnknown, nil, false)
+			s.drainTaskQueue(sessionRecord.ID)
 		}
 	}
 	s.audit.Event("command_cancel_requested", "session", audit.RedactID(sessionRecord.ID), "request", audit.RedactID(message.RequestID), "status", string(commandTask.Status))

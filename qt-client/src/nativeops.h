@@ -49,17 +49,26 @@ public:
 
     // 由工作线程回到主线程的结算入口（handler 结束后调用；已被超时/取消结算则丢弃）。
     void finishFromWorker(const QString &sessionId, const QString &requestId, const QJsonObject &envelope);
+    // 工作线程真正退出 handler 时回调，用于追踪卡死未退出的孤儿线程。
+    void notifyWorkerExited(const QString &requestId);
 
     void cancel(const QString &requestId);
     void cancelSession(const QString &sessionId);
     void cancelAll();
     int activeCount() const;
+    int stuckWorkerCount() const;
+    void setWatchdogThresholds(int stuckGraceMs, int consecutiveTimeoutThreshold);
 
     // 结果信封的大小上限：平台单帧 256 KiB，这里留足余量并保证不会把
     // 图片/长文本塞进 JSON。
     static constexpr int kMaxEnvelopeBytes = 32 * 1024;
     // 取消后等处理器收尾的上限：过了这个点仍然没回，就先报 cancelled（不想让操作者干等）。
     static constexpr int kCancelGraceMs = 2000;
+    static constexpr int kBaseReadThreads = 4;
+    static constexpr int kMaxReadThreads = 8;
+    // 任务超时/取消结算后，工作线程若超过该时长仍未退出，判定为原生工作线程卡死。
+    static constexpr int kDefaultStuckWorkerGraceMs = 12000;
+    static constexpr int kDefaultConsecutiveTimeoutThreshold = 3;
 
     static QJsonObject envelopeOk(const QJsonObject &data);
     // data 是可选的现场信息（例如 click_target 的候选列表与得分）：失败也需要把
@@ -71,14 +80,18 @@ signals:
     void finished(const QString &sessionId, const QString &requestId, const QString &status,
                   const QJsonObject &envelope);
     void activity(const QString &sessionId, const QString &summary);
+    void workerStuck(const QString &reason, const QString &operation, int stuckCount);
 
 private:
     struct Job {
         QString sessionId;
         QString requestId;
         QString operation;
+        bool isInput = false;
         // 与 worker 共享的取消标记：超时/取消立刻能被处理器看到。
         std::shared_ptr<std::atomic_bool> cancelled = std::make_shared<std::atomic_bool>(false);
+        std::shared_ptr<std::atomic_bool> started = std::make_shared<std::atomic_bool>(false);
+        std::shared_ptr<std::atomic_bool> exited = std::make_shared<std::atomic_bool>(false);
         QTimer *timer = nullptr;
         // 取消/断线请求已到：等处理器真正收尾（最多 kCancelGraceMs）再回报，
         // 而不是先喊 “已取消” 却让鼠标键还按着。
@@ -86,15 +99,30 @@ private:
         QTimer *cancelTimer = nullptr;
     };
 
+    struct OrphanedWorker {
+        QString operation;
+        bool isInput = false;
+        qint64 settledAtMs = 0;
+        std::shared_ptr<std::atomic_bool> exited;
+    };
+
     using JobPtr = std::shared_ptr<Job>;
 
     static bool isInputOperation(const QString &operation);
 
     void complete(const JobPtr &job, const QString &status, const QJsonObject &envelope);
+    void checkWorkerHealth();
+    void rebalanceReadPool();
 
     QHash<QString, Handler> handlers_;
     QHash<QString, JobPtr> jobs_;
+    QHash<QString, OrphanedWorker> orphanedWorkers_;
     QSet<QString> knownRequests_;  // 已完成的 request_id，防止平台重发导致重复执行
     QThreadPool *pool_ = nullptr;       // 只读/观察类并发池
     QThreadPool *inputPool_ = nullptr;  // 键鼠/窗口/浏览器写操作串行池（FIFO 排队）
+    QTimer *healthTimer_ = nullptr;
+    int consecutiveTimeouts_ = 0;
+    int stuckWorkerGraceMs_ = kDefaultStuckWorkerGraceMs;
+    int consecutiveTimeoutThreshold_ = kDefaultConsecutiveTimeoutThreshold;
+    qint64 lastStuckAlertAtMs_ = 0;
 };

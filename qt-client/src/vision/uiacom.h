@@ -63,4 +63,35 @@ inline QString takeBstr(BSTR value) {
     return text;
 }
 
+// 在发起跨进程 UIA / PrintWindow 调用前快速探测目标窗口消息循环是否存活，
+// 避免单个无响应窗口（如卡顿的投屏、模态弹窗或挂起进程）无限期拖住原生工作线程。
+inline bool windowResponds(HWND window, UINT timeoutMs = 400) {
+    if (window == nullptr || !IsWindow(window) || IsHungAppWindow(window)) return false;
+    DWORD_PTR result = 0;
+    return SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, timeoutMs, &result) != 0;
+}
+
+// 创建带硬超时上限的 UIA 客户端（优先 CUIAutomation8 + IUIAutomation2），
+// 防止默认的 20s+ 跨进程 COM/RPC 超时把原生工作线程与 DeviceGate 长时间卡死。
+inline bool createAutomation(ComPtr<IUIAutomation> *out, DWORD connectionTimeoutMs = 1500,
+                             DWORD transactionTimeoutMs = 2500) {
+    if (out == nullptr) return false;
+    out->reset();
+    HRESULT hr = CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER,
+                                  __uuidof(IUIAutomation), reinterpret_cast<void **>(out->out()));
+    if (FAILED(hr) || !(*out)) {
+        hr = CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
+                              __uuidof(IUIAutomation), reinterpret_cast<void **>(out->out()));
+    }
+    if (FAILED(hr) || !(*out)) return false;
+    ComPtr<IUIAutomation2> automation2;
+    if (SUCCEEDED((*out)->QueryInterface(__uuidof(IUIAutomation2),
+                                         reinterpret_cast<void **>(automation2.out()))) &&
+        automation2) {
+        automation2->put_ConnectionTimeout(connectionTimeoutMs);
+        automation2->put_TransactionTimeout(transactionTimeoutMs);
+    }
+    return true;
+}
+
 }  // namespace yiuk::vision::uia

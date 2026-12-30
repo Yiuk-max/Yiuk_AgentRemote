@@ -146,27 +146,37 @@ int main(int argc, char **argv) {
     check(dispatcher.activeCount() == 0, QStringLiteral("no job leaks after timeout"));
 
     // 取消语义：等处理器收尾（最多 kCancelGraceMs）再回报，不提前宣称“已清理”。
+    std::atomic_bool stubbornStarted{false};
     dispatcher.registerOperation(QStringLiteral("test.stubborn"),
-                                 [](const QString &, const QJsonObject &arguments, const std::atomic_bool *) {
+                                 [&stubbornStarted](const QString &, const QJsonObject &arguments, const std::atomic_bool *) {
+        stubbornStarted.store(true);
         // 故意不理会取消标记：模拟“正在做不可中断的收尾”（例如等鼠标抬起）。
         QThread::msleep(static_cast<unsigned long>(arguments.value(QStringLiteral("ms")).toInt()));
         return NativeOperationDispatcher::envelopeOk(QJsonObject{{QStringLiteral("done"), true}});
     });
+    const auto cancelOnceStarted = [&dispatcher, &stubbornStarted](const QString &requestId) {
+        QElapsedTimer wait;
+        wait.start();
+        while (!stubbornStarted.load() && wait.elapsed() < 1000) QThread::msleep(5);
+        dispatcher.cancel(requestId);
+    };
+    stubbornStarted.store(false);
     QElapsedTimer stubbornClock;
     stubbornClock.start();
     const Outcome late = runAndWait(dispatcher, "session-1", "req-late", "test.stubborn",
                                     QJsonObject{{QStringLiteral("ms"), 300}}, 10,
-                                    [&dispatcher]() { dispatcher.cancel("req-late"); });
+                                    [&cancelOnceStarted]() { cancelOnceStarted(QStringLiteral("req-late")); });
     check(late.status == QLatin1String("succeeded"),
           QStringLiteral("a handler that finished before the grace reports succeeded, not cancelled"));
     check(stubbornClock.elapsed() >= 250, QStringLiteral("cancel waits for the handler to clean up"));
 
     // 处理器超过收尾宽限期：这时才报 cancelled（不让操作者一直等）。
+    stubbornStarted.store(false);
     QElapsedTimer graceClock;
     graceClock.start();
     const Outcome slow = runAndWait(dispatcher, "session-1", "req-grace", "test.stubborn",
                                     QJsonObject{{QStringLiteral("ms"), 3200}}, 10,
-                                    [&dispatcher]() { dispatcher.cancel("req-grace"); });
+                                    [&cancelOnceStarted]() { cancelOnceStarted(QStringLiteral("req-grace")); });
     check(slow.status == QLatin1String("cancelled"),
           QStringLiteral("a handler that outlives the grace is reported as cancelled"));
     check(slow.envelope.value(QStringLiteral("code")).toString() == QLatin1String("CANCELLED"),
@@ -247,6 +257,61 @@ int main(int argc, char **argv) {
               !plainData.contains(QStringLiteral("foreground_after")) &&
               !plainData.contains(QStringLiteral("foreground_changed")),
           QStringLiteral("un-guarded response has no foreground assertion fields"));
+
+    // 工作线程卡滞检测与自愈：handler 忽略取消且持续卡住，调度器应发出 workerStuck 信号，
+    // 且期间不阻塞其它只读操作；handler 最终退出后 stuckWorkerCount 归零。
+    {
+        NativeOperationDispatcher wd;
+        wd.setWatchdogThresholds(250, 3);
+        std::atomic_bool releaseStuck{false};
+        wd.registerOperation(QStringLiteral("test.wedged"),
+                             [&releaseStuck](const QString &, const QJsonObject &, const std::atomic_bool *) {
+            while (!releaseStuck.load()) QThread::msleep(20);
+            return NativeOperationDispatcher::envelopeOk(QJsonObject{{QStringLiteral("unwedged"), true}});
+        });
+        wd.registerOperation(QStringLiteral("test.fast"),
+                             [](const QString &, const QJsonObject &, const std::atomic_bool *) {
+            return NativeOperationDispatcher::envelopeOk(QJsonObject{{QStringLiteral("ok"), true}});
+        });
+
+        QString stuckReason;
+        QString stuckOp;
+        int stuckCountSeen = 0;
+        QEventLoop stuckLoop;
+        QObject::connect(&wd, &NativeOperationDispatcher::workerStuck, &stuckLoop,
+                         [&](const QString &reason, const QString &op, int count) {
+            stuckReason = reason;
+            stuckOp = op;
+            stuckCountSeen = count;
+            stuckLoop.quit();
+        });
+        QTimer stuckGuard;
+        stuckGuard.setSingleShot(true);
+        QObject::connect(&stuckGuard, &QTimer::timeout, &stuckLoop, &QEventLoop::quit);
+        stuckGuard.start(5000);
+
+        const Outcome wedged = runAndWait(wd, "session-w", "req-wedged", "test.wedged", QJsonObject{}, 1);
+        check(wedged.status == QLatin1String("timed_out"), QStringLiteral("wedged handler times out on deadline"));
+        check(wd.stuckWorkerCount() == 1, QStringLiteral("orphaned stuck worker is tracked after timeout"));
+
+        // 即使有一个只读线程卡住，其它只读操作仍能立即正常执行。
+        const Outcome fast = runAndWait(wd, "session-w", "req-fast", "test.fast", QJsonObject{}, 3);
+        check(fast.status == QLatin1String("succeeded"),
+              QStringLiteral("healthy read operations still succeed while one worker is stuck"));
+
+        if (stuckReason.isEmpty()) stuckLoop.exec();
+        check(!stuckReason.isEmpty() && stuckOp == QLatin1String("test.wedged") && stuckCountSeen == 1,
+              QStringLiteral("workerStuck fires after grace period for wedged handler"));
+
+        releaseStuck.store(true);
+        QElapsedTimer drainClock;
+        drainClock.start();
+        while (wd.stuckWorkerCount() > 0 && drainClock.elapsed() < 2000) {
+            QCoreApplication::processEvents();
+            QThread::msleep(10);
+        }
+        check(wd.stuckWorkerCount() == 0, QStringLiteral("stuckWorkerCount returns to 0 after worker exits"));
+    }
 
     std::printf(failures == 0 ? "NATIVEOPS OK\n" : "NATIVEOPS FAILED (%d)\n", failures);
     return failures == 0 ? 0 : 1;

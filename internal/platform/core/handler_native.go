@@ -195,6 +195,12 @@ const maxQueuedTasksPerSession = 64
 type queuedTask struct {
 	caller     *Caller
 	submission taskSubmission
+	deadline   time.Time
+}
+
+type expiredQueuedTask struct {
+	sessionID string
+	requestID string
 }
 
 func (s *Service) enqueueTask(sessionID string, item queuedTask) (created bool, ok bool) {
@@ -209,8 +215,36 @@ func (s *Service) enqueueTask(sessionID string, item queuedTask) (created bool, 
 	if len(queue) >= maxQueuedTasksPerSession {
 		return false, false
 	}
+	if item.deadline.IsZero() && item.submission.timeout > 0 {
+		item.deadline = time.Now().Add(item.submission.timeout)
+	}
 	s.taskQueue[sessionID] = append(queue, item)
 	return true, true
+}
+
+func (s *Service) expireQueuedTasks(now time.Time) []expiredQueuedTask {
+	s.taskQueueMu.Lock()
+	defer s.taskQueueMu.Unlock()
+	var expired []expiredQueuedTask
+	for sessionID, queue := range s.taskQueue {
+		kept := queue[:0]
+		for _, item := range queue {
+			if !item.deadline.IsZero() && !now.Before(item.deadline) {
+				expired = append(expired, expiredQueuedTask{
+					sessionID: sessionID,
+					requestID: item.submission.message.RequestID,
+				})
+				continue
+			}
+			kept = append(kept, item)
+		}
+		if len(kept) == 0 {
+			delete(s.taskQueue, sessionID)
+		} else {
+			s.taskQueue[sessionID] = kept
+		}
+	}
+	return expired
 }
 
 func (s *Service) cancelQueuedTask(sessionID, requestID string) bool {
@@ -261,6 +295,19 @@ func (s *Service) drainTaskQueue(sessionID string) {
 		if !ok || (sessionRecord.Status != session.StatusApproved && sessionRecord.Status != session.StatusActive) {
 			s.clearTaskQueue(sessionID)
 			return
+		}
+		// 排队等待期间已超过自身截止时间的任务不再派发，避免迟到的点击/命令误伤当前界面。
+		if !item.deadline.IsZero() && !time.Now().Before(item.deadline) {
+			s.cancelQueuedTask(sessionID, item.submission.message.RequestID)
+			s.send(sessionRecord.OperatorConnectionID, protocol.Message{
+				Type:        protocol.TypeCommandResult,
+				SessionID:   sessionID,
+				RequestID:   item.submission.message.RequestID,
+				Status:      string(task.StatusTimedOut),
+				ResultKnown: true,
+			})
+			s.audit.Event("command_queue_timed_out", "session", audit.RedactID(sessionID), "request", audit.RedactID(item.submission.message.RequestID))
+			continue
 		}
 		taskRecord, created, err := s.tasks.Start(sessionID, item.submission.message.RequestID, item.submission.timeout)
 		if err != nil {

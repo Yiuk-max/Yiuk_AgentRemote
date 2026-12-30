@@ -173,12 +173,13 @@ struct FocusDetails {
 bool readFocusedControl(FocusDetails *details) {
     if (!details) return false;
     using namespace yiuk::vision::uia;
+    const HWND foreground = GetForegroundWindow();
+    if (foreground != nullptr && !windowResponds(foreground, 300)) return false;
     ComScope com;
     if (!com.usable()) return false;
     ComPtr<IUIAutomation> automation;
     ComPtr<IUIAutomationElement> element;
-    if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
-            __uuidof(IUIAutomation), reinterpret_cast<void **>(automation.out()))) || !automation ||
+    if (!createAutomation(&automation, 800, 1000) ||
         FAILED(automation->GetFocusedElement(element.out())) || !element) return false;
     BSTR name = nullptr, automationId = nullptr;
     CONTROLTYPEID controlType = 0;

@@ -6,6 +6,7 @@
 #include "framework.h"
 #include "textlocator.h"
 
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -79,12 +80,12 @@ struct Controls {
 
     // One cross-process cache request, not a dozen synchronous RPCs per control. Do not
     // request Value.Value or TextPattern contents, even for non-password controls.
-    bool load(HWND window) {
+    bool load(HWND window, DWORD connectionTimeoutMs = 1500, DWORD transactionTimeoutMs = 2500) {
+        if (!windowResponds(window, 400)) return false;
         ComPtr<IUIAutomationElement> root;
         ComPtr<IUIAutomationCondition> filter;
         ComPtr<IUIAutomationCacheRequest> cache;
-        if (!com.usable() || FAILED(CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER,
-                __uuidof(IUIAutomation), reinterpret_cast<void **>(automation.out()))) || !automation ||
+        if (!com.usable() || !createAutomation(&automation, connectionTimeoutMs, transactionTimeoutMs) ||
             FAILED(automation->ElementFromHandle(window, root.out())) || !root ||
             FAILED(automation->get_ControlViewCondition(filter.out())) || !filter ||
             FAILED(automation->CreateCacheRequest(cache.out())) || !cache) return false;
@@ -232,21 +233,26 @@ struct MarkContext {
     int *number = nullptr;
     bool *uiaAvailable = nullptr;
     const std::atomic_bool *cancelled = nullptr;
+    QElapsedTimer *budget = nullptr;
+    qint64 maxBudgetMs = 3000;
 };
 
 BOOL CALLBACK collectMarkWindow(HWND window, LPARAM param) {
     auto *context = reinterpret_cast<MarkContext *>(param);
     if (!context || cancelledNow(context->cancelled)) return FALSE;
+    if (context->budget && context->budget->elapsed() >= context->maxBudgetMs) return FALSE;
     if (!IsWindowVisible(window) || IsIconic(window)) return TRUE;
+    if (!windowResponds(window, 200)) return TRUE;
     DWORD pid = 0;
     if (!GetWindowThreadProcessId(window, &pid) || pid == 0) return TRUE;
     const auto framework = detectWindowFramework(quintptr(window), pid);
     const double scale = uiaScaleForWindow(quintptr(window), framework);
     Controls controls;
-    if (!controls.load(window)) return TRUE;
+    if (!controls.load(window, 600, 1000)) return TRUE;
     *context->uiaAvailable = true;
     for (int i = 0; i < qMin(controls.length, maxNodes); ++i) {
         if (cancelledNow(context->cancelled)) return FALSE;
+        if (context->budget && context->budget->elapsed() >= context->maxBudgetMs) return FALSE;
         ComPtr<IUIAutomationElement> item;
         if (FAILED(controls.array->GetElement(i, item.out())) || !item) continue;
         const QByteArray id = runtimeId(item.get());
@@ -364,7 +370,9 @@ bool WindowControls::markDesktop(QImage *image, const QRect &frame, const std::a
     QSet<QByteArray> seen;
     int number = 0;
     bool uiaAvailable = false;
-    MarkContext context{&elements, &seen, &number, &uiaAvailable, cancelled};
+    QElapsedTimer budget;
+    budget.start();
+    MarkContext context{&elements, &seen, &number, &uiaAvailable, cancelled, &budget, 3000};
     EnumWindows(collectMarkWindow, reinterpret_cast<LPARAM>(&context));
     if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("标注已取消"));
     QJsonArray drawn;
@@ -447,8 +455,15 @@ bool WindowControls::readWindow(const QString &session, const QJsonObject &args,
     next.truncated = !treeAvailable || controls.length > maxNodes;
     bool pageFull = false;
     Selector selector{next.query, next.name, next.role, next.automationId, next.match};
+    QElapsedTimer walkBudget;
+    walkBudget.start();
+    constexpr qint64 kReadWindowWalkBudgetMs = 6000;
     for (int i = 0; treeAvailable && i < qMin(controls.length, maxNodes); ++i) {
         if (cancelledNow(cancelled)) return failWith(code, message, "CANCELLED", QStringLiteral("读取已取消"));
+        if (walkBudget.elapsed() >= kReadWindowWalkBudgetMs) {
+            next.truncated = true;
+            break;
+        }
         ComPtr<IUIAutomationElement> item;
         if (FAILED(controls.array->GetElement(i, item.out())) || !item) {
             next.truncated = true;

@@ -70,16 +70,37 @@ QString endpointUrl(const QString &endpoint, const QString &path) {
     return base + path;
 }
 
-bool fetchJson(const QString &url, QJsonValue *value, QString *code, QString *message) {
+bool fetchJson(const QString &url, QJsonValue *value, QString *code, QString *message,
+               const std::atomic_bool *cancelled = nullptr) {
+    if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器操作已取消");
     QNetworkAccessManager manager;
     QNetworkReply *reply = manager.get(QNetworkRequest(QUrl(url)));
     QEventLoop loop;
     QTimer timer;
     timer.setSingleShot(true);
+    bool abortedByCancel = false;
+    QTimer cancelPoll;
+    if (cancelled) {
+        cancelPoll.setInterval(50);
+        QObject::connect(&cancelPoll, &QTimer::timeout, &loop, [&]() {
+            if (cancelledNow(cancelled)) {
+                abortedByCancel = true;
+                reply->abort();
+                loop.quit();
+            }
+        });
+        cancelPoll.start();
+    }
     QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
     QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
     timer.start(kTimeoutMs);
     loop.exec();
+    cancelPoll.stop();
+    if (abortedByCancel || cancelledNow(cancelled)) {
+        reply->abort();
+        reply->deleteLater();
+        return fail(code, message, "CANCELLED", "浏览器操作已取消");
+    }
     if (!timer.isActive()) {
         reply->abort();
         reply->deleteLater();
@@ -115,12 +136,15 @@ bool localWebSocket(const QString &raw) {
 
 class CdpClient {
 public:
-    explicit CdpClient(const QString &wsUrl, int timeoutMs = kTimeoutMs)
-        : url_(wsUrl), timeoutMs_(qMax(1, timeoutMs)) {}
+    explicit CdpClient(const QString &wsUrl, int timeoutMs = kTimeoutMs,
+                       const std::atomic_bool *cancelled = nullptr)
+        : url_(wsUrl), timeoutMs_(qMax(1, timeoutMs)), cancelled_(cancelled) {}
 
     bool connect(QString *code, QString *message) {
+        if (cancelledNow(cancelled_)) return fail(code, message, "CANCELLED", "浏览器操作已取消");
         QEventLoop loop;
         bool connected = false;
+        bool abortedByCancel = false;
         QString error;
         QObject::connect(&socket_, &QWebSocket::connected, &loop, [&]() {
             connected = true;
@@ -130,12 +154,33 @@ public:
             error = socket_.errorString();
             loop.quit();
         });
+        QObject::connect(&socket_, &QWebSocket::disconnected, &loop, [&]() {
+            if (!connected && error.isEmpty()) error = QStringLiteral("连接在握手完成前断开");
+            loop.quit();
+        });
         QTimer timer;
         timer.setSingleShot(true);
         QObject::connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+        QTimer cancelPoll;
+        if (cancelled_) {
+            cancelPoll.setInterval(50);
+            QObject::connect(&cancelPoll, &QTimer::timeout, &loop, [&]() {
+                if (cancelledNow(cancelled_)) {
+                    abortedByCancel = true;
+                    socket_.abort();
+                    loop.quit();
+                }
+            });
+            cancelPoll.start();
+        }
         timer.start(timeoutMs_);
         socket_.open(QUrl(url_));
         loop.exec();
+        cancelPoll.stop();
+        if (abortedByCancel || cancelledNow(cancelled_)) {
+            socket_.abort();
+            return fail(code, message, "CANCELLED", "浏览器操作已取消");
+        }
         if (!connected) {
             socket_.abort();
             return fail(code, message, "BROWSER_CONNECT_FAILED",
@@ -147,13 +192,17 @@ public:
 
     bool call(const QString &method, const QJsonObject &params, QJsonObject *result,
               QString *code, QString *message) {
+        if (cancelledNow(cancelled_)) return fail(code, message, "CANCELLED", "浏览器操作已取消");
+        if (socket_.state() != QAbstractSocket::ConnectedState)
+            return fail(code, message, "BROWSER_CONNECT_FAILED", "浏览器 CDP WebSocket 已断开");
         const int id = ++nextId_;
         QJsonObject request{{"id", id}, {"method", method}, {"params", params}};
         QEventLoop loop;
         QJsonObject response;
         bool finished = false;
+        bool abortedByCancel = false;
         QString error;
-        auto connection = QObject::connect(&socket_, &QWebSocket::textMessageReceived, &loop,
+        auto msgConn = QObject::connect(&socket_, &QWebSocket::textMessageReceived, &loop,
             [&](const QString &text) {
                 QJsonParseError parse{};
                 const auto document = QJsonDocument::fromJson(text.toUtf8(), &parse);
@@ -164,16 +213,44 @@ public:
                 finished = true;
                 loop.quit();
             });
+        auto discConn = QObject::connect(&socket_, &QWebSocket::disconnected, &loop, [&]() {
+            if (!finished && error.isEmpty())
+                error = QStringLiteral("浏览器 CDP WebSocket 在执行 %1 时断开").arg(method);
+            loop.quit();
+        });
+        auto errConn = QObject::connect(&socket_, &QWebSocket::errorOccurred, &loop, [&](QAbstractSocket::SocketError) {
+            if (!finished && error.isEmpty()) error = socket_.errorString();
+            loop.quit();
+        });
         QTimer timer;
         timer.setSingleShot(true);
         QObject::connect(&timer, &QTimer::timeout, &loop, [&]() {
             error = QStringLiteral("CDP 方法 %1 超时").arg(method);
             loop.quit();
         });
+        QTimer cancelPoll;
+        if (cancelled_) {
+            cancelPoll.setInterval(50);
+            QObject::connect(&cancelPoll, &QTimer::timeout, &loop, [&]() {
+                if (cancelledNow(cancelled_)) {
+                    abortedByCancel = true;
+                    socket_.abort();
+                    loop.quit();
+                }
+            });
+            cancelPoll.start();
+        }
         timer.start(timeoutMs_);
         socket_.sendTextMessage(QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact)));
         loop.exec();
-        QObject::disconnect(connection);
+        cancelPoll.stop();
+        QObject::disconnect(msgConn);
+        QObject::disconnect(discConn);
+        QObject::disconnect(errConn);
+        if (abortedByCancel || cancelledNow(cancelled_)) {
+            socket_.abort();
+            return fail(code, message, "CANCELLED", "浏览器操作已取消");
+        }
         if (!finished) {
             return fail(code, message, "BROWSER_OPERATION_FAILED", error);
         }
@@ -189,6 +266,7 @@ public:
 private:
     QString url_;
     int timeoutMs_ = kTimeoutMs;
+    const std::atomic_bool *cancelled_ = nullptr;
     QWebSocket socket_;
     int nextId_ = 0;
 };
@@ -372,9 +450,9 @@ bool BrowserClient::endpointFor(const QString &session, const QJsonObject &args,
 
 bool BrowserClient::selectTarget(const QString &endpoint, const QString &targetId,
                                  QJsonObject *target, QString *code, QString *message,
-                                 bool requireFocused) const {
+                                 bool requireFocused, const std::atomic_bool *cancelled) const {
     QJsonValue raw;
-    if (!fetchJson(endpointUrl(endpoint, "/json/list"), &raw, code, message))
+    if (!fetchJson(endpointUrl(endpoint, "/json/list"), &raw, code, message, cancelled))
         return false;
     if (!raw.isArray())
         return fail(code, message, "BROWSER_CONNECT_FAILED", "浏览器目标列表格式无效");
@@ -397,8 +475,9 @@ bool BrowserClient::selectTarget(const QString &endpoint, const QString &targetI
         QElapsedTimer scanTimer;
         scanTimer.start();
         for (const auto &page : pages) {
+            if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器操作已取消");
             if (scanTimer.elapsed() >= 5000) break;
-            CdpClient cdp(page.value("webSocketDebuggerUrl").toString(), 250);
+            CdpClient cdp(page.value("webSocketDebuggerUrl").toString(), 250, cancelled);
             QString ignoredCode, ignoredMessage;
             if (!cdp.connect(&ignoredCode, &ignoredMessage)) continue;
             QJsonObject result;
@@ -454,7 +533,7 @@ bool BrowserClient::open(const QString &session, const QJsonObject &args,
                 QJsonValue version;
                 QString endpointCode, endpointMessage;
                 if (fetchJson(endpointUrl(activeEndpoint, "/json/version"), &version,
-                              &endpointCode, &endpointMessage) && version.isObject()) {
+                              &endpointCode, &endpointMessage, cancelled) && version.isObject()) {
                     endpoint = activeEndpoint;
                     profileMode = "attached_existing_profile";
                 }
@@ -491,7 +570,7 @@ bool BrowserClient::open(const QString &session, const QJsonObject &args,
             QJsonValue targets;
             while (timer.elapsed() < 10000) {
                 if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器打开已取消");
-                if (fetchJson(endpointUrl(endpoint, "/json/list"), &targets, code, message)) break;
+                if (fetchJson(endpointUrl(endpoint, "/json/list"), &targets, code, message, cancelled)) break;
                 QThread::msleep(200);
             }
             if (!targets.isArray() && reuseUserProfile)
@@ -503,14 +582,15 @@ bool BrowserClient::open(const QString &session, const QJsonObject &args,
         if (reuseUserProfile && profileMode.isEmpty()) profileMode = "launched_existing_profile";
     } else {
         QJsonValue version;
-        if (!fetchJson(endpointUrl(endpoint, "/json/version"), &version, code, message))
+        if (!fetchJson(endpointUrl(endpoint, "/json/version"), &version, code, message, cancelled))
             return false;
         if (!version.isObject())
             return fail(code, message, "BROWSER_CONNECT_FAILED", "浏览器版本响应格式无效");
     }
     QJsonObject target;
-    if (!selectTarget(endpoint, QString(), &target, code, message, reuseUserProfile)) {
-        if (!reuseUserProfile || !selectTarget(endpoint, QString(), &target, code, message)) return false;
+    if (!selectTarget(endpoint, QString(), &target, code, message, reuseUserProfile, cancelled)) {
+        if (cancelledNow(cancelled) || !reuseUserProfile ||
+            !selectTarget(endpoint, QString(), &target, code, message, false, cancelled)) return false;
         if (code) code->clear();
         if (message) message->clear();
     }
@@ -539,7 +619,7 @@ bool BrowserClient::targets(const QString &session, const QJsonObject &args,
     QString endpoint;
     if (!endpointFor(session, args, &endpoint, code, message)) return false;
     QJsonValue raw;
-    if (!fetchJson(endpointUrl(endpoint, "/json/list"), &raw, code, message)) return false;
+    if (!fetchJson(endpointUrl(endpoint, "/json/list"), &raw, code, message, cancelled)) return false;
     if (!raw.isArray()) return fail(code, message, "BROWSER_CONNECT_FAILED", "浏览器目标列表格式无效");
     const QString type = args.value("type").toString("all");
     QJsonArray items;
@@ -573,16 +653,17 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
         QMutexLocker lock(&mutex_);
         preferredTarget = sessions_.value(session).lastTargetId;
     }
-    if (!preferredTarget.isEmpty() && !selectTarget(endpoint, preferredTarget, &target, code, message)) {
+    if (!preferredTarget.isEmpty() && !selectTarget(endpoint, preferredTarget, &target, code, message, false, cancelled)) {
+        if (cancelledNow(cancelled)) return false;
         preferredTarget.clear();
         if (code) code->clear();
         if (message) message->clear();
     }
     if (target.isEmpty() && !selectTarget(endpoint, args.value("target_id").toString(), &target, code, message,
-                                          requireFocused)) return false;
+                                          requireFocused, cancelled)) return false;
     const QString wsUrl = target.value("webSocketDebuggerUrl").toString();
     if (wsUrl.isEmpty()) return fail(code, message, "BROWSER_CONNECT_FAILED", "目标没有 CDP WebSocket 地址");
-    CdpClient cdp(wsUrl);
+    CdpClient cdp(wsUrl, kTimeoutMs, cancelled);
     if (!cdp.connect(code, message)) return false;
     QJsonObject result;
     if (!cdp.call("Accessibility.getFullAXTree", {}, &result, code, message)) return false;
@@ -724,7 +805,11 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
     int total = 0;
     int bytes = 0;
     bool truncated = false;
+    QElapsedTimer boxBudget;
+    boxBudget.start();
+    constexpr qint64 kBoxModelBudgetMs = 4000;
     for (int i = 0; i < snapshot.nodes.size(); ++i) {
+        if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器快照已取消");
         const auto &node = snapshot.nodes.at(i);
         QJsonObject row{{"name", node.name}, {"role", node.role},
                         {"description", node.description}, {"value", node.value}};
@@ -754,7 +839,8 @@ bool BrowserClient::snapshot(const QString &session, const QJsonObject &args,
         const bool wantsBounds = normalizedRole == "textbox" || normalizedRole == "textfield" || normalizedRole == "searchbox" ||
                                  normalizedRole == "combobox" || normalizedRole == "radiobutton" ||
                                  normalizedRole == "checkbox" || normalizedRole == "button";
-        if (domAvailable && wantsBounds && !node.backendNodeId.isEmpty()) {
+        if (domAvailable && wantsBounds && !node.backendNodeId.isEmpty() &&
+            boxBudget.elapsed() < kBoxModelBudgetMs) {
             QJsonObject box;
             QString ignoredCode, ignoredMessage;
             if (cdp.call("DOM.getBoxModel", {{"backendNodeId", node.backendNodeId.toLongLong()}},
@@ -882,8 +968,8 @@ bool BrowserClient::act(const QString &session, const QJsonObject &args,
         QString endpoint;
         if (!endpointFor(session, args, &endpoint, code, message)) return false;
         QJsonObject target;
-        if (!selectTarget(endpoint, args.value("target_id").toString(), &target, code, message)) return false;
-        CdpClient cdp(target.value("webSocketDebuggerUrl").toString());
+        if (!selectTarget(endpoint, args.value("target_id").toString(), &target, code, message, false, cancelled)) return false;
+        CdpClient cdp(target.value("webSocketDebuggerUrl").toString(), kTimeoutMs, cancelled);
         if (!cdp.connect(code, message)) return false;
         QJsonObject result;
         if (!cdp.call("Page.navigate", {{"url", url}}, &result, code, message)) return false;
@@ -902,7 +988,7 @@ bool BrowserClient::act(const QString &session, const QJsonObject &args,
     const Node &oldNode = snapshot.nodes.at(originalNodeIndex);
     QString backendNode = snapshot.refToBackend.value(element);
     const QString selector = snapshot.refToSelector.value(element);
-    CdpClient cdp(snapshot.targetWs);
+    CdpClient cdp(snapshot.targetWs, kTimeoutMs, cancelled);
     if (!cdp.connect(code, message)) return false;
     QJsonObject resolved;
     if (backendNode.isEmpty() && !selector.isEmpty()) {
@@ -1027,7 +1113,7 @@ bool BrowserClient::scroll(const QString &session, const QJsonObject &args,
         snapshot = current.value();
     }
     if (cancelledNow(cancelled)) return fail(code, message, "CANCELLED", "浏览器滚动已取消");
-    CdpClient cdp(snapshot.targetWs);
+    CdpClient cdp(snapshot.targetWs, kTimeoutMs, cancelled);
     if (!cdp.connect(code, message)) return false;
     const int sign = (direction == "up" || direction == "left") ? -1 : 1;
     const bool horizontal = direction == "left" || direction == "right";
@@ -1058,12 +1144,13 @@ bool BrowserClient::scroll(const QString &session, const QJsonObject &args,
 }
 
 bool BrowserClient::focusedControl(const QString &session, QJsonObject *data,
-                                   QString *code, QString *message) const {
+                                   QString *code, QString *message,
+                                   const std::atomic_bool *cancelled) const {
     QString endpoint;
     if (!endpointFor(session, {}, &endpoint, code, message)) return false;
     QJsonObject target;
-    if (!selectTarget(endpoint, QString(), &target, code, message, true)) return false;
-    CdpClient cdp(target.value("webSocketDebuggerUrl").toString());
+    if (!selectTarget(endpoint, QString(), &target, code, message, true, cancelled)) return false;
+    CdpClient cdp(target.value("webSocketDebuggerUrl").toString(), 2000, cancelled);
     if (!cdp.connect(code, message)) return false;
     const QString expression = QStringLiteral(R"JS((()=>{
       const e=document.activeElement;if(!e)return {editable:false};const t=e.localName,ty=(e.type||'').toLowerCase();

@@ -9,6 +9,7 @@
 #include "windowenum.h"
 
 #include "powershellrunner.h"
+#include "watchdog.h"
 
 #include <QDateTime>
 #include <QThread>
@@ -198,14 +199,20 @@ void MainWindow::onPlatformCloseRequested(const QString &sessionId, const QStrin
 
 void MainWindow::onPlatformCancelRequested(const QString &sessionId, const QString &requestId) {
     appendActivity(sessionId, QString("Agent 请求停止任务：%1").arg(requestId.left(8)));
-    // 原生操作与命令共用 cancel 语义：先置位取消标记，处理器自己决定要多久退出。
-    if (nativeOps) nativeOps->cancel(requestId);
-    QJsonObject commandTask = tasks.value(requestId);
-    commandTask.insert("status", "cancelled");
-    commandTask.insert("exit_code", QJsonValue(QJsonValue::Null));
-    tasks.insert(requestId, commandTask);
-    persistSessionState();
-    if (PowerShellRunner *runner = commandRunners.value(requestId)) runner->cancel();
+    // 原生操作由 NativeOperationDispatcher 统一按宽限期收敛：
+    // 不把原生 requestId 写进 PowerShell tasks 表，也不在工作线程尚未收尾前提前向平台报 cancelled。
+    if (nativeRequestIds.contains(requestId) && nativeOps) {
+        nativeOps->cancel(requestId);
+        return;
+    }
+    if (tasks.contains(requestId) || commandRunners.contains(requestId)) {
+        QJsonObject commandTask = tasks.value(requestId);
+        commandTask.insert("status", "cancelled");
+        commandTask.insert("exit_code", QJsonValue(QJsonValue::Null));
+        tasks.insert(requestId, commandTask);
+        persistSessionState();
+        if (PowerShellRunner *runner = commandRunners.value(requestId)) runner->cancel();
+    }
     nextPlatformOutputSequenceByRequest.remove(requestId);
     platformSessionByRequest.remove(requestId);
     if (platform && platform->isConnected())
@@ -925,7 +932,8 @@ void MainWindow::setupNativeOperations() {
             QJsonObject cdpBefore;
             bool cdpEditable = false;
             QString cdpCode, cdpMessage;
-            if (browser->hasSession(sessionId) && browser->focusedControl(sessionId, &cdpBefore, &cdpCode, &cdpMessage))
+            if (browser->hasSession(sessionId) &&
+                browser->focusedControl(sessionId, &cdpBefore, &cdpCode, &cdpMessage, cancelled))
                 cdpEditable = cdpBefore.value(QStringLiteral("editable")).toBool(false) &&
                               !cdpBefore.value(QStringLiteral("password")).toBool(false);
             const QString focusedName = cdpBefore.value(QStringLiteral("name")).toString();
@@ -968,7 +976,7 @@ void MainWindow::setupNativeOperations() {
             if (cdpEditable) {
                 QJsonObject cdpAfter;
                 QString verifyCode, verifyMessage;
-                const bool readAfter = browser->focusedControl(sessionId, &cdpAfter, &verifyCode, &verifyMessage) &&
+                const bool readAfter = browser->focusedControl(sessionId, &cdpAfter, &verifyCode, &verifyMessage, cancelled) &&
                                        cdpAfter.value(QStringLiteral("editable")).toBool(false) &&
                                        !cdpAfter.value(QStringLiteral("password")).toBool(false);
                 QString normalized = text;
@@ -1240,6 +1248,18 @@ void MainWindow::setupNativeOperations() {
         }
         sendNativeEnvelope(sessionId, requestId, envelope);
     });
+    connect(nativeOps, &NativeOperationDispatcher::workerStuck, this, &MainWindow::handleNativeWorkerStuck);
+}
+
+void MainWindow::handleNativeWorkerStuck(const QString &reason, const QString &operation, int stuckCount) {
+    const bool gateBusy = vision && vision->deviceBusy();
+    const QString fullReason = QStringLiteral("%1 gate_busy=%2").arg(reason, gateBusy ? QStringLiteral("1") : QStringLiteral("0"));
+    ClientWatchdog::appendDiagnosticLog(
+        QStringLiteral("native_worker_stuck"),
+        QStringLiteral("op=%1 stuck=%2 %3").arg(operation).arg(stuckCount).arg(fullReason));
+    if (watchdog) {
+        watchdog->requestAutoRestart(fullReason);
+    }
 }
 
 // sendNativeEnvelope 把业务信封写成一条 stdout 输出，再补终态。

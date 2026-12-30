@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "titlebar.h"
+#include "watchdog.h"
 #include "yiukdialog.h"
 
 #include <QCursor>
@@ -135,8 +136,26 @@ MainWindow::MainWindow() {
             yiuk::i18n::text(QStringLiteral("用户询问结束：%1"), QStringLiteral("User question finished: %1")).arg(reply.value("status").toString()));
     });
     setupSystemTray();
+    watchdog = new ClientWatchdog(this);
+    watchdog->setBeforeRestartCallback([this] { prepareForRestart(); });
+    connect(watchdog, &ClientWatchdog::restartSuppressed, this, [this](const QString &reason) {
+        showStatusMessage(yiuk::i18n::text(
+            QStringLiteral("检测到工作线程卡滞，已达自动重启上限，请从托盘手动重启"),
+            QStringLiteral("Worker stuck; auto-restart limit reached. Please restart from tray.")), 10000);
+        if (trayIcon && QSystemTrayIcon::supportsMessages()) {
+            trayIcon->showMessage(
+                yiuk::i18n::text(QStringLiteral("客户端需要手动重启"), QStringLiteral("Client Restart Needed")),
+                yiuk::i18n::text(QStringLiteral("原生工作线程持续卡滞（%1），已停止自动重启以避免循环。"),
+                                 QStringLiteral("Native worker stuck (%1). Auto-restart paused to avoid loops.")).arg(reason),
+                QSystemTrayIcon::Warning, 10000);
+        }
+    });
+    watchdog->start();
     initializePlatformClient();
-    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { stopLocalPlatformProcesses(); });
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        if (watchdog) watchdog->stop();
+        stopLocalPlatformProcesses();
+    });
 }
 
 
@@ -225,6 +244,9 @@ void MainWindow::refreshTrayMenu() {
     if (trayActivityAction) {
         trayActivityAction->setText(yiuk::i18n::text(QStringLiteral("远程协助活动"), QStringLiteral("Remote Assistance Activity")));
     }
+    if (trayRestartAction) {
+        trayRestartAction->setText(yiuk::i18n::text(QStringLiteral("重启客户端"), QStringLiteral("Restart Client")));
+    }
     if (trayQuitAction) {
         trayQuitAction->setText(yiuk::i18n::text(QStringLiteral("退出"), QStringLiteral("Quit")));
     }
@@ -244,9 +266,14 @@ void MainWindow::setupSystemTray() {
     auto *menu = new QMenu(this);
     trayOpenAction = menu->addAction(yiuk::i18n::text(QStringLiteral("打开主窗口"), QStringLiteral("Open Main Window")));
     trayActivityAction = menu->addAction(yiuk::i18n::text(QStringLiteral("远程协助活动"), QStringLiteral("Remote Assistance Activity")));
+    menu->addSeparator();
+    trayRestartAction = menu->addAction(yiuk::i18n::text(QStringLiteral("重启客户端"), QStringLiteral("Restart Client")));
     trayQuitAction = menu->addAction(yiuk::i18n::text(QStringLiteral("退出"), QStringLiteral("Quit")));
     connect(trayOpenAction, &QAction::triggered, this, [this] { showMainWindow(); });
     connect(trayActivityAction, &QAction::triggered, this, [this] { openOrActivateActivityPanel(); });
+    connect(trayRestartAction, &QAction::triggered, this, [this] {
+        if (watchdog) watchdog->requestManualRestart();
+    });
     connect(trayQuitAction, &QAction::triggered, this, [this] {
         if (trayIcon) trayIcon->hide();
         qApp->quit();
@@ -268,6 +295,33 @@ void MainWindow::setupSystemTray() {
     trayIcon->show();
 }
 
+
+void MainWindow::setBeforeRestartCallback(std::function<void()> callback) {
+    externalBeforeRestart = std::move(callback);
+}
+
+void MainWindow::prepareForRestart() {
+    persistSessionState();
+    if (activityPanel) activityPanel->close();
+    stopLocalPlatformProcesses();
+    if (trayIcon) trayIcon->hide();
+    if (externalBeforeRestart) externalBeforeRestart();
+}
+
+void MainWindow::notifyAutoRestarted() {
+    ClientWatchdog::appendDiagnosticLog(QStringLiteral("auto_restart_recovered"),
+                                        QStringLiteral("version=%1").arg(QStringLiteral(YIUK_CLIENT_VERSION)));
+    showStatusMessage(yiuk::i18n::text(
+        QStringLiteral("客户端已自动重启恢复"),
+        QStringLiteral("Client auto-restarted to recover")), 6000);
+    if (trayIcon && QSystemTrayIcon::supportsMessages()) {
+        trayIcon->showMessage(
+            QStringLiteral("Yiuk Device Assist"),
+            yiuk::i18n::text(QStringLiteral("检测到原生工作线程卡滞，已自动重启并恢复连接。"),
+                             QStringLiteral("Detected a stuck worker and auto-restarted to recover.")),
+            QSystemTrayIcon::Information, 6000);
+    }
+}
 
 void MainWindow::showMainWindow() {
     setWindowState((windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);

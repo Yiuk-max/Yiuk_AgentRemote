@@ -23,7 +23,8 @@ public:
                   QJsonObject *data, QString *code, QString *message);
     bool scroll(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
                 QJsonObject *data, QString *code, QString *message);
-    bool focusedControl(const QString &session, QJsonObject *data, QString *code, QString *message) const;
+    bool focusedControl(const QString &session, QJsonObject *data, QString *code, QString *message,
+                        const std::atomic_bool *cancelled = nullptr) const;
     bool act(const QString &session, const QJsonObject &args, const std::atomic_bool *cancelled,
              QJsonObject *data, QString *code, QString *message);
     bool hasSession(const QString &session) const;
@@ -73,7 +74,8 @@ private:
     bool endpointFor(const QString &session, const QJsonObject &args, QString *endpoint,
                      QString *code, QString *message) const;
     bool selectTarget(const QString &endpoint, const QString &targetId, QJsonObject *target,
-                      QString *code, QString *message, bool requireFocused = false) const;
+                      QString *code, QString *message, bool requireFocused = false,
+                      const std::atomic_bool *cancelled = nullptr) const;
     bool consume(const QString &session, const QString &id, const QString &element,
                  const std::atomic_bool *cancelled,
                  Snapshot *snapshot, QString *code, QString *message);
